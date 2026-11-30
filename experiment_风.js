@@ -159,10 +159,11 @@ import * as THREE from './assets/optics-three.min.js';
     seaNight: false,
     seaDT: 1,            // 0..1 海陆温差档
     tracer: true,
-    arrows: true,
-    flow: true,          // 动态气流标记（沿环流一路跑）
+    arrows: false,       // 静态方向箭头默认关：动态气流已经在跑，静态箭头会让人以为「只是标了箭头」
+    flow: true,          // 动态气流（会跑的箭头 + 风流线光点）
     micro: true,
     playing: true,       // 播放 / 暂停：暂停时物理推进停住，画面定格
+    foldAll: true,       // 参数面板六组是否全部展开
     step: 0,
     records: [],
     dropped: 0,          // 「重新投放」次数（自检用）
@@ -170,7 +171,7 @@ import * as THREE from './assets/optics-three.min.js';
     w: 1, h: 1,
     drawn: {}
   };
-  const toggles = { tracer: true, arrows: true, flow: true, micro: true };
+  const toggles = { tracer: true, arrows: false, flow: true, micro: true };
 
   /* ★ 每个视角都自带 ty：环流单元从 y≈1 一直到 y≈55（比烟囱还高一截），
      用同一个 ty 套所有视角的话，「近观风箱」会把箱底切掉、「45° 斜视」会把环流顶部顶出画布。 */
@@ -753,6 +754,7 @@ import * as THREE from './assets/optics-three.min.js';
   function refreshFlow() {
     updateArrows();
     updateFlowArrows();
+    updateStreaks();
     syncUI();
     requestRender();
   }
@@ -819,7 +821,7 @@ import * as THREE from './assets/optics-three.min.js';
      不是照着画上去的动画。暂停时它们原地定格，正好当「截图指认」用。 */
   const FLOW_N = 16;
   const FLOW_PSI = [0.30, 0.52];
-  const FLOW_K = { box: 1, sea: 2.9 };
+  const FLOW_K = { box: 1.16, sea: 2.9 };
   const FLOW_Z = { box: [7, 14], sea: [34, 56] };
   const FLOW_MARK_K = { box: 1.0, sea: 1.9 };
 
@@ -935,8 +937,105 @@ import * as THREE from './assets/optics-three.min.js';
     const sea = state.scene === 'sea';
     loopLine.geometry = sea ? LOOP_GEO.sea : LOOP_GEO.box;
     loopLine.position.z = (sea ? FLOW_Z.sea : FLOW_Z.box)[1];
-    loopLine.material.opacity = sea ? 0.11 : 0.14;
+    loopLine.material.opacity = sea ? 0.16 : 0.20;
     seedFlowMarks();
+    seedStreaks();
+  }
+
+  /* ============================ 十二之三、风流线光点 ============================
+     箭头是「记号」，光点才是「风」。三条嵌套流线（ψ = 0.22 / 0.42 / 0.62）上各挂一串
+     小光点，每帧用与示踪烟【同一个 RK4、同一个无散度速度场】推进，颜色按当地竖直分量
+     取（上升暖橙 / 下沉冷蓝 / 水平米白）—— 一段录像里能看见「空气在走圈」，
+     而不是几个箭头钉在画面上不动。
+     ★ 光点用 Sprite（不是 Mesh），仍然满足「运行期不新建网格」的硬约束；
+       开局一次建满，切场景只重铺位置。 */
+  const STREAK_N = 54;
+  const STREAK_PSI = [0.22, 0.42, 0.62];
+  const STREAK_SIZE = { box: 0.95, sea: 1.9 };
+  const STREAK_ALPHA = { box: 0.52, sea: 0.38 };   // 亮天空上加法混合很容易糊成白点，压一档
+  const STREAK_Z = { box: [5, 10, 15], sea: [30, 44, 58] };
+  const STREAK_K = { box: 1.55, sea: 2.4 };     // 比箭头快一档，让「在动」一眼可见
+  const streakGroup = new THREE.Group();
+  scene.add(streakGroup);
+  const streaks = [];
+  (function buildStreaks() {
+    for (let i = 0; i < STREAK_N; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: SMOKE_TEX, color: '#ffd9a8', transparent: true, opacity: 0.52,
+        depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.scale.set(1, 1, 1);
+      streakGroup.add(sp);
+      streaks.push({ x: 0, y: 0, z: 0, level: i % STREAK_PSI.length, sprite: sp, mat });
+    }
+  })();
+
+  /* 在一条闭合流线上按【累计弧长】等间距取点：贴合流线本身的疏密，不会挤在拐角 */
+  function loopByArc(pts, k, n) {
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+    }
+    const total = cum[cum.length - 1] || 1;
+    const want = total * ((k + 0.5) / n);
+    let j = 1;
+    while (j < cum.length - 1 && cum[j] < want) j++;
+    const seg = Math.max(1e-6, cum[j] - cum[j - 1]);
+    const t = clamp((want - cum[j - 1]) / seg, 0, 1);
+    return {
+      x: pts[j - 1].x + (pts[j].x - pts[j - 1].x) * t,
+      y: pts[j - 1].y + (pts[j].y - pts[j - 1].y) * t
+    };
+  }
+  function seedStreaks() {
+    const cell = cellGeom();
+    const zs = STREAK_Z[state.scene];
+    STREAK_PSI.forEach((psi0, lv) => {
+      const pts = loopPoints(cell, psi0, 150);
+      const mine = streaks.filter((s) => s.level === lv);
+      mine.forEach((s, k) => {
+        const p = loopByArc(pts, k, mine.length);
+        s.x = p.x; s.y = p.y; s.z = zs[lv % zs.length];
+      });
+    });
+    updateStreaks();
+  }
+  function stepStreaks(dt) {
+    if (!(dt > 0)) return;
+    const S = visSpeed() * STREAK_K[state.scene];
+    if (!(S > 0)) return;
+    const cell = cellGeom();
+    const sub = 2, h = dt / sub;
+    streaks.forEach((s) => {
+      for (let k = 0; k < sub; k++) {
+        const nx = rk4(s.x, s.y, h, S);
+        s.x = clamp(nx[0], -cell.w / 2 + 0.05, cell.w / 2 - 0.05);
+        s.y = clamp(nx[1], 0.05, cell.h - 0.05);
+      }
+    });
+  }
+  function updateStreaks() {
+    const on = !!state.flow && flowSpeed() > 0;
+    streakGroup.visible = on;
+    if (!on) { state.drawn.streakShown = 0; return; }
+    const size = STREAK_SIZE[state.scene];
+    const alpha = STREAK_ALPHA[state.scene];
+    const col = new THREE.Color();
+    streaks.forEach((s) => {
+      const f = flowAt(s.x, s.y);
+      const sp = Math.hypot(f.u, f.v);
+      const vert = f.v / (sp || 1);
+      /* 与箭头同一套语义配色；光点更亮一档，深色背景上才「发光」 */
+      col.set(vert > 0.30 ? '#ff9a4d' : vert < -0.30 ? '#4fc3ff' : '#ffe08a');
+      s.mat.color.copy(col);
+      s.mat.opacity = alpha;
+      /* 走得快的地方光点略长一点：速度差在画面上也读得出来 */
+      const k = size * (0.78 + 0.55 * Math.min(1, sp));
+      s.sprite.scale.set(k, k, 1);
+      s.sprite.position.set(s.x, s.y, s.z);
+    });
+    state.drawn.streakShown = streaks.length;
   }
 
   /* ============================ 十三、场景切换与外观 ============================ */
@@ -1169,12 +1268,27 @@ import * as THREE from './assets/optics-three.min.js';
     requestRender();
   }
 
-  /* ---- 全屏：优先用浏览器原生全屏，不支持时退回固定定位铺满 ---- */
+  /* ---- 全屏 ----------------------------------------------------------------
+     ★ 进全屏的必须是【整块实验台 .workspace】，不能只是画面 .stage：
+       原生全屏只渲染全屏元素及其子孙，而工具栏（播放 / 暂停 / 参数）和参数面板
+       都在 .stage 外面 —— 上一版全屏的是 .stage，一按全屏就没了播放键和参数，
+       讲课时最需要的两样东西当场消失。现在 工具栏 + 画面 + 参数面板 一起进全屏，
+       并且三条路都试：原生 requestFullscreen → 失败就退成 .fs-mode 固定铺满
+       （iframe / 老 Safari / 权限被拦时照样能全屏）→ Esc 随时退出。 */
+  const fsEl = () => document.querySelector('.workspace');
   const isFs = () => {
-    const st = $('stage');
-    return document.fullscreenElement === st || document.webkitFullscreenElement === st
-      || (!!st && st.classList.contains('pseudo-fs'));
+    const el = fsEl();
+    return document.fullscreenElement === el || document.webkitFullscreenElement === el
+      || (!!el && el.classList.contains('fs-mode'));
   };
+  /* 进 / 出全屏后量尺寸：布局刚换，第一帧拿到的还是旧值，所以要等两帧 */
+  function afterFsChange() {
+    syncFsUI();
+    document.body.classList.toggle('fs-locked', isFs());
+    const kick = () => { resize(); resizeChart(); drawChart(); drawMicro(0.016); requestRender(); };
+    kick();
+    requestAnimationFrame(() => requestAnimationFrame(kick));
+  }
   function syncFsUI() {
     const on = isFs();
     const b = $('fsBtn');
@@ -1185,25 +1299,33 @@ import * as THREE from './assets/optics-three.min.js';
     }
     const s = $('stageFs');
     if (s) s.title = on ? '退出全屏（Esc）' : '全屏观看';
+    state.drawn.fs = on;
     requestRender();
   }
   function toggleFullscreen() {
-    const st = $('stage');
-    if (!st) return;
-    if (st.classList.contains('pseudo-fs')) { st.classList.remove('pseudo-fs'); syncFsUI(); return; }
+    const el = fsEl();
+    if (!el) return;
+    if (el.classList.contains('fs-mode')) { el.classList.remove('fs-mode'); afterFsChange(); return; }
     if (document.fullscreenElement || document.webkitFullscreenElement) {
       if (document.exitFullscreen) document.exitFullscreen();
       else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
       return;
     }
-    const req = st.requestFullscreen || st.webkitRequestFullscreen;
-    if (req) {
-      const p = req.call(st);
-      if (p && p.catch) p.catch(() => { st.classList.add('pseudo-fs'); syncFsUI(); });
-    } else {
-      st.classList.add('pseudo-fs');
-      syncFsUI();
-    }
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    const fallback = () => {
+      if (document.fullscreenElement || document.webkitFullscreenElement) return;
+      el.classList.add('fs-mode');
+      afterFsChange();
+    };
+    if (!req) { fallback(); return; }
+    try {
+      const p = req.call(el);
+      if (p && typeof p.then === 'function') {
+        p.then(() => afterFsChange()).catch(fallback);
+      } else {
+        setTimeout(() => { if (isFs()) afterFsChange(); else fallback(); }, 80);
+      }
+    } catch (_) { fallback(); }
   }
 
   /* ---- 参数面板：整栏收起，把画布让出来 ---- */
@@ -1218,6 +1340,15 @@ import * as THREE from './assets/optics-three.min.js';
       if (lbl) lbl.textContent = open ? '收起参数' : '展开参数';
       b.classList.toggle('on', open);
     }
+    requestRender();
+  }
+  /* 六组参数一起展开 / 收起（投影时一屏看全，不来回点） */
+  function setFoldAll(open) {
+    state.foldAll = !!open;
+    document.querySelectorAll('#paramPanel details.group').forEach((d) => { d.open = state.foldAll; });
+    const b = $('foldAllBtn');
+    if (b) b.textContent = state.foldAll ? '全部收起' : '全部展开';
+    state.drawn.foldAll = state.foldAll;
     requestRender();
   }
 
@@ -1235,7 +1366,7 @@ import * as THREE from './assets/optics-three.min.js';
     const c1 = $('coolVal'); if (c1) c1.textContent = '100%';
     const s1 = $('seaDTVal'); if (s1) s1.textContent = SEA_DT_MAX.toFixed(0) + ' ℃';
     applySceneLook(); applyHeatLook();
-    setTracer(true); setArrows(true); setFlow(true);
+    setTracer(true); setArrows(false); setFlow(true);
     setPlaying(true); setMicro(true);
     dropSmoke(); syncFlowScene(); updateCamera(); updateReadouts(); renderRecords(); renderStep();
     setView('angle');
@@ -1258,12 +1389,26 @@ import * as THREE from './assets/optics-three.min.js';
   /* 播放 / 暂停 / 全屏 / 参数面板的按钮绑定 */
   ['playBtn', 'stagePlay'].forEach((id) => { const b = $(id); if (b) b.addEventListener('click', () => setPlaying(!state.playing)); });
   ['fsBtn', 'stageFs'].forEach((id) => { const b = $(id); if (b) b.addEventListener('click', () => toggleFullscreen()); });
+  const stagePanelBtn = $('stagePanel');
+  if (stagePanelBtn) stagePanelBtn.addEventListener('click', () => setPanel(document.querySelector('.workspace').classList.contains('panel-off')));
   const panelBtn = $('panelBtn');
   if (panelBtn) panelBtn.addEventListener('click', () => setPanel(document.querySelector('.workspace').classList.contains('panel-off')));
+  const foldAllBtn = $('foldAllBtn');
+  if (foldAllBtn) foldAllBtn.addEventListener('click', () => setFoldAll(!state.foldAll));
   ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => {
-    document.addEventListener(ev, () => { syncFsUI(); resize(); resizeChart(); drawChart(); drawMicro(0.016); });
+    document.addEventListener(ev, () => {
+      const el = fsEl();
+      /* 原生全屏被 Esc 关掉时，把兜底铺满的类一起摘掉，避免「退出后还盖着整屏」 */
+      if (!document.fullscreenElement && !document.webkitFullscreenElement && el) el.classList.remove('fs-mode');
+      afterFsChange();
+    });
   });
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const el = fsEl();
+      if (el && el.classList.contains('fs-mode')) { e.preventDefault(); el.classList.remove('fs-mode'); afterFsChange(); }
+      return;
+    }
     if (e.code !== 'Space' && e.key !== ' ') return;
     const tg = e.target && e.target.tagName;
     if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'BUTTON' || tg === 'SELECT') return;
@@ -1688,6 +1833,7 @@ import * as THREE from './assets/optics-three.min.js';
     if (state.micro) drawMicro(0.016);
     updateArrows();
     updateFlowArrows();
+    updateStreaks();
   }
   /* ★ 一帧 = 推进物理 → 需要时同步侧栏 → 需要时重画。
      真实 rAF 与自检的 driveAnim 共用这一个函数（只共用 frameStep 是不够的，
@@ -1698,6 +1844,8 @@ import * as THREE from './assets/optics-three.min.js';
     if (state.tracer) advect(dt);
     stepFlowMarks(dt);
     updateFlowArrows();
+    stepStreaks(dt);
+    updateStreaks();
     uiAcc += dt;
     if (uiAcc >= 0.10) { uiAcc = 0; syncUI(); }
     if (dirty) { renderer.render(scene, camera); dirty = false; }
@@ -1741,6 +1889,7 @@ import * as THREE from './assets/optics-three.min.js';
   syncUI();
   drawMicro(0.016);
   setPanel(true);
+  setFoldAll(true);
   syncFsUI();
   setPlaying(true);
 
@@ -1764,13 +1913,16 @@ import * as THREE from './assets/optics-three.min.js';
     /* 控件 */
     setScene, setView, setHeat, setCool, setSeaNight, setSeaDT,
     setTracer, setArrows, setFlow, setMicro, setStep, resetAll,
-    setPlaying, setPanel, toggleFullscreen, syncFsUI, isFs,
+    setPlaying, setPanel, setFoldAll, toggleFullscreen, syncFsUI, isFs, fsEl, afterFsChange,
     updateCamera, resize, updateReadouts, syncUI, renderStep, renderRecords,
     pushRecord, clearRecords, sceneFrame, applySceneLook, applyHeatLook,
     dropSmoke, driveAnim, frameStep, updateArrows, drawChart, drawMicro,
     /* 动态气流 */
     flowGroup, flowMarks, loopLine, LOOP_GEO, FLOW_N, FLOW_PSI, FLOW_K, FLOW_Z,
     loopPoints, seedFlowMarks, stepFlowMarks, updateFlowArrows, syncFlowScene,
+    /* 风流线光点 */
+    streakGroup, streaks, STREAK_N, STREAK_PSI, STREAK_K, STREAK_Z, STREAK_SIZE,
+    loopByArc, seedStreaks, stepStreaks, updateStreaks,
     chartPt, chartSize, microStats, microSize, windLabel, sceneName, findingText,
     circulationText, NO_WIND,
     STEPS, CH_PAD, RHO_LO, RHO_HI, T_LO, T_HI, SEA_TINT, MICRO_BASE_N,
