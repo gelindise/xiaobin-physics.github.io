@@ -160,7 +160,9 @@ import * as THREE from './assets/optics-three.min.js';
     seaDT: 1,            // 0..1 海陆温差档
     tracer: true,
     arrows: true,
+    flow: true,          // 动态气流标记（沿环流一路跑）
     micro: true,
+    playing: true,       // 播放 / 暂停：暂停时物理推进停住，画面定格
     step: 0,
     records: [],
     dropped: 0,          // 「重新投放」次数（自检用）
@@ -168,7 +170,7 @@ import * as THREE from './assets/optics-three.min.js';
     w: 1, h: 1,
     drawn: {}
   };
-  const toggles = { tracer: true, arrows: true, micro: true };
+  const toggles = { tracer: true, arrows: true, flow: true, micro: true };
 
   /* ★ 每个视角都自带 ty：环流单元从 y≈1 一直到 y≈55（比烟囱还高一截），
      用同一个 ty 套所有视角的话，「近观风箱」会把箱底切掉、「45° 斜视」会把环流顶部顶出画布。 */
@@ -716,6 +718,7 @@ import * as THREE from './assets/optics-three.min.js';
     smoke.forEach((p) => { p.sprite.visible = false; });
     activeSmoke().forEach((p) => { p.sprite.visible = state.tracer; });
     state.dropped++;
+    seedFlowMarks();
     refreshFlow();
   }
 
@@ -749,6 +752,7 @@ import * as THREE from './assets/optics-three.min.js';
   /* 流线上的一切（箭头、提示文字）都跟着这个函数刷新 */
   function refreshFlow() {
     updateArrows();
+    updateFlowArrows();
     syncUI();
     requestRender();
   }
@@ -806,6 +810,133 @@ import * as THREE from './assets/optics-three.min.js';
       a.setColor(new THREE.Color(col));
     });
     state.drawn.arrowsShown = arrows.filter((a) => a.visible).length;
+  }
+
+  /* ============================ 十二之二、动态气流 ============================
+     静态箭头只标了「方向」，看不出空气在走。这里再铺一层【会跑的箭头】：
+     它们被放在同一条闭合流线（ψ = 常数）上，每一帧用与示踪烟【同一个 RK4】沿
+     【同一个无散度流场】推进 —— 走的路线、哪一段快哪一段慢都由流场本身决定，
+     不是照着画上去的动画。暂停时它们原地定格，正好当「截图指认」用。 */
+  const FLOW_N = 16;
+  const FLOW_PSI = [0.30, 0.52];
+  const FLOW_K = { box: 1, sea: 2.9 };
+  const FLOW_Z = { box: [7, 14], sea: [34, 56] };
+  const FLOW_MARK_K = { box: 1.0, sea: 1.9 };
+
+  /* 流线轮廓：ψ = sin(πξ)·sin(πη) = psi0 这条闭合曲线。
+     sin(πη) ≥ psi0 才有解，所以竖直方向上它只在 η∈[asin(ψ0)/π, 1−…] 之间存在；
+     给定 η 时 ξ 由 asin(ψ0/sin(πη)) 唯一确定 ⇒ 右支 + 左支拼起来就是一个闭环。 */
+  function loopPoints(cell, psi0, n) {
+    const p0 = clamp(psi0, 0.03, 0.90);
+    const etaLo = Math.asin(p0) / Math.PI, etaHi = 1 - etaLo;
+    const halfN = Math.max(8, Math.round(n / 2));
+    const xOf = (eta, right) => {
+      const q = Math.min(1, p0 / Math.max(1e-6, Math.sin(Math.PI * eta)));
+      const a = Math.asin(q) / Math.PI;
+      return ((right ? 1 - a : a) - 0.5) * cell.w;
+    };
+    const pts = [];
+    for (let i = 0; i <= halfN; i++) {
+      const eta = etaLo + (etaHi - etaLo) * (i / halfN);
+      pts.push({ x: xOf(eta, true), y: eta * cell.h });
+    }
+    for (let i = 1; i < halfN; i++) {
+      const eta = etaHi - (etaHi - etaLo) * (i / halfN);
+      pts.push({ x: xOf(eta, false), y: eta * cell.h });
+    }
+    return pts;
+  }
+  /* 两条场景的流线几何【开局就建好】，切场景只换 geometry —— 绝不在运行时新建网格 */
+  const LOOP_GEO = {};
+  ['box', 'sea'].forEach((k) => {
+    LOOP_GEO[k] = new THREE.BufferGeometry().setFromPoints(
+      loopPoints(CELL[k], 0.34, 170).map((p) => new THREE.Vector3(p.x, p.y, 0))
+    );
+  });
+
+  const flowGroup = new THREE.Group();
+  scene.add(flowGroup);
+  const loopLine = new THREE.LineLoop(LOOP_GEO.box, new THREE.LineBasicMaterial({
+    color: '#7dd3fc', transparent: true, opacity: 0.17, depthWrite: false
+  }));
+  loopLine.position.z = FLOW_Z.box[1];
+  flowGroup.add(loopLine);
+
+  const flowMarks = [];
+  (function buildFlowMarks() {
+    for (let i = 0; i < FLOW_N; i++) {
+      const a = new THREE.ArrowHelper(UP, new THREE.Vector3(), 3.4, 0x7dd3fc, 1.9, 1.2);
+      flowGroup.add(a);
+      flowMarks.push({ x: 0, y: 0, z: 0, level: i % FLOW_PSI.length, arrow: a });
+    }
+  })();
+
+  /* 投放：把每个标记沿它那条流线【等弧长】铺开，看起来像一串珠子串在回路上 */
+  function seedFlowMarks() {
+    const cell = cellGeom();
+    const zs = FLOW_Z[state.scene];
+    FLOW_PSI.forEach((psi0, lv) => {
+      const pts = loopPoints(cell, psi0, 150);
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) {
+        cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+      }
+      const total = cum[cum.length - 1] || 1;
+      const mine = flowMarks.filter((m) => m.level === lv);
+      mine.forEach((m, k) => {
+        const want = total * ((k + 0.5) / mine.length);
+        let j = 1;
+        while (j < cum.length - 1 && cum[j] < want) j++;
+        const seg = Math.max(1e-6, cum[j] - cum[j - 1]);
+        const t = clamp((want - cum[j - 1]) / seg, 0, 1);
+        m.x = pts[j - 1].x + (pts[j].x - pts[j - 1].x) * t;
+        m.y = pts[j - 1].y + (pts[j].y - pts[j - 1].y) * t;
+        m.z = zs[lv % zs.length];
+      });
+    });
+    updateFlowArrows();
+  }
+  /* 每帧推进：与示踪烟共用 rk4 + 同一个速度场，只是快慢系数不同（视觉需要） */
+  function stepFlowMarks(dt) {
+    if (!(dt > 0)) return;
+    const S = visSpeed() * FLOW_MARK_K[state.scene];
+    if (!(S > 0)) return;
+    const cell = cellGeom();
+    const sub = 2, h = dt / sub;
+    flowMarks.forEach((m) => {
+      for (let k = 0; k < sub; k++) {
+        const nx = rk4(m.x, m.y, h, S);
+        m.x = clamp(nx[0], -cell.w / 2 + 0.05, cell.w / 2 - 0.05);
+        m.y = clamp(nx[1], 0.05, cell.h - 0.05);
+      }
+    });
+  }
+  function updateFlowArrows() {
+    flowGroup.visible = !!state.flow && flowSpeed() > 0;
+    if (!flowGroup.visible) { state.drawn.flowShown = 0; return; }
+    const k = FLOW_K[state.scene];
+    /* ★ 每帧都要跑（16 个箭头 × 60 fps）：临时向量 / 颜色复用，别每帧 new */
+    const dir = new THREE.Vector3(), col = new THREE.Color();
+    flowMarks.forEach((m) => {
+      const f = flowAt(m.x, m.y);
+      const sp = Math.hypot(f.u, f.v);
+      m.arrow.position.set(m.x, m.y, m.z);
+      if (sp > 1e-6) { dir.set(f.u / sp, f.v / sp, 0); m.arrow.setDirection(dir); }
+      const len = (2.0 + 3.2 * sp) * k;
+      m.arrow.setLength(len, Math.min(1.9 * k, len * 0.40), Math.min(1.3 * k, len * 0.28));
+      /* 与静态箭头同一套配色：上升暖橙、下沉冷蓝、纯水平浅金 */
+      const vert = f.v / (sp || 1);
+      col.set(vert > 0.30 ? '#ff9f45' : vert < -0.30 ? '#5cc8ff' : '#ffe9a8');
+      m.arrow.setColor(col);
+    });
+    state.drawn.flowShown = flowMarks.length;
+  }
+  function syncFlowScene() {
+    const sea = state.scene === 'sea';
+    loopLine.geometry = sea ? LOOP_GEO.sea : LOOP_GEO.box;
+    loopLine.position.z = (sea ? FLOW_Z.sea : FLOW_Z.box)[1];
+    loopLine.material.opacity = sea ? 0.11 : 0.14;
+    seedFlowMarks();
   }
 
   /* ============================ 十三、场景切换与外观 ============================ */
@@ -898,6 +1029,7 @@ import * as THREE from './assets/optics-three.min.js';
     applySceneLook();
     applyHeatLook();
     dropSmoke();
+    syncFlowScene();
     updateCamera();
     updateReadouts();
     renderRecords();
@@ -1000,6 +1132,12 @@ import * as THREE from './assets/optics-three.min.js';
     if (cb) cb.checked = state.arrows;
     updateArrows(); syncUI(); requestRender();
   }
+  function setFlow(v) {
+    state.flow = toggles.flow = !!v;
+    const cb = $('toggleFlow');
+    if (cb) cb.checked = state.flow;
+    updateFlowArrows(); syncUI(); requestRender();
+  }
   function setMicro(v) {
     state.micro = toggles.micro = !!v;
     const cb = $('toggleMicro');
@@ -1009,6 +1147,80 @@ import * as THREE from './assets/optics-three.min.js';
     if (state.micro) drawMicro(0.016);
     syncUI();
   }
+
+  /* ---- 播放 / 暂停：暂停时 dt 不再推进，画面定格，方便指着讲 ---- */
+  function setPlaying(v) {
+    state.playing = !!v;
+    ['playBtn', 'stagePlay'].forEach((id) => {
+      const b = $(id);
+      if (!b) return;
+      const ico = b.querySelector('.ico');
+      const lbl = b.querySelector('.lbl');
+      if (ico) ico.textContent = state.playing ? '⏸' : '▶';
+      if (lbl) lbl.textContent = state.playing ? '暂停' : '播放';
+      if (!ico) b.textContent = state.playing ? '⏸' : '▶';
+      b.classList.toggle('paused', !state.playing);
+      b.title = state.playing ? '暂停（定格画面）' : '播放（继续流动）';
+    });
+    const mask = $('pauseMask');
+    if (mask) mask.classList.toggle('on', !state.playing);
+    state.drawn.playing = state.playing;
+    updateReadouts();
+    requestRender();
+  }
+
+  /* ---- 全屏：优先用浏览器原生全屏，不支持时退回固定定位铺满 ---- */
+  const isFs = () => {
+    const st = $('stage');
+    return document.fullscreenElement === st || document.webkitFullscreenElement === st
+      || (!!st && st.classList.contains('pseudo-fs'));
+  };
+  function syncFsUI() {
+    const on = isFs();
+    const b = $('fsBtn');
+    if (b) {
+      const lbl = b.querySelector('.lbl');
+      if (lbl) lbl.textContent = on ? '退出全屏' : '全屏';
+      b.classList.toggle('on', on);
+    }
+    const s = $('stageFs');
+    if (s) s.title = on ? '退出全屏（Esc）' : '全屏观看';
+    requestRender();
+  }
+  function toggleFullscreen() {
+    const st = $('stage');
+    if (!st) return;
+    if (st.classList.contains('pseudo-fs')) { st.classList.remove('pseudo-fs'); syncFsUI(); return; }
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      if (document.exitFullscreen) document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      return;
+    }
+    const req = st.requestFullscreen || st.webkitRequestFullscreen;
+    if (req) {
+      const p = req.call(st);
+      if (p && p.catch) p.catch(() => { st.classList.add('pseudo-fs'); syncFsUI(); });
+    } else {
+      st.classList.add('pseudo-fs');
+      syncFsUI();
+    }
+  }
+
+  /* ---- 参数面板：整栏收起，把画布让出来 ---- */
+  function setPanel(open) {
+    const ws = document.querySelector('.workspace');
+    if (!ws) return;
+    ws.classList.toggle('panel-off', !open);
+    state.drawn.panelOpen = !!open;
+    const b = $('panelBtn');
+    if (b) {
+      const lbl = b.querySelector('.lbl');
+      if (lbl) lbl.textContent = open ? '收起参数' : '展开参数';
+      b.classList.toggle('on', open);
+    }
+    requestRender();
+  }
+
   function resetAll() {
     state.scene = 'box';
     state.seaNight = false;
@@ -1023,8 +1235,9 @@ import * as THREE from './assets/optics-three.min.js';
     const c1 = $('coolVal'); if (c1) c1.textContent = '100%';
     const s1 = $('seaDTVal'); if (s1) s1.textContent = SEA_DT_MAX.toFixed(0) + ' ℃';
     applySceneLook(); applyHeatLook();
-    setTracer(true); setArrows(true); setMicro(true);
-    dropSmoke(); updateCamera(); updateReadouts(); renderRecords(); renderStep();
+    setTracer(true); setArrows(true); setFlow(true);
+    setPlaying(true); setMicro(true);
+    dropSmoke(); syncFlowScene(); updateCamera(); updateReadouts(); renderRecords(); renderStep();
     setView('angle');
     syncUI();
     requestRender();
@@ -1037,9 +1250,26 @@ import * as THREE from './assets/optics-three.min.js';
   $('dropBtn').addEventListener('click', () => dropSmoke());
   $('toggleTracer').addEventListener('change', (e) => setTracer(e.target.checked));
   $('toggleArrows').addEventListener('change', (e) => setArrows(e.target.checked));
+  $('toggleFlow').addEventListener('change', (e) => setFlow(e.target.checked));
   $('toggleMicro').addEventListener('change', (e) => setMicro(e.target.checked));
   document.querySelectorAll('[data-scene]').forEach((b) => b.addEventListener('click', () => setScene(b.dataset.scene)));
   document.querySelectorAll('[data-sea]').forEach((b) => b.addEventListener('click', () => setSeaNight(b.dataset.sea === 'night')));
+
+  /* 播放 / 暂停 / 全屏 / 参数面板的按钮绑定 */
+  ['playBtn', 'stagePlay'].forEach((id) => { const b = $(id); if (b) b.addEventListener('click', () => setPlaying(!state.playing)); });
+  ['fsBtn', 'stageFs'].forEach((id) => { const b = $(id); if (b) b.addEventListener('click', () => toggleFullscreen()); });
+  const panelBtn = $('panelBtn');
+  if (panelBtn) panelBtn.addEventListener('click', () => setPanel(document.querySelector('.workspace').classList.contains('panel-off')));
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => {
+    document.addEventListener(ev, () => { syncFsUI(); resize(); resizeChart(); drawChart(); drawMicro(0.016); });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' && e.key !== ' ') return;
+    const tg = e.target && e.target.tagName;
+    if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'BUTTON' || tg === 'SELECT') return;
+    e.preventDefault();
+    setPlaying(!state.playing);
+  });
 
   /* ============================ 十七、读数 / 图表 / 微观 ============================ */
   const fmt = (v, n) => (Number.isFinite(v) ? v.toFixed(n) : '—');
@@ -1085,6 +1315,8 @@ import * as THREE from './assets/optics-three.min.js';
     const e5 = $('metricV'); if (e5) e5.textContent = fmt(flowSpeed(), 2) + ' m/s';
     const hd = $('hudDT'); if (hd) hd.textContent = fmt(dT(), 1);
     const hv = $('hudV'); if (hv) hv.textContent = fmt(flowSpeed(), 2) + ' m/s';
+    const ha = $('hudAnim');
+    if (ha) ha.textContent = !state.playing ? '已暂停' : (flowSpeed() > 0 ? '流动中' : '无风 · 静止');
 
     const top = $('stageTop');
     if (top) {
@@ -1125,7 +1357,11 @@ import * as THREE from './assets/optics-three.min.js';
     state.drawn.seaDT = state.seaDT;
     state.drawn.tracerOn = state.tracer;
     state.drawn.arrowsOn = state.arrows;
+    state.drawn.flowOn = state.flow;
     state.drawn.microOn = state.micro;
+    state.drawn.playing = state.playing;
+    state.drawn.flowShown = flowGroup.visible ? flowMarks.length : 0;
+    state.drawn.hudAnimText = ha ? ha.textContent : '';
     state.drawn.visSpeed = +visSpeed().toFixed(4);
   }
 
@@ -1413,12 +1649,12 @@ import * as THREE from './assets/optics-three.min.js';
   });
 
   const STEPS = [
-    { t: '01 认识器材', h: '玻璃风箱的两支短管下面，一边是<b>电热板</b>、一边是<b>冰块</b>。空气看不见，所以先用烟当<b>示踪剂</b>：点「重新投放烟雾」，看烟往哪儿走。' },
-    { t: '02 热空气上升', h: '电热板一侧的空气受热膨胀、密度变小（ρ ∝ 1/T），被周围密度大的冷空气「挤」上去 —— 这就是<b>热空气上升</b>。把「加热强度」拖到 0，上升立刻停。' },
-    { t: '03 闭合的环流', h: '烟从冷管口进、沿箱底横穿到热侧、在电热板上方升起、再从管口上方绕回来 —— 走的是<b>一条闭合的回路</b>。四个方向：热侧<b>上升</b>、冷侧<b>下沉</b>、箱底<b>冷→热</b>、箱顶<b>热→冷</b>，缺一个都转不起来。' },
-    { t: '04 温差越大风越大', h: '驱动压强 Δp = Δρ·g·h，环流速度 v = √(2Δp/ρ̄)。把「加热强度」「冷却强度」一起往下拖，看 Δρ 和 v 一起变小；<b>两边都拖到 0，ΔT = 0，速度正好是 0</b> —— 没有温差就没有风。' },
-    { t: '05 海陆风：白天', h: '陆地比热容小，白天晒得快、比海面热 ⇒ 陆上空气上升、海面空气下沉 ⇒ 近地面风<b>由海洋吹向陆地</b>，叫<b>海风</b>。切到海陆风场景看箭头方向。' },
-    { t: '05 海陆风：夜晚', h: '夜里陆地降温快、比海面凉 ⇒ 陆上空气下沉、海面空气上升 ⇒ 近地面风<b>由陆地吹向海洋</b>，叫<b>陆风</b>。风向反过来，根源只有一个：<b>哪一边的空气更热</b>。' }
+    { t: '01 认识器材', h: '玻璃风箱的两支短管下面，一边是<b>电热板</b>、一边是<b>冰块</b>。空气看不见，所以先用烟当<b>示踪剂</b>：点「重新投放烟雾」，再按<b>播放</b>看它动起来 —— 想看清某一瞬间就把「暂停」按下去，画面定格。' },
+    { t: '02 热空气上升', h: '电热板一侧的空气受热膨胀、密度变小（ρ ∝ 1/T），被周围密度大的冷空气「挤」上去 —— 这就是<b>热空气上升</b>。看那串<b>暖橙色流动箭头</b>在热侧一路向上跑；把「加热强度」拖到 0，上升立刻停。' },
+    { t: '03 闭合的环流', h: '烟从冷管口进、沿箱底横穿到热侧、在电热板上方升起、再从管口上方绕回来 —— 走的是<b>一条闭合的回路</b>。看<b>流动箭头</b>沿回路一圈接一圈地走：热侧<b>上升</b>、冷侧<b>下沉</b>、箱底<b>冷→热</b>、箱顶<b>热→冷</b>，四个方向缺一个都转不起来。' },
+    { t: '04 温差越大风越大', h: '驱动压强 Δp = Δρ·g·h，环流速度 v = √(2Δp/ρ̄)。把「加热强度」「冷却强度」一起往下拖：箭头越走越慢、Δρ 和 v 一起变小；<b>两边都拖到 0，ΔT = 0，速度正好是 0、画面上的气流整层停住</b> —— 没有温差就没有风。' },
+    { t: '05 海陆风：白天', h: '陆地比热容小，白天晒得快、比海面热 ⇒ 陆上空气上升、海面空气下沉 ⇒ 近地面风<b>由海洋吹向陆地</b>，叫<b>海风</b>。切到海陆风场景，看近地面那排流动箭头往哪边走。' },
+    { t: '05 海陆风：夜晚', h: '夜里陆地降温快、比海面凉 ⇒ 陆上空气下沉、海面空气上升 ⇒ 近地面风<b>由陆地吹向海洋</b>，叫<b>陆风</b>。风向反过来，箭头也跟着整排掉头，根源只有一个：<b>哪一边的空气更热</b>。' }
   ];
   function renderStep() {
     const el = $('stepDetail');
@@ -1451,6 +1687,7 @@ import * as THREE from './assets/optics-three.min.js';
     drawChart();
     if (state.micro) drawMicro(0.016);
     updateArrows();
+    updateFlowArrows();
   }
   /* ★ 一帧 = 推进物理 → 需要时同步侧栏 → 需要时重画。
      真实 rAF 与自检的 driveAnim 共用这一个函数（只共用 frameStep 是不够的，
@@ -1459,6 +1696,8 @@ import * as THREE from './assets/optics-three.min.js';
     const before = { dT: dT(), v: flowSpeed() };
     state.t += dt;
     if (state.tracer) advect(dt);
+    stepFlowMarks(dt);
+    updateFlowArrows();
     uiAcc += dt;
     if (uiAcc >= 0.10) { uiAcc = 0; syncUI(); }
     if (dirty) { renderer.render(scene, camera); dirty = false; }
@@ -1478,6 +1717,11 @@ import * as THREE from './assets/optics-three.min.js';
     last = t;
     if (!isFinite(dt) || dt < 0) dt = 0;
     dt = Math.min(dt, 0.1);
+    /* 暂停：物理不再推进（烟、气流标记全部定格），但相机拖动照样能重画 */
+    if (!state.playing) {
+      if (dirty) { renderer.render(scene, camera); dirty = false; }
+      return;
+    }
     frameStep(dt);
   })(last);
 
@@ -1490,11 +1734,15 @@ import * as THREE from './assets/optics-three.min.js';
   resize();
   resizeChart();
   dropSmoke();
+  syncFlowScene();
   updateReadouts();
   renderRecords();
   renderStep();
   syncUI();
   drawMicro(0.016);
+  setPanel(true);
+  syncFsUI();
+  setPlaying(true);
 
   const ro = new ResizeObserver(() => { resize(); resizeChart(); drawChart(); drawMicro(0.016); });
   ro.observe(stage);
@@ -1515,10 +1763,14 @@ import * as THREE from './assets/optics-three.min.js';
     SEA_HALF, LAND_Y, SEA_SPAN, SEA_DEPTH, SEA_CELL_W, SEA_CELL_H, SEED, SMOKE_N, SMOKE_SIZE, SMOKE_ALPHA, ARROW_PTS, ARROW_K,
     /* 控件 */
     setScene, setView, setHeat, setCool, setSeaNight, setSeaDT,
-    setTracer, setArrows, setMicro, setStep, resetAll,
+    setTracer, setArrows, setFlow, setMicro, setStep, resetAll,
+    setPlaying, setPanel, toggleFullscreen, syncFsUI, isFs,
     updateCamera, resize, updateReadouts, syncUI, renderStep, renderRecords,
     pushRecord, clearRecords, sceneFrame, applySceneLook, applyHeatLook,
     dropSmoke, driveAnim, frameStep, updateArrows, drawChart, drawMicro,
+    /* 动态气流 */
+    flowGroup, flowMarks, loopLine, LOOP_GEO, FLOW_N, FLOW_PSI, FLOW_K, FLOW_Z,
+    loopPoints, seedFlowMarks, stepFlowMarks, updateFlowArrows, syncFlowScene,
     chartPt, chartSize, microStats, microSize, windLabel, sceneName, findingText,
     circulationText, NO_WIND,
     STEPS, CH_PAD, RHO_LO, RHO_HI, T_LO, T_HI, SEA_TINT, MICRO_BASE_N,
