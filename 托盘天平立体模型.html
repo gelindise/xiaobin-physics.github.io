@@ -685,6 +685,10 @@
     const TW_R  = 0.011;
     const TW_LEN = TW_X1 - TW_X0;                     // 镊子全长（局部坐标 0 → TW_LEN）
     const TW_TIP_Y = 0.019;                           // 静置时镊尖离台面的高度（与旧版逐点一致）
+    // 🔴 空手时镊尖的【常态高度】：手提着镊子不可能贴着台面平移。
+    //    旧版空手一律走 forFloor(0.15)，于是每离开一次目标镊子就沉到台面、再抬起来 ——
+    //    「加一颗砝码」这件事要上上下下抽两三次，这正是用户说的「加减砝码时卡顿」。
+    const TW_HAND_Y = 0.34;
 
     const CAMD   = 9.6;                       // 相机距离基准
     const TARGET = [0, 0.86, 0];              // 轨道中心：天平腰部
@@ -714,9 +718,12 @@
       tweez: { held: false, tipX: TW_X1, tipZ: TW_Z, tipY: TW_TIP_Y, ang: 0,
                restX: TW_X1, restZ: TW_Z,
                carry: null, carryFrom: null,
-               // 目标位置：镊尖每帧【指数逼近】tX/tY/tZ，不直接跳（见 tick）。
+               // 目标位置：镊尖每帧【指数逼近】tX/tZ，不直接跳（见 tick）。
                // 旧版是「鼠标一动镊尖就瞬移」，夹着砝码平移时像在闪，也看不出在搬运。
                tX: TW_X1, tY: TW_TIP_Y, tZ: TW_Z,
+               // 竖直方向的「一趟一程」进度（smoothstep）：见 stepYTrip。
+               // 指数逼近会留一条长尾巴（大落差 400 ms 后还在爬），手感就是「窜一下又漂」。
+               yTrip: null, pin: false,
                hover: null, hoverHit: null,   // 光标下的投放 / 夹取目标（画高亮圈用）
                // 空手悬在台面空白处时，这个位置就是「松手落点」（画虚影用）
                spot: null,
@@ -2778,8 +2785,10 @@
         return { x: p.x + dx / L * pad, y: p.y + dy / L * pad };
       });
     }
-    // 右盘投放区 = 盘口 + 盘底的投影凸包，再外扩 18 px（盒壁、盘沿都算「在盘上」）
-    function panZone(q) {
+    // 右盘投放区 = 盘口 + 盘底的投影凸包，再外扩 24 px（盒壁、盘沿都算「在盘上」）
+    // extra = 滞回用的附加外扩：已经判在盘上的，再多容忍 16 px 才认「离开」，
+    // 否则光标停在盘沿上抖 2 px，绿圈和镊子高度就来回翻脸（实测 12 次抖动翻脸 12 次）。
+    function panZone(q, extra) {
       const hx = panCx(1), rim = panRimY(1), flr = panFloorY(1);
       const pts = [];
       for (let k = 0; k < 24; k++) {
@@ -2787,17 +2796,17 @@
         pts.push(project([hx + PAN_R * Math.cos(a), rim, PAN_R * Math.sin(a)], q));
         pts.push(project([hx + PAN_R * 0.90 * Math.cos(a), flr, PAN_R * 0.90 * Math.sin(a)], q));
       }
-      return growPoly(convexHull(pts), 24);
+      return growPoly(convexHull(pts), 24 + (extra || 0));
     }
-    // 砝码盒投放区 = 盒身 8 个角的投影凸包，外扩 12 px
-    function boxZone(q) {
+    // 砝码盒投放区 = 盒身 8 个角的投影凸包，外扩 12 px（同上，extra 给滞回用）
+    function boxZone(q, extra) {
       const b = state.drawn.weightBox;
       if (!b) return [];
       const pts = [];
       for (const x of [b.x0, b.x1]) for (const z of [b.z0, b.z1]) for (const y of [0, b.h]) {
         pts.push(project([x, y, z], q));
       }
-      return growPoly(convexHull(pts), 12);
+      return growPoly(convexHull(pts), 12 + (extra || 0));
     }
     // 新砝码落到右盘哪个落位：与 drawRightPan 一致 —— 按质量降序排在已有序表里
     function slotForNewWeight(g) {
@@ -2832,9 +2841,15 @@
       // 🔴 hit.y 是砝码【提钮顶】（drawOneWeight 的 h = weightTopY 含提钮）。旧版再 +0.05，
       //    镊尖悬在提钮上方 5 cm ⇒ 看着"捏不到"；抓起瞬间砝码还会下跳 6 cm。改成只留 1.2 cm。
       else if (hit && (hit.kind === 'panW' || hit.kind === 'boxW')) ty = hit.y + 0.012;
-      else ty = forFloor(g ? tweezCarryFloorY() : 0.15);
+      // 空手：停在【手的常态高度】TW_HAND_Y；夹着砝码：抬到能过横梁的运输高度。
+      // 🔴 旧版空手是 forFloor(0.15)（几乎贴着台面）：光标一离开砝码/盘子，镊子就沉下去，
+      //    再回到盒子又抬起来，一次「加一颗砝码」要上下抽 2~3 趟 —— 就是用户说的卡顿。
+      else ty = g ? forFloor(tweezCarryFloorY()) : TW_HAND_Y;
       const w = unproject(x, y, q, ty);
-      if (w) return { x: clamp(w[0], -2.2, 2.9), y: ty, z: clamp(w[2], -1.9, 1.9) };
+      // 🔴 边界一律收在【桌面 + 0.35 的余量】内。旧版放到 -2.2 / 2.9，光标推到画布角落时
+      //    （反投影在这种大俯角下会投到很远）镊子会飞到画面外贴边卡住，看着像卡死。
+      if (w) return { x: clamp(w[0], -TABLE_HW - 0.35, TABLE_HW + 0.35), y: ty,
+                      z: clamp(w[2], -TABLE_HD - 0.35, TABLE_HD + 0.35) };
       // 反投影失败（光标在视平线以上等）才退回命中点，别让镊子丢目标
       if (hit && (hit.kind === 'pan' || hit.kind === 'box' || hit.kind === 'panW' || hit.kind === 'boxW'))
         return { x: hit.x, y: ty, z: hit.z };
@@ -2889,7 +2904,7 @@
       T.tipX = T.tX = T.restX = spot.x;
       T.tipZ = T.tZ = T.restZ = spot.z;
       T.tipY = T.tY = TW_TIP_Y;
-      T.ang = 0;
+      T.ang = 0; T.yTrip = null; T.pin = false;
       showToast(back ? ('镊子放回台面 · ' + back + ' g 砝码已归盒') : '镊子已放在实验台上');
       syncTweezUI();
       state.dirty = true;
@@ -2907,52 +2922,60 @@
     //   {kind:'panW', index, g, x,y,z}  盘上某颗砝码
     //   {kind:'boxW', index, g, x,y,z}  盒里某颗砝码
     //   null
-    function pickWithTweezers(x, y, q) {
+    // padGrab：磁吸余量（px）。1 g 砝码在屏幕上只有十几像素，要求点准到 3 mm 是不讲理的，
+    // 所以判定框之外再给一圈吸附圈 —— actWithTweezers 先用 0 判「点准了」，再用 26 判「想夹」。
+    function pickWithTweezers(x, y, q, padGrab) {
       const T = state.tweez;
       const bx = state.drawn.weightBox;
       // ① 手上夹着砝码：只认「往哪儿放」
       if (T.carry) {
-        if (pointInPoly(x, y, panZone(q))) {
+        // 滞回：已经判在盘上/盒上的，离开时多容忍 16 px 才算离开（边界不闪）
+        const padPan = T.hover === 'pan' ? 16 : 0;
+        const padBox = T.hover === 'box' ? 16 : 0;
+        if (pointInPoly(x, y, panZone(q, padPan))) {
           const s = slotForNewWeight(T.carry);
           return { kind: 'pan', x: panCx(1) + s[0], z: s[1], y: panFloorY(1) + 0.012 };
         }
-        if (bx && pointInPoly(x, y, boxZone(q))) {
+        if (bx && pointInPoly(x, y, boxZone(q, padBox))) {
           const h = holeForWeight(T.carry);
           if (h) return { kind: 'box', x: h.x, z: h.z, y: bx.y0 };
           return { kind: 'box', x: (bx.x0 + bx.x1) / 2, z: (bx.z0 + bx.z1) / 2, y: bx.y0 };
         }
         return null;
       }
-      // ② 空手：先找盘上的砝码（它们在最前面），再找盒里的。
-      //    命中框统一放大到 ≥20 px —— 1 g 那颗在屏幕上只有十几像素，按真实尺寸判定点不中。
-      const inBox = (p, w, h) => Math.abs(x - p.x) <= w / 2 && Math.abs(y - p.y) <= h / 2;
-      const wb = state.drawn.weightBoxes || [];
+      // ② 空手：盘上的砝码（它们画在最前面）优先，其次盒里的；同层取【最近】的那颗。
+      const pad = padGrab || 0;
+      const hitBox = (px, py, w, h) => Math.abs(x - px) <= w / 2 && Math.abs(y - py) <= h / 2;
       let best = null, bestD = 1e9;
+      const wb = state.drawn.weightBoxes || [];
       for (let i = 0; i < wb.length; i++) {
         const b = wb[i];
         const p = project([b.cx, b.y0 + b.h * 0.55, b.cz], q);
-        const w = Math.max(20, b.r * 2.4 * p.s), h = Math.max(20, b.h * 1.6 * p.s);
-        if (!inBox(p, w, h)) continue;
+        const w = Math.max(20, b.r * 2.4 * p.s) + pad * 2, h = Math.max(20, b.h * 1.6 * p.s) + pad * 2;
         const d = Math.hypot(x - p.x, y - p.y);
-        if (d < bestD) { bestD = d; best = { kind: 'panW', index: i, g: b.g, x: b.cx, z: b.cz, y: b.y0 + b.h }; }
+        if (!hitBox(p.x, p.y, w, h) || d >= bestD) continue;
+        bestD = d; best = { kind: 'panW', index: i, g: b.g, x: b.cx, z: b.cz, y: b.y0 + b.h };
       }
       if (best) return best;
       if (bx) {
         for (let i = 0; i < bx.slots.length; i++) {
-          const s = bx.slots[i];
-          if (s.empty) continue;
-          const top = Math.max(s.h, 0.05);
-          const p = project([s.x, bx.y0 + top * 0.55, s.z], q);
-          const w = Math.max(20, s.r * 2.4 * p.s), h = Math.max(20, top * 1.7 * p.s);
-          if (inBox(p, w, h)) return { kind: 'boxW', index: i, g: s.g, x: s.x, z: s.z, y: bx.y0 + top };
+          const sl = bx.slots[i];
+          if (sl.empty) continue;
+          const top = Math.max(sl.h, 0.05);
+          const p = project([sl.x, bx.y0 + top * 0.55, sl.z], q);
+          const w = Math.max(20, sl.r * 2.4 * p.s) + pad * 2, h = Math.max(20, top * 1.7 * p.s) + pad * 2;
+          const d = Math.hypot(x - p.x, y - p.y);
+          if (!hitBox(p.x, p.y, w, h) || d >= bestD) continue;
+          bestD = d; best = { kind: 'boxW', index: i, g: sl.g, x: sl.x, z: sl.z, y: bx.y0 + top };
         }
       }
-      return null;
+      return best;
     }
     function grabTweezers(x, y) {
       const T = state.tweez;
       T.held = true;
       T.hideHeld = false;
+      T.yTrip = null; T.pin = false;     // 从台面高度重新起一趟，落差按「提起镊子」算
       T.tPitch = 0.82;                    // ≈47°：镊身斜着竖起，杆子不再横穿托盘（再陡就顶出画布）
       // 目标先定在光标处：点下去镊子就从台面「抬」到手上，而不是原地僵着
       if (x !== undefined) { const q = {}; makeCam(q, state.w, state.h); updateTweez(x, y, q); }
@@ -2970,7 +2993,7 @@
       // 🔴 回到【上一次放下的位置】，不是永远弹回出厂坐标 —— 学生把镊子挪到顺手的地方，
       //    按 Esc 收起再拿起，它该还在那儿。
       T.tipX = T.tX = T.restX; T.tipZ = T.tZ = T.restZ;
-      T.tipY = T.tY = TW_TIP_Y; T.ang = 0;
+      T.tipY = T.tY = TW_TIP_Y; T.ang = 0; T.yTrip = null; T.pin = false;
       if (back && !silent) showToast(back + ' g 砝码已放回砝码盒');
       syncTweezUI();
       state.dirty = true;
@@ -3008,15 +3031,35 @@
     function actWithTweezers(x, y) {
       const q = {}; makeCam(q, state.w, state.h);
       const T = state.tweez;
-      if (state.fly) return true;                      // 上一颗还在落，先别抢
+      // 🔴 旧版这里 return true：落盘动画那 150 ms 里【所有点击都被吃掉】。
+      //    手快的学生放下一颗马上点下一颗，那一下就消失在空气里 —— 用户说的「卡顿」里
+      //    有一大部分就是这个「点了没反应，要再点一次」。
+      //    现在：上一次还没落到位就【当场落地】，然后照常处理这次点击，一次都不丢。
+      if (state.fly) finishFly();
+      // 🔴 判定用的是【上一帧画出来的】砝码位置（state.drawn）。刚放完 / 刚放回的那一下
+      //    状态已经变了、画面还没重画，这时再点一次就会拿旧布局去判 —— 夹错砝码、或者
+      //    点空。1.5 ms 重画一次换「点哪儿就是哪儿」，值。
+      if (state.dirty) { render(); state.dirty = false; }
       // 用【点击位置】现判一次，不能拿上一帧的 hover 顶替 —— 「移过去马上点」时它还没跟上
-      const hit = pickWithTweezers(x, y, q);
+      let hit = pickWithTweezers(x, y, q);
+      // 🔴 磁吸：点偏了 10~20 px 但附近就有一颗砝码 —— 这一下本来是想夹那颗。
+      //    旧版直接判「空处」，于是顺手把镊子【撂在台面上】了（held 变 false），
+      //    学生得重新拿起镊子再来一次 —— 这就是最气人的那种「卡顿」。
+      //    现在先吸一次（26 px 吸附圈），只有吸不到才算真的空处。
+      if (!hit && !T.carry) hit = pickWithTweezers(x, y, q, 26);
       T.hover = hit ? hit.kind : null;
       T.hoverHit = hit;
       if (!hit) {
         // 空手点台面空白处 ⇒ 把镊子搁在这儿（真实实验台就是这样）；
         // 夹着砝码时不许「连镊子带砝码」一起撂在台面上 —— 砝码必须归盒或进盘。
         if (!T.carry) {
+          // 离砝码 / 托盘太近的空处不放镊子：学生十有八九是想夹砝码却没点准，
+          // 直接放下去会让他「镊子突然没了」。给一句准确的话，镊子留在手上。
+          const near = pickWithTweezers(x, y, q, 55);
+          if (near && (near.kind === 'panW' || near.kind === 'boxW')) {
+            showToast('差一点 —— 点准那颗 ' + near.g + ' g 砝码的腰上就能夹起来');
+            return true;
+          }
           const w = unproject(x, y, q, 0);
           const spot = w ? tweezerSpotAt(w[0], w[2]) : null;
           if (spot) { placeTweezersAt(spot); return true; }
@@ -3144,7 +3187,7 @@
       const x = e.clientX - r.left, y = e.clientY - r.top;
       const q = {}; makeCam(q, state.w, state.h);
       const hit = hitTest(x, y, q);
-      state.downAt = { x: x, y: y, hit: hit, moved: 0 };
+      state.downAt = { x: x, y: y, hit: hit, moved: 0, t: performance.now(), part: false };
       state.dragging = true;
       const T = state.tweez;
       const partHit = (hit === 'rider' || hit === 'nutL' || hit === 'nutR');
@@ -3154,6 +3197,7 @@
       //    夹着砝码时仍然拦着（这时候手指不该去碰横梁，容易误把螺母推歪）。
       if (partHit && !(T.held && T.carry)) {
         state.drag = hit;
+        state.downAt.part = true;
         const lx = beamLocalXFromScreen(x, y, q);
         const cur = hit === 'rider' ? riderX()
                   : nutLocalX(hit === 'nutL' ? -1 : 1, hit === 'nutL' ? PHY.nutLPos : PHY.nutRPos);
@@ -3208,6 +3252,7 @@
             T.tX = T.tipX = bx * c;
             T.tZ = T.tipZ = 0;
             T.tY = T.tipY = PIVOT_Y + bx * s + BEAM_H / 2 + RIDER_UP + 0.012;
+            T.yTrip = null; T.pin = true;            // 钉在零件上，不做平滑
             T.ang = 0;
             T.hover = state.drag; T.hoverHit = null; T.spot = null;
           }
@@ -3233,8 +3278,14 @@
       const wasDrag = state.dragging;
       state.dragging = false;
       canvas.classList.remove('grabbing');
-      // 位移小于 6 px 才算「点了一下」。
-      if (wasDrag && state.downAt && state.downAt.moved < 6) {
+      // 「点了一下」的判定：位移小、时间短。
+      // 🔴 旧版死卡 6 px：鼠标/触控板按下去时手会抖 7~10 px，于是那一下被判成「拖动」，
+      //    什么也不发生 —— 用户实测「点砝码没反应，得再点一次」。实测 6 px 就判空。
+      //    现在：按得短（< 260 ms）容忍 18 px，按得久容忍 9 px；
+      //    真正拖过零件（游码 / 平衡螺母）的一律按拖动算，不会顺带补一次点击。
+      const heldMs = state.downAt ? (performance.now() - (state.downAt.t || 0)) : 999;
+      const tolPx = state.downAt && state.downAt.part ? 4 : (heldMs < 260 ? 18 : 9);
+      if (wasDrag && state.downAt && state.downAt.moved < tolPx) {
         if (state.tweez.held) {
           // 持镊子：按光标下是什么来动作（夹 / 放 / 放回）
           actWithTweezers(state.downAt.x, state.downAt.y);
@@ -3252,6 +3303,8 @@
         }
       }
       state.drag = null;
+      // 松开后把「钉死」状态摘掉：下一次移动重新走平滑（否则镊子会一直瞬移）
+      state.tweez.pin = false; state.tweez.yTrip = null;
       state.dirty = true;
     }
     function onWheel(e) {
@@ -3280,26 +3333,51 @@
       state.dirty = true;
     }
     let lastTs = 0, wasBalanced = false;
+    // ── 竖直方向「一趟一程」：smoothstep 起落 ──
+    // 🔴 旧版竖直也走指数逼近：1.2 个世界单位的落差（盒里提起 → 抬过横梁，
+    //    屏幕上 ≈260 px）在 60 fps 下前 3 帧就冲掉 85%，剩下 15% 要再爬 300 ms ——
+    //    肉眼看就是「窜一下然后漂」，也就是用户说的「卡顿」。改成有始有终的一趟：
+    //    两端速度为 0、时长按落差给（55~220 ms），大落差是一次干净的「提起」。
+    function yTripDur(d) { return clamp(0.055 + Math.abs(d) * 0.15, 0.055, 0.22); }
+    function stepYTrip(T, now) {
+      // 第一趟也要按落差给时长：写成 0.001 的话「拿起镊子」就是瞬移（手一抬镊子已经在半空）
+      if (!T.yTrip) T.yTrip = { from: T.tipY, to: T.tY, t0: now, dur: yTripDur(T.tY - T.tipY) };
+      // 目标变了（> 6 mm ≈ 1.3 px）才重新起一趟：否则每帧重启会让镊子原地发僵
+      if (Math.abs(T.tY - T.yTrip.to) > 0.006) {
+        T.yTrip = { from: T.tipY, to: T.tY, t0: now, dur: yTripDur(T.tY - T.tipY) };
+      }
+      const tr = T.yTrip;
+      const u = tr.dur > 0 ? clamp((now - tr.t0) / 1000 / tr.dur, 0, 1) : 1;
+      const e = u * u * (3 - 2 * u);
+      const y = u >= 1 ? tr.to : tr.from + (tr.to - tr.from) * e;
+      if (Math.abs(y - T.tipY) > 1e-6) { T.tipY = y; return true; }
+      return false;
+    }
     function tick(ts) {
       const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0;
       lastTs = ts;
-      // ① 镊尖的平滑移动：水平跟得快、竖直跟得慢 —— 抬起来 / 放下去这一段要看得出是「搬运动作」，
-      //    但水平跟手不能拖沓。旧版是每个 mouseMove 直接把 tip 设成新值（瞬移）。
-      // 🔴 水平时间常数 0.040 → 0.018：用户实测「放到盘里 / 从盘里夹」时镊尖跟不上光标，
-      //    调小后镊尖几乎贴着光标走；竖直 0.075 → 0.060 稍微跟紧一点，起落仍看得出是搬运。
+      // ① 镊尖跟手：水平【快】（时间常数 12 ms，750 px/s 拖动时稳态滞后 ≈ 10 px，
+      //    光标一停 2 帧内就落位）；竖直交给 stepYTrip 走一趟一程。
+      // 🔴 旧版水平 18 ms + 竖直 60 ms 全是指数逼近：水平拖沓、竖直长尾，两头都「黏」。
       if (state.tweez.held) {
         const T = state.tweez;
-        const kxz = 1 - Math.exp(-dt / 0.018), ky = 1 - Math.exp(-dt / 0.060);
-        const dx = T.tX - T.tipX, dy = T.tY - T.tipY, dz = T.tZ - T.tipZ;
-        if (Math.abs(dx) > 2e-4 || Math.abs(dy) > 2e-4 || Math.abs(dz) > 2e-4) {
-          T.tipX += dx * kxz; T.tipY += dy * ky; T.tipZ += dz * kxz;
+        if (T.pin) {
+          // 手持镊子去拨游码 / 平衡螺母：镊尖必须钉在零件上跟手（不做平滑）
+          T.tipX = T.tX; T.tipY = T.tY; T.tipZ = T.tZ; T.yTrip = null;
           state.dirty = true;
-        } else { T.tipX = T.tX; T.tipY = T.tY; T.tipZ = T.tZ; }
-        // 镊身起竖 / 放下也跟着缓一下（拿起来的瞬间不会「啪」地翻个角）
-        if (Math.abs(T.tPitch - T.pitch) > 1e-4) {
-          T.pitch += (T.tPitch - T.pitch) * ky;
-          state.dirty = true;
-        } else T.pitch = T.tPitch;
+        } else {
+          const kxz = 1 - Math.exp(-dt / 0.012), ky = 1 - Math.exp(-dt / 0.075);
+          const dx = T.tX - T.tipX, dz = T.tZ - T.tipZ;
+          if (Math.abs(dx) > 0.002 || Math.abs(dz) > 0.002) {
+            T.tipX += dx * kxz; T.tipZ += dz * kxz;
+          } else { T.tipX = T.tX; T.tipZ = T.tZ; }
+          if (stepYTrip(T, ts)) state.dirty = true;
+          // 镊身起竖 / 放下也跟着缓一下（拿起来的瞬间不会「啪」地翻个角）
+          if (Math.abs(T.tPitch - T.pitch) > 1e-4) {
+            T.pitch += (T.tPitch - T.pitch) * ky;
+            state.dirty = true;
+          } else T.pitch = T.tPitch;
+        }
       }
       // ② 落盘动画到点 → 真正把砝码加到右盘
       if (state.fly && performance.now() - state.fly.t0 >= state.fly.dur) finishFly();
@@ -3465,6 +3543,7 @@
       pointInPoly: pointInPoly, panZone: panZone, boxZone: boxZone,
       slotForNewWeight: slotForNewWeight, holeForWeight: holeForWeight,
       tweezCarryFloorY: tweezCarryFloorY, tweezTargetPos: tweezTargetPos,
+      tweezerSpotAt: tweezerSpotAt, placeTweezersAt: placeTweezersAt,
       updateTweez: updateTweez, startFlyToPan: startFlyToPan, finishFly: finishFly,
       toggleFullscreen: toggleFullscreen,
       // 动作（和按钮走同一条路）
