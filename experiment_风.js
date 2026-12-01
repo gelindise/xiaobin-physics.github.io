@@ -738,15 +738,24 @@ import * as THREE from './assets/optics-three.min.js';
     const S = visSpeed();
     if (!(S > 0)) return;
     const c = cellGeom();
+    const sd = SEED[state.scene];
     const sub = 2, h = dt / sub;
     activeSmoke().forEach((p) => {
       for (let k = 0; k < sub; k++) {
         const nx = rk4(p.x, p.y, h, S);
         p.x = nx[0]; p.y = nx[1];
       }
-      /* 数值安全网：真跑出去（不应该）就夹回单元内，并回到自己的流线上 */
-      p.x = clamp(p.x, -c.w / 2 + 0.05, c.w / 2 - 0.05);
-      p.y = clamp(p.y, 0.05, c.h - 0.05);
+      /* ★ 角落是「死区」：贴到箱壁与箱底/顶的交界处，u、v 同时趋近 0，粒子会钉在那儿，
+         看上去像烟走到一半不动了。所以不夹边界，直接送回归口重来 —— 示踪烟本来就该
+         「从入口进、绕一圈、再从出口走」，钉死在那儿反而不物理。 */
+      const f = flowAt(p.x, p.y);
+      const sp = Math.hypot(f.u, f.v);
+      const out = p.x <= -c.w / 2 + 0.06 || p.x >= c.w / 2 - 0.06 || p.y <= 0.06 || p.y >= c.h - 0.06;
+      if (out || sp < 0.05) {
+        p.x = sd.x0 + rnd() * (sd.x1 - sd.x0);
+        p.y = sd.y0 + rnd() * (sd.y1 - sd.y0);
+        p.psi0 = psiAt(p.x, p.y);
+      }
       p.sprite.position.set(p.x, p.y, p.z);
     });
   }
