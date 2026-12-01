@@ -873,13 +873,58 @@ import * as THREE from './assets/optics-three.min.js';
   loopLine.position.z = FLOW_Z.box[1];
   flowGroup.add(loopLine);
 
+  /* ★ 细线在投影上只有 1px，等于没有。真正让人看见「循环」的是这条【管道环】：
+     沿闭合流线用 TubeGeometry 造一圈实体圆管，它每一帧都在，但管道本身不动 ——
+     动的是下一条「流光管道」，亮度随相位沿管壁往前扫。
+     管道与流光都在 z = FLOW_Z.box[1] 这一层（烟与箭头所在的平面），
+     所以它们「贴在箱内」而不是悬在箱外。 */
+  const TUBE_R = { box: 0.20, sea: 0.62 };
+  const TUBE_GEO = {};
+  ['box', 'sea'].forEach((k) => {
+    const pts = loopPoints(CELL[k], 0.34, 260).map((p) => new THREE.Vector3(p.x, p.y, 0));
+    const curve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.5);
+    TUBE_GEO[k] = new THREE.TubeGeometry(curve, 260, TUBE_R[k], 6, true);
+  });
+  const loopTube = new THREE.Mesh(TUBE_GEO.box, new THREE.MeshBasicMaterial({
+    color: '#1c4358', transparent: true, opacity: 0.62, depthWrite: false
+  }));
+  loopTube.position.z = FLOW_Z.box[1];
+  flowGroup.add(loopTube);
+
   /* ---- 回路上的跑动光带：「一直在绕圈」要一眼看得出来 ----------------------
      只挂几十个光点，远看是一堆亮点，读不出「循环」；沿闭合回路扫一圈的亮带
      才把「空气绕一圈、再绕一圈」这件事说明白。
      实现：把等值线按弧长重采样，逐顶点写颜色（vertexColors），每帧只改 color 属性
      —— 不新建网格、不新建几何，满足运行期零新建的约束。 */
+  /* 流光管道：沿同一圈管壁，亮度随相位往前扫（贴图 offset 滚动，最省的一种循环动画）。
+     管道几何开局建好，每帧只改 offset，零新建、零 GC。 */
+  function makeFlowBandTex() {
+    const W = 512, H = 16;
+    const c = newCanvas(W, H), g = c.getContext('2d');
+    const grd = g.createLinearGradient(0, 0, W, 0);
+    /* u=0 是亮带前端；往后拖尾渐隐。透明像素让管道底色透出来。 */
+    grd.addColorStop(0.00, 'rgba(226,252,255,0.95)');
+    grd.addColorStop(0.06, 'rgba(159,236,255,0.80)');
+    grd.addColorStop(0.22, 'rgba(111,219,255,0.42)');
+    grd.addColorStop(0.55, 'rgba(94,199,245,0.12)');
+    grd.addColorStop(1.00, 'rgba(94,199,245,0.0)');
+    g.fillStyle = grd; g.fillRect(0, 0, W, H);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  const BAND_TEX = makeFlowBandTex();
+  const bandTube = new THREE.Mesh(TUBE_GEO.box, new THREE.MeshBasicMaterial({
+    map: BAND_TEX, transparent: true, opacity: 0.9, depthWrite: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+  }));
+  bandTube.position.z = FLOW_Z.box[1] + 0.02;
+  flowGroup.add(bandTube);
+
   const PULSE_N = 200;
-  const PULSE_PERIOD = 3.6;      // 光带绕完一圈的秒数
+  const PULSE_PERIOD = 2.8;      // 光带绕完一圈的秒数
   const PULSE_W = 0.15;          // 亮带占全长的比例
   let pulsePhase = 0;
   function resampleLoop(pts, n) {
@@ -920,8 +965,8 @@ import * as THREE from './assets/optics-three.min.js';
      1px 的线在投影上太弱，真正让人一眼看出「在绕圈」的是这条会跑的亮珠：
      3 颗珠子相隔 1/3 圈，各带 8 节拖尾，永远沿闭合回路匀速前进、到终点自动接回起点
      —— 这就是「持续循环」的直观证据。 */
-  const COMET_N = 3, COMET_TAIL = 8, COMET_GAP = 0.007;
-  const COMET_SIZE = { box: 2.6, sea: 7.0 };
+  const COMET_N = 3, COMET_TAIL = 8, COMET_GAP = 0.010;
+  const COMET_SIZE = { box: 3.4, sea: 9.0 };
   const cometMats = [];
   for (let j = 0; j < COMET_TAIL; j++) {
     cometMats.push(new THREE.SpriteMaterial({
@@ -959,7 +1004,10 @@ import * as THREE from './assets/optics-three.min.js';
   function updatePulse(dt) {
     const attr = pulseLine.geometry.getAttribute('color');
     if (attr) {
-      if (dt > 0) pulsePhase = (pulsePhase + dt / PULSE_PERIOD) % 1;
+      if (dt > 0) {
+        pulsePhase = (pulsePhase + dt / PULSE_PERIOD) % 1;
+        BAND_TEX.offset.x = -pulsePhase;   // 亮带沿管壁匀速向前扫，到尽头自动接回起点
+      }
       const arr = attr.array, n = attr.count;
       for (let i = 0; i < n; i++) {
         let d = Math.abs(i / n - pulsePhase);
@@ -1058,6 +1106,10 @@ import * as THREE from './assets/optics-three.min.js';
     loopLine.geometry = sea ? LOOP_GEO.sea : LOOP_GEO.box;
     loopLine.position.z = (sea ? FLOW_Z.sea : FLOW_Z.box)[1];
     loopLine.material.opacity = sea ? 0.16 : 0.20;
+    loopTube.geometry = sea ? TUBE_GEO.sea : TUBE_GEO.box;
+    loopTube.position.z = (sea ? FLOW_Z.sea : FLOW_Z.box)[1];
+    bandTube.geometry = sea ? TUBE_GEO.sea : TUBE_GEO.box;
+    bandTube.position.z = (sea ? FLOW_Z.sea : FLOW_Z.box)[1] + 0.02;
     pulseLine.geometry = sea ? PULSE_GEO.sea : PULSE_GEO.box;
     pulseLine.position.z = (sea ? FLOW_Z.sea : FLOW_Z.box)[1] + 0.02;
     pulsePhase = 0;
@@ -2049,6 +2101,7 @@ import * as THREE from './assets/optics-three.min.js';
     streakGroup, streaks, STREAK_N, STREAK_PSI, STREAK_K, STREAK_Z, STREAK_SIZE,
     loopByArc, seedStreaks, stepStreaks, updateStreaks,
     /* 回路跑动光带 */
+    loopTube, bandTube, TUBE_GEO, TUBE_R, BAND_TEX,
     pulseLine, PULSE_GEO, PULSE_N, PULSE_PERIOD, PULSE_W, updatePulse,
     pulsePhase: () => pulsePhase,
     comets, cometGroup, COMET_N, COMET_TAIL, COMET_GAP, COMET_SIZE, cometPoint,
