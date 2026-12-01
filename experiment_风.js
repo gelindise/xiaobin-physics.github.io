@@ -864,6 +864,117 @@ import * as THREE from './assets/optics-three.min.js';
   loopLine.position.z = FLOW_Z.box[1];
   flowGroup.add(loopLine);
 
+  /* ---- 回路上的跑动光带：「一直在绕圈」要一眼看得出来 ----------------------
+     只挂几十个光点，远看是一堆亮点，读不出「循环」；沿闭合回路扫一圈的亮带
+     才把「空气绕一圈、再绕一圈」这件事说明白。
+     实现：把等值线按弧长重采样，逐顶点写颜色（vertexColors），每帧只改 color 属性
+     —— 不新建网格、不新建几何，满足运行期零新建的约束。 */
+  const PULSE_N = 200;
+  const PULSE_PERIOD = 3.6;      // 光带绕完一圈的秒数
+  const PULSE_W = 0.15;          // 亮带占全长的比例
+  let pulsePhase = 0;
+  function resampleLoop(pts, n) {
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+    }
+    const total = cum[cum.length - 1] || 1;
+    const out = [];
+    let j = 1;
+    for (let i = 0; i < n; i++) {
+      const want = total * (i / n);
+      while (j < cum.length - 1 && cum[j] < want) j++;
+      const seg = Math.max(1e-9, cum[j] - cum[j - 1]);
+      const t = clamp((want - cum[j - 1]) / seg, 0, 1);
+      out.push({
+        x: pts[j - 1].x + (pts[j].x - pts[j - 1].x) * t,
+        y: pts[j - 1].y + (pts[j].y - pts[j - 1].y) * t
+      });
+    }
+    return out;
+  }
+  const PULSE_GEO = {};
+  ['box', 'sea'].forEach((k) => {
+    const rs = resampleLoop(loopPoints(CELL[k], 0.34, 420), PULSE_N);
+    const g = new THREE.BufferGeometry().setFromPoints(rs.map((p) => new THREE.Vector3(p.x, p.y, 0)));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(PULSE_N * 3), 3));
+    PULSE_GEO[k] = g;
+  });
+  const pulseLine = new THREE.LineLoop(PULSE_GEO.box, new THREE.LineBasicMaterial({
+    vertexColors: true, transparent: true, opacity: 0.9,
+    depthWrite: false, blending: THREE.AdditiveBlending
+  }));
+  pulseLine.position.z = FLOW_Z.box[1] + 0.02;
+  flowGroup.add(pulseLine);
+
+  /* ---- 沿回路跑的光点「彗星」 ----------------------------------------------
+     1px 的线在投影上太弱，真正让人一眼看出「在绕圈」的是这条会跑的亮珠：
+     3 颗珠子相隔 1/3 圈，各带 8 节拖尾，永远沿闭合回路匀速前进、到终点自动接回起点
+     —— 这就是「持续循环」的直观证据。 */
+  const COMET_N = 3, COMET_TAIL = 8, COMET_GAP = 0.007;
+  const COMET_SIZE = { box: 2.6, sea: 7.0 };
+  const cometMats = [];
+  for (let j = 0; j < COMET_TAIL; j++) {
+    cometMats.push(new THREE.SpriteMaterial({
+      map: SMOKE_TEX, color: j === 0 ? '#eafcff' : '#8ee4ff', transparent: true,
+      opacity: Math.max(0.10, 0.85 - j * 0.11), depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+  }
+  const cometGroup = new THREE.Group();
+  flowGroup.add(cometGroup);
+  const comets = [];
+  (function buildComets() {
+    for (let c = 0; c < COMET_N; c++) {
+      const tail = [];
+      for (let j = 0; j < COMET_TAIL; j++) {
+        const sp = new THREE.Sprite(cometMats[j]);
+        sp.scale.set(1, 1, 1);
+        cometGroup.add(sp);
+        tail.push(sp);
+      }
+      comets.push({ phase: c / COMET_N, tail });
+    }
+  })();
+  /* 沿重采样后的等值线取点（t ∈ [0,1) 绕圈，越界自动回卷 → 永远闭合） */
+  function cometPoint(t) {
+    const pos = pulseLine.geometry.getAttribute('position');
+    const n = PULSE_N;
+    const f = (((t % 1) + 1) % 1) * n;
+    const i = Math.floor(f) % n, k = f - Math.floor(f), i2 = (i + 1) % n;
+    return {
+      x: pos.getX(i) + (pos.getX(i2) - pos.getX(i)) * k,
+      y: pos.getY(i) + (pos.getY(i2) - pos.getY(i)) * k
+    };
+  }
+  /* 每帧：相位前进 dt/周期；先刷线上的亮带，再把珠子和拖尾摆到线上 */
+  function updatePulse(dt) {
+    const attr = pulseLine.geometry.getAttribute('color');
+    if (attr) {
+      if (dt > 0) pulsePhase = (pulsePhase + dt / PULSE_PERIOD) % 1;
+      const arr = attr.array, n = attr.count;
+      for (let i = 0; i < n; i++) {
+        let d = Math.abs(i / n - pulsePhase);
+        if (d > 0.5) d = 1 - d;
+        const k = Math.max(0, 1 - d / PULSE_W);
+        const v = 0.03 + 0.85 * k * k * (0.55 + 0.45 * k);
+        arr[i * 3] = v * 0.62; arr[i * 3 + 1] = v * 0.88; arr[i * 3 + 2] = v;
+      }
+      attr.needsUpdate = true;
+    }
+    const z = pulseLine.position.z;
+    const size = COMET_SIZE[state.scene];
+    comets.forEach((c) => {
+      if (dt > 0) c.phase = (c.phase + dt / PULSE_PERIOD) % 1;
+      c.tail.forEach((sp, j) => {
+        const p = cometPoint(c.phase - j * COMET_GAP);
+        const k = size * (1 - j * 0.085);
+        sp.scale.set(k, k, 1);
+        sp.position.set(p.x, p.y, z + 0.03);
+      });
+    });
+  }
+  updatePulse(0);
+
   const flowMarks = [];
   (function buildFlowMarks() {
     for (let i = 0; i < FLOW_N; i++) {
@@ -938,6 +1049,10 @@ import * as THREE from './assets/optics-three.min.js';
     loopLine.geometry = sea ? LOOP_GEO.sea : LOOP_GEO.box;
     loopLine.position.z = (sea ? FLOW_Z.sea : FLOW_Z.box)[1];
     loopLine.material.opacity = sea ? 0.16 : 0.20;
+    pulseLine.geometry = sea ? PULSE_GEO.sea : PULSE_GEO.box;
+    pulseLine.position.z = (sea ? FLOW_Z.sea : FLOW_Z.box)[1] + 0.02;
+    pulsePhase = 0;
+    updatePulse(0);
     seedFlowMarks();
     seedStreaks();
   }
@@ -1461,7 +1576,7 @@ import * as THREE from './assets/optics-three.min.js';
     const hd = $('hudDT'); if (hd) hd.textContent = fmt(dT(), 1);
     const hv = $('hudV'); if (hv) hv.textContent = fmt(flowSpeed(), 2) + ' m/s';
     const ha = $('hudAnim');
-    if (ha) ha.textContent = !state.playing ? '已暂停' : (flowSpeed() > 0 ? '流动中' : '无风 · 静止');
+    if (ha) ha.textContent = !state.playing ? '已暂停' : (flowSpeed() > 0 ? '流动中 · 绕圈' : '无风 · 静止');
 
     const top = $('stageTop');
     if (top) {
@@ -1846,6 +1961,7 @@ import * as THREE from './assets/optics-three.min.js';
     updateFlowArrows();
     stepStreaks(dt);
     updateStreaks();
+    updatePulse(dt);
     uiAcc += dt;
     if (uiAcc >= 0.10) { uiAcc = 0; syncUI(); }
     if (dirty) { renderer.render(scene, camera); dirty = false; }
@@ -1923,6 +2039,10 @@ import * as THREE from './assets/optics-three.min.js';
     /* 风流线光点 */
     streakGroup, streaks, STREAK_N, STREAK_PSI, STREAK_K, STREAK_Z, STREAK_SIZE,
     loopByArc, seedStreaks, stepStreaks, updateStreaks,
+    /* 回路跑动光带 */
+    pulseLine, PULSE_GEO, PULSE_N, PULSE_PERIOD, PULSE_W, updatePulse,
+    pulsePhase: () => pulsePhase,
+    comets, cometGroup, COMET_N, COMET_TAIL, COMET_GAP, COMET_SIZE, cometPoint,
     chartPt, chartSize, microStats, microSize, windLabel, sceneName, findingText,
     circulationText, NO_WIND,
     STEPS, CH_PAD, RHO_LO, RHO_HI, T_LO, T_HI, SEA_TINT, MICRO_BASE_N,
