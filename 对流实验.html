@@ -455,9 +455,10 @@
     speed: 1,
     t: 0,                       // 模拟时间 s
     u: 0,                       // 环流速度 m/s（+ 为"左降右升"）
-    T: null, dye: null,
+    T: null, dye: null, dyeP: null,
     smoke: [], drops: [],
     phase: 0,                   // 箭头相位
+    flush: 0,                   // 换加热侧后的“清余热”倒计时（s）
     injectT: -1,
     mouthMix: 1,                // 线香在"冷侧"的位置：0=左管口 1=右管口
     chart: { pts: [], last: 0 }
@@ -662,6 +663,16 @@
 
   function stepPhysics(dt) {
     const N = P.N, ds = P.ds;
+
+    /* 0) 换边清理：把上一侧的余热迅速拉回室温、把环流刹住，
+       让“新加热侧决定流向”这件事干净地发生（详见 setSide 注释） */
+    if (S.flush > 0) {
+      const kT = 1 - Math.exp(-dt / 0.26);
+      for (let i = 0; i < N; i++) S.T[i] += (T_ROOM - S.T[i]) * kT;
+      S.u *= Math.exp(-dt / 0.10);
+      S.flush -= dt;
+      if (S.flush < 0) S.flush = 0;
+    }
 
     /* --- 4.1 驱动压强：Δp = g·(M冷 − M热)，M = ∫ρ|dz| 为一侧"气柱质量" ---
        两侧竖管各积一次 |dz|，水平段 dz = 0 自然不计；u > 0 表示"左降右升" */
@@ -1843,10 +1854,23 @@
   }
 
   function setSide(side) {
+    const changed = S.side !== side;
     S.side = side;
     S.lampTargetX = P.g.lamp[side];
     S.mouthMix = side === 'right' ? 0 : 1;
     updateHeatNode();
+    if (changed) {
+      /* 换加热侧：灯挪走的这一两秒，管里的余热要散掉、环流要停住，然后由新的温差重新起转。
+         不清的话，旧的上升流会把新位置的热量顺管底一路卷到对面，
+         出现“灯已经在左边、水却还右升左降”的假象 —— 那是数值滞回，不是物理。
+         （模型整体时间尺度是压缩过的，这里的清理由 stepPhysics 里的 S.flush 处理） */
+      S.flush = 0.85;
+      S.u *= 0.12;
+      S.chart.pts.length = 0;                 // 换边后时间图像从零重新记，不把两段接在一起看
+      S.chart.last = 0;
+      S.phase = 0;
+      // 烟与墨水不用清：它们本来就跑在这套速度场里，流向一反转就自己倒着走 —— 正好是这一步要看的现象
+    }
   }
 
   function setScene(key) {
