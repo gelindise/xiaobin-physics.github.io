@@ -1351,7 +1351,7 @@ import * as THREE from './assets/optics-three.min.js';
     lastX = e.clientX; lastY = e.clientY;
     view.yaw -= dx * 2.9;
     view.pitch = clamp(view.pitch + dy * 2.2, -0.10, 1.34);
-    updateCamera();
+    updateCamera(); requestRender();
   });
   const endDrag = () => { dragging = false; canvas.style.cursor = 'grab'; };
   canvas.addEventListener('pointerup', endDrag);
@@ -1359,7 +1359,7 @@ import * as THREE from './assets/optics-three.min.js';
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     view.dist = clamp(view.dist * (1 + Math.sign(e.deltaY) * 0.08), 26, 420);
-    updateCamera();
+    updateCamera(); requestRender();
   }, { passive: false });
   document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 
@@ -2014,7 +2014,7 @@ import * as THREE from './assets/optics-three.min.js';
   /* ★ 一帧 = 推进物理 → 需要时同步侧栏 → 需要时重画。
      真实 rAF 与自检的 driveAnim 共用这一个函数（只共用 frameStep 是不够的，
      那样自检就会漏掉「动画推进后侧栏没跟着变」这类 bug）。 */
-  function frameStep(dt) {
+  function frameStep(dt, opts) {
     const before = { dT: dT(), v: flowSpeed() };
     state.t += dt;
     if (state.tracer) advect(dt);
@@ -2025,12 +2025,23 @@ import * as THREE from './assets/optics-three.min.js';
     updatePulse(dt);
     uiAcc += dt;
     if (uiAcc >= 0.10) { uiAcc = 0; syncUI(); }
-    if (dirty) { renderer.render(scene, camera); dirty = false; }
+    /* ★★ 关键：播放中每一帧都有东西在动（示踪烟、气流光点、光珠、流光带），
+       所以必须【每帧】重绘。早期版本写成 if (dirty) { render }，而 dirty 只由
+       requestRender() 在交互时置位 —— 结果真实浏览器里只画了第一帧就永久定格，
+       看着就是「点播放动了一下就停」。自检走 driveAnim()（里面显式 render），
+       所以数值断言全过、截图也被骗过，这个 bug 一直没暴露。 */
+    /* opts.render === false 只给批量推进（driveAnim / 自检）用：跳过逐帧绘制，
+       末尾统一画一次。真实 rAF 循环不传 opts，所以每帧都画。 */
+    if (!opts || opts.render !== false) {
+      renderer.render(scene, camera);
+      dirty = false;
+    }
     return before.v !== flowSpeed();
   }
   function driveAnim(sec, dt) {
     const n = Math.max(1, Math.round(sec / (dt || 1 / 60)));
-    for (let k = 0; k < n; k++) frameStep(dt || 1 / 60);
+    /* 批量推进不必逐帧绘制（软件渲染下每帧几十毫秒，几千帧会拖成几分钟），末尾画一次即可 */
+    for (let k = 0; k < n; k++) frameStep(dt || 1 / 60, { render: false });
     renderer.render(scene, camera);
     return { frames: n, dropped: state.dropped };
   }
