@@ -82,6 +82,8 @@
     .p-table thead th { background: #f4f8fb; color: #5b6b7b; font-weight: 500; }
     .p-table td:first-child, .p-table th:first-child { text-align: left; padding-left: 6px; }
     .p-table tbody tr.now td { background: #eaf7f4; color: #0b7a5e; font-weight: 600; }
+    .p-table tbody tr.now.any td { background: #fdf3e3; color: #8a5300; }
+    .p-table tbody td i { font-style: normal; font-size: 10px; color: #b0653a; margin-left: 2px; white-space: nowrap; }
     .prop-live { font-size: 12.5px; color: #33475b; line-height: 1.9; background: #f8fafc; border: 1px dashed #dde7ef; border-radius: 8px; padding: 8px 10px; }
     .prop-live b { color: #0f766e; font-variant-numeric: tabular-nums; }
     .prop-live .bad { color: #c2413b; }
@@ -99,6 +101,8 @@
     .rec-table thead th { background: #f4f8fb; color: #4a5b6b; font-weight: 500; white-space: nowrap; }
     .rec-table td { color: #22374a; }
     .rec-table td.ratio { color: #0b7a5e; font-weight: 600; }
+    .rec-table td.ratio.bad { color: #c2413b; }
+    .rec-table td.ratio-theo { color: #4a6b86; background: #f7fafc; }
     .rec-table td.del { cursor: pointer; color: #c2413b; }
     .rec-empty { color: #9aa8b6; font-size: 12px; text-align: center; padding: 14px 0; }
     .tbl-wrap { max-height: 236px; overflow: auto; border-radius: 8px; }
@@ -280,7 +284,7 @@
                 <tbody id="propBody"></tbody>
               </table>
               <div class="prop-live" id="propLive"></div>
-              <div class="prop-tip">比值由 I²R 直接算出，与液面差读数逐项对应：电阻加倍 → Δh 加倍；电流加倍 → Δh 变 4 倍；通电时间加倍 → Δh 加倍。两次读数之差若与理论比值不符，先查液面是否已超量程、或两次是否真的只改了一个量。</div>
+              <div class="prop-tip">比值由 I²R 直接算出，与液面差读数逐项对应：电阻加倍 → Δh 加倍；电流加倍 → Δh 变 4 倍；通电时间加倍 → Δh 加倍。两次读数之差若与理论比值不符，先查液面是否已超量程、或两次是否真的只改了一个量。自己改电阻、加减盒外丝、手动接线时，看最后一行「当前实际电路（通用）」——它按当前实测电流现算，任何电路都成立。</div>
             </div>
           </div>
 
@@ -352,6 +356,7 @@
     I: { L: 0, R: 0, P: 0 },
     P: { L: 0, R: 0, P: 0 },
     lastI: { L: 0, R: 0, P: 0 },
+    peak: { L: null, R: null },   // 断开开关那一刻的液面差：断电后再点记录时，用它保证 h 与 t 是同一时刻
     records: [],
     zoom: 1,
     hover: null,
@@ -491,6 +496,7 @@
     S.closed = false;
     S.t = 0; S.Q.L = 0; S.Q.R = 0;
     S.lastI.L = 0; S.lastI.R = 0; S.lastI.P = 0;
+    S.peak.L = null; S.peak.R = null;
     COMPS.sw.params.closed = false;
     if (clearWires) S.wires = [];
     solve();
@@ -521,11 +527,16 @@
   function record() {
     if (!(S.t > 0)) return;
     var h = heat();
+    // 断电之后才点「记录数据」时，液面其实已经在回落，直接读 heat() 会记到一个偏小的值、
+    // 与当前 t 对不上（比值核验就会假报不符）。所以断开那一刻的读数先固化在 S.peak 里。
+    var usePeak = !powered() && S.peak && S.peak.L !== null;
+    var h1 = usePeak ? S.peak.L : h.L;
+    var h2 = usePeak ? S.peak.R : h.R;
     S.records.push({
       mode: S.mode === 'res' ? '电阻' : (S.mode === 'cur' ? '电流' : '时间'),
       R1: COMPS.j.params.R1, R2: COMPS.j.params.R2, R2b: COMPS.j.params.R2b,
       I1: S.lastI.L, I2: S.lastI.R,
-      t: S.t, h1: h.L, h2: h.R
+      t: S.t, h1: h1, h2: h2
     });
     if (S.records.length > 40) S.records.shift();
     syncUI();
@@ -592,16 +603,25 @@
   }
 
   /* ================= 定量关系：Δh ∝ Q = I²Rt ================= */
-  // 两容器的液面差之比，只由这两条丝各自的 I²R 决定（通电时间对两者相同，自动约掉）：
-  //     Δh甲/Δh乙 = (I甲²R甲t) / (I乙²R乙t) = (I甲/I乙)² × (R甲/R乙)
-  // 所以「电阻加倍 → 比值 1:2」「电流加倍 → 比值 4:1」都不是画出来的，是算出来的。
-  function ratioOf() {
+  // 这条比例关系对**任意接线、任意阻值组合**都成立，因为它不是特例公式，而是从 Q=I²Rt 直接推的：
+  //     Δh甲/Δh乙 = (I甲²·R甲·t) / (I乙²·R乙·t) = (I甲/I乙)² × (R甲/R乙)
+  // 通电时间 t 对两个容器永远相同（同一只开关），所以自动约掉——这也正是"定值"能约掉的原因。
+  // 因此本页不去"实现三种特殊模式"，而是统一按实测电流算：只要某一路有电流，就用它的 I 和 R 代入；
+  // 只有一路、或某路被短路到零电流时，才说明比值为什么没有意义，而不是留一个「—」糊过去。
+  function ratioInfo() {
     var P = COMPS.j.params;
-    var iL = S.I.L, iR = S.I.R;
-    if (iR < 1e-4 || iL < 1e-4) return null;
+    var on = powered();
+    var I1 = on ? S.I.L : S.lastI.L;
+    var I2 = on ? S.I.R : S.lastI.R;
+    var h = heat();
+    var both = I1 > 1e-4 && I2 > 1e-4;
+    var theory = both ? Math.pow(I1 / I2, 2) * (P.R1 / P.R2) : null;
+    var real = (h.L > 0.03 && h.R > 0.03) ? h.L / h.R : null;
     return {
-      kI: iL / iR, kR: P.R1 / P.R2,
-      theory: (iL / iR) * (iL / iR) * (P.R1 / P.R2)
+      on: on, I1: I1, I2: I2, both: both, theory: theory, real: real, h: h,
+      hasQ: h.L > 0.03 || h.R > 0.03,
+      over: h.L > H_MAX || h.R > H_MAX,
+      overWhich: [h.L > H_MAX, h.R > H_MAX]
     };
   }
   function fmt2(x) { return (Math.abs(x) >= 10 ? x.toFixed(1) : x.toFixed(2)); }
@@ -617,55 +637,91 @@
     if (Math.abs(x - 1) < 0.005) return '1 : 1';
     return x >= 1 ? num(x) + ' : 1' : '1 : ' + num(1 / x);
   }
+  // 某一路不通电时的说明（不同电路下触发不同的原因，不让它显示成无意义的「—」）
+  function whyNoRatio(ri) {
+    if (ri.I1 <= 1e-4 && ri.I2 <= 1e-4) {
+      return '两路都没有电流：检查接线（导线要接到接线柱上、开关要闭合）。';
+    }
+    var dead = ri.I1 <= 1e-4 ? '甲' : '乙';
+    var live = dead === '甲' ? '乙' : '甲';
+    return '只有' + live + '这一路有电流（I' + dead + ' = 0，' + dead + '盒不放热、Δh' + dead + ' = 0）。' +
+      '比值要有意义必须两路同时有热，此时只对' + live + '这一路用 Δh = k·I²Rt 单独核对。';
+  }
   function renderProp() {
     var P = COMPS.j.params;
     $('propK').textContent = K_HEAT;
-    var ratio = ratioOf();
-    // 三种探究天然的比例结论（把当前模式那一行点亮）
+    var ri = ratioInfo();
+    var slopeV = P.R1 > 0 ? U_SRC / P.R1 : 0;
+    var slope = K_HEAT * slopeV * slopeV * P.R1;   // 时间探究里甲单路的 mm/秒
+
+    // 四行：三种标准探究 + 「当前实际电路」兜底行（任何自定义接线都落到这一行）
+    // 前两行只在"控制变量真的控制住了"时才成立，所以把不满足的条件直接标出来，避免误用
+    var curEq = ri.I1 > 1e-4 && ri.I2 > 1e-4 && Math.abs(ri.I1 - ri.I2) / Math.max(ri.I1, ri.I2) < 0.01;
+    var resEq = Math.abs(P.R1 - P.R2) < 1e-6;
     var rows = [
-      { m: 'res', name: '电阻（I、t 相同）', f: 'R甲 : R乙', v: ratioStr(P.R1 / P.R2) },
-      { m: 'cur', name: '电流（R、t 相同）', f: '(I甲 : I乙)²', v: ratio ? ratioStr(ratio.kI * ratio.kI) : '—' },
-      { m: 'time', name: '通电时间（R、I 相同）', f: 't₁ : t₂', v: '按两次读数算' }
+      {
+        key: 'res', name: '电阻（I、t 相同）', f: 'R甲 : R乙',
+        v: ratioStr(P.R1 / P.R2) + (ri.both && !curEq ? '<i>（I不等）</i>' : '')
+      },
+      {
+        key: 'cur', name: '电流（R、t 相同）', f: '(I甲 : I乙)²',
+        v: (ri.both ? ratioStr(Math.pow(ri.I1 / ri.I2, 2)) : '—') + (ri.both && !resEq ? '<i>（R不等）</i>' : '')
+      },
+      { key: 'time', name: '通电时间（R、I 相同）', f: 'Δh ∝ t', v: fmt2(slope) + ' mm/秒' },
+      { key: 'any', name: '当前实际电路（通用）', f: '(I甲/I乙)² × (R甲/R乙)', v: ri.theory ? ratioStr(ri.theory) : '—' }
     ];
     $('propBody').innerHTML = rows.map(function (r) {
-      return '<tr class="' + (S.mode === r.m ? 'now' : '') + '"><td>' + r.name + '</td><td>' + r.f + '</td><td>' + r.v + '</td></tr>';
+      var cls = r.key === 'any' ? 'now any' : (S.mode === r.key ? 'now' : '');
+      return '<tr class="' + cls + '"><td>' + r.name + '</td><td>' + r.f + '</td><td>' + r.v + '</td></tr>';
     }).join('');
 
     var live = $('propLive');
-    if (S.mode === 'time') {
-      // 只接甲：Δh = k·I²R·t，I=U/R 固定，所以 Δh 严格与 t 成正比
-      var v = COMPS.j.params.R1 > 0 ? U_SRC / COMPS.j.params.R1 : 0;
-      var slope = K_HEAT * v * v * COMPS.j.params.R1;   // mm/s
-      var pair = sameParamPair();
-      var extra = pair
-        ? '最近两组同参数数据：t₂/t₁ = <b>' + fmt2(pair.t2 / pair.t1) + '</b>，Δh甲₂/Δh甲₁ = <b>' + fmt2(pair.h2 / pair.h1) + '</b>' +
-          (Math.abs(pair.h2 / pair.h1 - pair.t2 / pair.t1) < 0.02 ? '　✓ 与理论一致' : '　<span class="bad">需复查</span>')
-        : '通电到 t₁ 记一次、继续通电到 t₂ 再记一次，两行数据就能核验 Δh ∝ t。';
-      live.innerHTML = '只接甲容器：Δh甲 = k·I²R·t = <b>' + fmt2(slope) + '</b> × t（mm/秒）。<br>' + extra;
-      return;
-    }
-    if (!ratio) {
-      var li = S.lastI;
-      if ((S.Q.L > 0.001 || S.Q.R > 0.001) && li.R > 1e-4 && li.L > 1e-4) {
-        // 断电后电流读数是 0，但液面还在回落：比值由断电前那一刻的电流决定，冷却时两管同步下降，比值不变
-        var th = (li.L / li.R) * (li.L / li.R) * (P.R1 / P.R2);
-        var hh = heat();
-        live.innerHTML = '断电冷却中：两管液面正在回落，' +
-          (hh.R > 0.05 ? '此刻 Δh甲 : Δh乙 = <b>' + ratioStr(hh.L / hh.R) + '</b>，' : '') +
-          '理论值仍为 <b>' + ratioStr(th) + '</b>（由断电前的电流决定）——两管按同一比例一起降，比值不变，直到最后相平。';
+    var lines = [];
+
+    if (ri.on) {
+      if (!ri.both) {
+        lines.push(whyNoRatio(ri));
+        // 时间探究天生只有甲一路：这一路要把 Δh ∝ t 讲透，并给自动核验
+        if (S.mode === 'time' && ri.I1 > 1e-4) {
+          lines.push('只接甲容器：Δh甲 = k·I²R·t = <b>' + fmt2(slope) + '</b> × t（mm/秒），' +
+            '通电时间加倍，液面差也随之加倍。');
+          var pair = sameParamPair();
+          if (pair) {
+            lines.push('最近两组同参数数据：t₂/t₁ = <b>' + fmt2(pair.t2 / pair.t1) + '</b>，Δh甲₂/Δh甲₁ = <b>' +
+              fmt2(pair.h2 / pair.h1) + '</b>' +
+              (Math.abs(pair.h2 / pair.h1 - pair.t2 / pair.t1) < 0.02 ? '　✓ 与理论一致' : '　<span class="bad">需复查</span>'));
+          } else {
+            lines.push('通电到 t₁ 记一次、继续通电到 t₂ 再记一次，两行数据就能自动核验 Δh ∝ t。');
+          }
+        }
       } else {
-        live.innerHTML = '通电后这里显示两只 U 形管的液面差之比：Δh甲 : Δh乙 = <b>—</b>（尚未通电或有一路没有电流）。';
+        var real = ri.real;
+        var dev = real !== null && ri.theory > 0 ? (real - ri.theory) / ri.theory * 100 : null;
+        lines.push('实测 Δh甲 : Δh乙 = <b>' + (real !== null ? ratioStr(real) : '读中…') + '</b>' +
+          '（' + ri.h.L.toFixed(1) + ' : ' + ri.h.R.toFixed(1) + ' mm）');
+        lines.push('理论 (I甲/I乙)² × (R甲/R乙) = ' + fmt2(ri.I1 / ri.I2) + '² × ' + fmt2(P.R1 / P.R2) +
+          ' = <b>' + ratioStr(ri.theory) + '</b>');
+        if (dev !== null) {
+          lines.push('相对偏差 = <b class="' + (Math.abs(dev) < 0.5 ? '' : 'bad') + '">' + dev.toFixed(1) + '%</b>' +
+            (Math.abs(dev) < 0.5 ? '　✓ 一致' : ''));
+        }
       }
-      return;
+      if (ri.over) {
+        var ow = ri.overWhich[0] ? '甲' : '乙';
+        lines.push('<span class="bad">⚠ ' + ow + '已顶到 ' + H_MAX + 'mm 量程上限：图上液面被截断，实际值比读数更大。' +
+          '比值关系本身仍然成立，但这一组数据已经不能用来比较，请缩短通电时间或减小电流。</span>');
+      }
+    } else if (ri.hasQ) {
+      // 断电后电流读数为 0，但液面还在回落：比值由断电前那一刻的电流决定，冷却时两管按同一比例一起降
+      lines.push('断电冷却中：两管液面正在回落，' +
+        (ri.real !== null ? '此刻 Δh甲 : Δh乙 = <b>' + ratioStr(ri.real) + '</b>，' : '') +
+        (ri.theory ? '理论值仍为 <b>' + ratioStr(ri.theory) + '</b>（由断电前的电流决定）——' : '') +
+        '两管按同一比例一起降，比值不变，直到最后相平。');
+    } else {
+      lines.push('闭合开关通电后，这里会同时给出 <b>实测比</b>、<b>理论比</b> 和两者的偏差；' +
+        '无论怎么改电阻、加不加盒外丝、怎么手动接线，理论比都按 (I甲/I乙)² × (R甲/R乙) 现算。');
     }
-    var h = heat();
-    var real = h.R > 0.001 ? h.L / h.R : 0;
-    var dev = ratio.theory > 0 ? (real - ratio.theory) / ratio.theory * 100 : 0;
-    live.innerHTML =
-      '实测 Δh甲 : Δh乙 = <b>' + ratioStr(real) + '</b>（' + h.L.toFixed(1) + ' : ' + h.R.toFixed(1) + ' mm）<br>' +
-      '理论 (I甲/I乙)² × (R甲/R乙) = ' + fmt2(ratio.kI) + '² × ' + fmt2(ratio.kR) + ' = <b>' + ratioStr(ratio.theory) + '</b><br>' +
-      '相对偏差 = <b class="' + (Math.abs(dev) < 0.5 ? '' : 'bad') + '">' + dev.toFixed(1) + '%</b>' +
-      (Math.abs(dev) < 0.5 ? '　✓ 一致' : '');
+    live.innerHTML = lines.join('<br>');
   }
   // 找最近两条「任务、R甲R乙R外、两路电流都相同」的记录，用于核验 Δh 与 t 成正比
   function sameParamPair() {
@@ -690,13 +746,17 @@
   function recTableHtml(big) {
     if (!S.records.length) return '<div class="rec-empty">还没有数据：通电后点「记录数据」</div>';
     var head = '<table class="rec-table"><thead><tr><th>#</th><th>探究任务</th><th>R甲/Ω</th><th>R乙/Ω</th><th>R外/Ω</th>' +
-      '<th>I甲/A</th><th>I乙/A</th><th>t/s</th><th>Δh甲/mm</th><th>Δh乙/mm</th><th>Δh甲:乙</th><th></th></tr></thead><tbody>';
+      '<th>I甲/A</th><th>I乙/A</th><th>t/s</th><th>Δh甲/mm</th><th>Δh乙/mm</th><th>Δh甲:乙<br>实测</th><th>Δh甲:乙<br>理论</th><th></th></tr></thead><tbody>';
     var body = S.records.map(function (r, i) {
-      var rr = (r.h1 > 0.02 && r.h2 > 0.02) ? ratioStr(r.h1 / r.h2) : '—';
+      var rr = (r.h1 > 0.03 && r.h2 > 0.03) ? ratioStr(r.h1 / r.h2) : '—';
+      // 每一行都能独立核对：(I甲/I乙)² × (R甲/R乙)，与该行的实测比应当一致
+      var th = (r.I1 > 1e-4 && r.I2 > 1e-4) ? ratioStr(Math.pow(r.I1 / r.I2, 2) * (r.R1 / r.R2)) : '—';
+      var bad = (rr !== '—' && th !== '—' && rr !== th) ? ' bad' : '';
       return '<tr><td>' + (i + 1) + '</td><td>' + r.mode + '</td><td>' + r.R1 + '</td><td>' + r.R2 + '</td>' +
         '<td>' + (r.R2b > 0 ? r.R2b : '—') + '</td><td>' + r.I1.toFixed(2) + '</td><td>' + r.I2.toFixed(2) + '</td>' +
         '<td>' + r.t.toFixed(1) + '</td><td>' + r.h1.toFixed(1) + '</td><td>' + r.h2.toFixed(1) + '</td>' +
-        '<td class="ratio">' + rr + '</td>' +
+        '<td class="ratio' + bad + '">' + rr + '</td>' +
+        '<td class="ratio-theo">' + th + '</td>' +
         '<td class="del" data-i="' + i + '">×</td></tr>';
     }).join('');
     return head + body + '</tbody></table>';
@@ -717,7 +777,7 @@
     box.innerHTML = recTableHtml(true);
     bindRecDel(box);
     $('bigTableSub').textContent = S.records.length
-      ? '共 ' + S.records.length + ' 组数据 · 一屏看全电阻、电流、通电时间与液面差'
+      ? '共 ' + S.records.length + ' 组数据 · 每组都并列「实测比」与「理论比」，一眼看出是否符合 (I甲/I乙)²×(R甲/R乙)'
       : '一屏看全每一次记录的电阻、电流、通电时间和液面差';
   }
   function openBigTable(on) {
@@ -941,7 +1001,14 @@
     }
     if (hitSwitch(p)) {
       lastWireHit = -1;
+      var wasClosed = S.closed;
       S.closed = !S.closed;
+      if (wasClosed && !S.closed) {
+        var hp = heat();                    // 断电瞬间把液面差固化，之后回落不影响记录
+        S.peak.L = hp.L; S.peak.R = hp.R;
+      } else if (!wasClosed && S.closed) {
+        S.peak.L = null; S.peak.R = null;   // 重新合闸，峰值作废，回到实时读数
+      }
       COMPS.sw.params.closed = S.closed;
       solve(); syncUI();
       return;
