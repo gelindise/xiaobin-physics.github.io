@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>凸透镜成像规律 · 简易版 - 拖动就能看清五条规律</title>
+<meta name="description" content="凸透镜成像规律简易版：拖动物距与焦距，实时看像的位置、大小、正倒、虚实，三条特殊光线与 1/f = 1/u + 1/v 同步对照。初中物理第五章第 3 节随堂演示。">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+<style>
+  :root { color-scheme: dark; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    background: var(--bg-darker);
+    margin: 0;
+    padding-top: 56px;
+  }
+  .header { position: fixed !important; top: 0; left: 0; right: 0; z-index: 50; }
+  @media (max-width: 768px) { body { padding-top: 48px; } }
+
+  .exp-wrap { max-width: 1180px; margin: 0 auto; padding: 22px 16px 56px; }
+  .exp-wrap h2 { color: #e2e8f0; font-size: 24px; margin: 0 0 6px; }
+  .exp-wrap .sub { color: #94a3b8; font-size: 14px; line-height: 1.8; margin: 0 0 18px; }
+  .exp-wrap .sub b { color: #38bdf8; }
+
+  .main-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 16px; }
+
+  /* ===== 参数区 ===== */
+  .ctrl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin-bottom: 12px; }
+  @media (max-width: 720px) { .ctrl { grid-template-columns: 1fr; } }
+  .ctrl-item { display: flex; align-items: center; gap: 10px; }
+  .ctrl-item label { flex: none; width: 96px; color: #cbd5e1; font-size: 13px; }
+  .ctrl-item label b { color: #38bdf8; font-family: ui-monospace, Menlo, monospace; }
+  .ctrl-item input[type=range] { flex: 1; accent-color: #38bdf8; min-width: 0; }
+  .val { flex: none; min-width: 74px; text-align: right; font-family: ui-monospace, Menlo, monospace;
+         font-size: 13px; color: #f8fafc; background: #0b1220; border: 1px solid #1e293b; border-radius: 7px; padding: 4px 8px; }
+
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .presets .tip { font-size: 12px; color: #64748b; margin-right: auto; }
+  button { font-family: inherit; font-size: 13px; padding: 7px 13px; border-radius: 9px; cursor: pointer;
+           border: 1px solid #334155; background: #1e293b; color: #e2e8f0; transition: .15s; }
+  button:hover { background: #273449; border-color: #475569; }
+  button.active { background: #0e4f6e; border-color: #22d3ee; color: #e0faff; }
+  button.primary { background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: #0ea5e9; font-weight: 600; color: #fff; }
+  button.primary:hover { filter: brightness(1.1); }
+
+  /* ===== 舞台 ===== */
+  .stage { position: relative; border: 1px solid #1e293b; border-radius: 12px; overflow: hidden;
+           background: radial-gradient(circle at 50% 45%, #0d2033, #060e19 72%); }
+  #simCanvas { display: block; width: 100%; height: clamp(240px, 27vw, 330px); }
+  .stage-note { position: absolute; left: 12px; top: 10px; font-size: 11px; color: #7dd3fc; letter-spacing: .04em;
+                background: #061624cc; border: 1px solid #1e3a52; border-radius: 7px; padding: 5px 9px; pointer-events: none; }
+  .stage-warn { position: absolute; right: 12px; top: 10px; font-size: 12px; color: #fbbf24;
+                background: #3f2408cc; border: 1px solid #92500f; border-radius: 7px; padding: 5px 9px;
+                display: none; pointer-events: none; }
+
+  /* ===== 区间条 ===== */
+  .rail { position: relative; margin: 16px 4px 6px; height: 52px; }
+  .rail-track { position: absolute; inset: 0; display: flex; border-radius: 8px; overflow: hidden; border: 1px solid #1e293b; }
+  .rail-track .seg { display: flex; align-items: center; justify-content: center; text-align: center;
+                     padding: 2px 3px; font-size: 10px; line-height: 1.35; color: #94a3b8; background: #0b1220; transition: .2s; }
+  .rail-track .seg + .seg { border-left: 1px dashed #334155; }
+  .rail-track .seg.on { color: #f8fafc; background: #123a52; box-shadow: inset 0 0 0 1px #22d3ee; }
+  .rail-track .seg.on.virtual { background: #3a2a4d; box-shadow: inset 0 0 0 1px #a78bfa; }
+  .rail-marker { position: absolute; top: -6px; width: 2px; height: 64px; background: #f8fafc; border-radius: 2px;
+                 box-shadow: 0 0 8px #38bdf8; transition: left .08s linear; }
+  .rail-marker span { position: absolute; top: -19px; left: 50%; transform: translateX(-50%);
+                      font-size: 10px; color: #e2e8f0; white-space: nowrap; }
+  .rail-scale { position: relative; height: 16px; margin: 0 4px; }
+  .rail-scale i { position: absolute; top: 0; transform: translateX(-50%); font-size: 10px; color: #64748b;
+                font-style: normal; white-space: nowrap; }
+
+  /* ===== 读数 + 规律表 ===== */
+  .grid2 { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  .panel { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 14px 16px; }
+  .panel h3 { margin: 0 0 12px; font-size: 13px; color: #7dd3fc; letter-spacing: .1em; font-weight: 700; }
+  .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 7px 0;
+        border-bottom: 1px dashed #1e293b; font-size: 13px; color: #94a3b8; }
+  .kv:last-child { border-bottom: 0; }
+  .kv b { color: #f8fafc; font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
+  .kv b.c { color: #22d3ee; }
+  .kv b.a { color: #fbbf24; }
+  .nature { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.7;
+            background: #0b2b3a; border: 1px solid #155e75; color: #cffafe; }
+  .nature.virtual { background: #2a1f3d; border-color: #6d28d9; color: #ede9fe; }
+  .nature.none { background: #3f2408; border-color: #92500f; color: #fde68a; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 9px; border-bottom: 1px solid #1e293b; color: #cbd5e1; }
+  th { font-size: 12px; color: #64748b; font-weight: 600; letter-spacing: .04em; }
+  tr.on td { background: #123a52; color: #f8fafc; }
+  tr.on td:first-child { box-shadow: inset 3px 0 0 #22d3ee; }
+
+  .formula { text-align: center; font-family: ui-monospace, Menlo, monospace; font-size: 15px; color: #e2e8f0;
+             line-height: 2; }
+  .formula span { color: #38bdf8; }
+  .formula small { display: block; font-family: inherit; font-size: 12px; color: #64748b; line-height: 1.8; margin-top: 4px; }
+  .more { text-align: center; font-size: 13px; color: #64748b; margin: 0 0 8px; }
+  .more a { color: #38bdf8; text-decoration: none; }
+  .more a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="logo">物理虚拟实验平台</div>
+  <nav class="nav">
+    <a href="experiments.html">实验目录</a>
+    <a href="index.html">首页</a>
+  </nav>
+</header>
+
+<div class="exp-wrap">
+  <h2>凸透镜成像规律 · 简易版</h2>
+  <p class="sub">只留最要紧的一件事：<b>像跟着物距走</b>。拖动 u 与 f，看同一片凸透镜在不同物距下把蜡烛变成倒立缩小、倒立放大还是正立放大的像 —— 三条特殊光线、区间条、读数表三处同时变，彼此对得上。</p>
+
+  <div class="main-card">
+    <div class="ctrl">
+      <div class="ctrl-item">
+        <label>焦距 <b>f</b></label>
+        <input type="range" id="rF" min="5" max="20" step="0.5" value="10">
+        <span class="val" id="vF">10.0 cm</span>
+      </div>
+      <div class="ctrl-item">
+        <label>物距 <b>u</b></label>
+        <input type="range" id="rU" min="3" max="60" step="0.5" value="30">
+        <span class="val" id="vU">30.0 cm</span>
+      </div>
+    </div>
+
+    <div class="presets">
+      <span class="tip">一键落到五个关键位置</span>
+      <button data-preset="far">u &gt; 2f</button>
+      <button data-preset="eq2f">u = 2f</button>
+      <button data-preset="mid">f &lt; u &lt; 2f</button>
+      <button data-preset="atf">u = f</button>
+      <button data-preset="near">u &lt; f</button>
+      <button id="btnSweep">▶ 自动扫一遍</button>
+      <button id="btnReset">重置</button>
+    </div>
+
+    <div class="stage">
+      <div class="stage-note" id="stageNote">拖动滑块，光路实时重画</div>
+      <div class="stage-warn" id="stageWarn">像在画面外</div>
+      <canvas id="simCanvas"></canvas>
+    </div>
+
+    <div class="rail">
+      <div class="rail-track" id="railTrack">
+        <div class="seg" data-seg="near" style="flex:1">u &lt; f<br>正立放大虚像</div>
+        <div class="seg" data-seg="mid" style="flex:1">f &lt; u &lt; 2f<br>倒立放大实像</div>
+        <div class="seg" data-seg="far" style="flex:1">u &gt; 2f<br>倒立缩小实像</div>
+      </div>
+      <div class="rail-marker" id="railMarker" style="left:50%"><span id="railMarkerLabel">u</span></div>
+    </div>
+    <div class="rail-scale" id="railScale"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h3>实时读数</h3>
+      <div class="kv"><span>焦距 f</span><b id="oF">10.0 cm</b></div>
+      <div class="kv"><span>物距 u</span><b id="oU">30.0 cm</b></div>
+      <div class="kv"><span>像距 v</span><b class="c" id="oV">15.0 cm</b></div>
+      <div class="kv"><span>放大率 m = v/u</span><b class="c" id="oM">0.50</b></div>
+      <div class="kv"><span>像的位置</span><b class="a" id="oWhere">异侧 f~2f 之间</b></div>
+      <div class="nature" id="oNature">倒立、缩小、实像</div>
+    </div>
+
+    <div class="panel">
+      <h3>五条规律（跟着滑块亮起来）</h3>
+      <table>
+        <thead>
+          <tr><th>物距</th><th>像的性质</th><th>像距</th><th>应用</th></tr>
+        </thead>
+        <tbody>
+          <tr data-row="far"><td>u &gt; 2f</td><td>倒立、缩小、实像</td><td>f &lt; v &lt; 2f</td><td>照相机、眼睛</td></tr>
+          <tr data-row="eq2f"><td>u = 2f</td><td>倒立、等大、实像</td><td>v = 2f</td><td>测焦距</td></tr>
+          <tr data-row="mid"><td>f &lt; u &lt; 2f</td><td>倒立、放大、实像</td><td>v &gt; 2f</td><td>投影仪、幻灯机</td></tr>
+          <tr data-row="atf"><td>u = f</td><td>不成像（出射光平行）</td><td>—</td><td>探照灯</td></tr>
+          <tr data-row="near"><td>u &lt; f</td><td>正立、放大、虚像</td><td>同侧，|v| &gt; u</td><td>放大镜</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="main-card formula">
+    1/f = 1/u + 1/v &nbsp;&nbsp;·&nbsp;&nbsp; m = v/u = h′/h
+    <small>u 为物距、v 为像距（实像取正、虚像取负）、f 为焦距；m 大于 1 是放大，小于 1 是缩小，负号表示倒立。</small>
+  </div>
+
+  <p class="more">要转 3D 光具座、把每组的 u / v 逐行记成数据表？→ <a href="探究凸透镜成像规律2.html">进阶探究：凸透镜成像规律</a></p>
+</div>
+
+<script src="auth-check.js"></script>
+<script src="script.js?v=20261204"></script>
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('simCanvas');
+  var ctx = canvas.getContext('2d');
+
+  var state = { f: 10, u: 30, sweep: false };
+  var U_MAX = 60;
+  var H_CM = 4;            // 物高 4 cm，箭头画出来就不会太夸张
+  var view = { W: 0, H: 0, lensX: 0, axisY: 0, px: 10, vy: 10 };
+
+  var els = {
+    rF: document.getElementById('rF'), rU: document.getElementById('rU'),
+    vF: document.getElementById('vF'), vU: document.getElementById('vU'),
+    oF: document.getElementById('oF'), oU: document.getElementById('oU'),
+    oV: document.getElementById('oV'), oM: document.getElementById('oM'),
+    oWhere: document.getElementById('oWhere'), oNature: document.getElementById('oNature'),
+    railTrack: document.getElementById('railTrack'), railMarker: document.getElementById('railMarker'),
+    railMarkerLabel: document.getElementById('railMarkerLabel'), railScale: document.getElementById('railScale'),
+    stageWarn: document.getElementById('stageWarn'), stageNote: document.getElementById('stageNote'),
+    btnSweep: document.getElementById('btnSweep'), btnReset: document.getElementById('btnReset')
+  };
+
+  // ---------- 光学计算：只走一条路，画面、读数、区间条都用它的结果 ----------
+  function solve() {
+    var f = state.f, u = state.u;
+    var atFocus = Math.abs(u - f) < 0.05;
+    var v = atFocus ? Infinity : (f * u) / (u - f);
+    var m = atFocus ? Infinity : Math.abs(v / u);
+    var key, nature, where, kind;
+
+    if (atFocus) {
+      key = 'atf';
+      nature = '不成像：物在焦点上，折射光线平行射出';
+      where = '像在无穷远';
+      kind = 'none';
+    } else if (u < f) {
+      key = 'near';
+      nature = '正立、放大、虚像（光屏接不到）';
+      where = '同侧，距透镜 ' + Math.abs(v).toFixed(1) + ' cm';
+      kind = 'virtual';
+    } else if (Math.abs(u - 2 * f) < 0.05) {
+      key = 'eq2f';
+      nature = '倒立、等大、实像（分界点）';
+      where = '异侧 2f 处';
+      kind = 'real';
+    } else if (u < 2 * f) {
+      key = 'mid';
+      nature = '倒立、放大、实像';
+      where = '异侧 2f 以外';
+      kind = 'real';
+    } else {
+      key = 'far';
+      nature = '倒立、缩小、实像';
+      where = '异侧 f~2f 之间';
+      kind = 'real';
+    }
+    return { f: f, u: u, v: v, m: m, key: key, nature: nature, where: where, kind: kind, atFocus: atFocus };
+  }
+
+  // ---------- 画布尺寸（含高分屏） ----------
+  function resize() {
+    var rect = canvas.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    view.W = Math.max(320, Math.round(rect.width));
+    view.H = Math.max(260, Math.round(rect.height));
+    canvas.width = Math.round(view.W * dpr);
+    canvas.height = Math.round(view.H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  // ---------- 比例尺：物侧要装下 u 与 2f，像侧至少装下 2f（像太远就不硬挤） ----------
+  function calcScale(s) {
+    var H = view.H, W = view.W;
+    var lensX = W * 0.5;
+    var leftRoom = lensX - 26;
+    var rightRoom = W - lensX - 26;
+
+    var leftNeed = Math.max(s.u, 2 * s.f) + 0.6 * s.f;
+    var vCap = Math.min(isFinite(s.v) ? Math.abs(s.v) : 3 * s.f, 3 * s.f);
+    var rightNeed = Math.max(vCap, 2 * s.f) + 0.6 * s.f;
+
+    var px = Math.min(leftRoom / leftNeed, rightRoom / rightNeed);
+    px = Math.max(3, Math.min(px, 16));
+
+    // 竖直方向单独给一个比例：手机上 u = 60 cm 会把 px 压到 4 左右，
+    // 4 cm 的物只剩 16 px，箭头就看不见了。这个比例只影响高度，物与像的
+    // 高度比仍然严格等于 m = v/u，所以「放大几倍」看上去还是对的。
+    var vy = Math.max(px, 6);
+    var maxHalf = H * 0.42;
+    var needHalf = Math.max(H_CM, H_CM * Math.min(isFinite(s.m) ? s.m : 6, 6)) * vy;
+    if (needHalf > maxHalf) vy = Math.max(4, vy * (maxHalf / needHalf));
+
+    view.lensX = lensX;
+    view.axisY = H * 0.5;
+    view.px = px;
+    view.vy = vy;
+    view.leftRoom = leftRoom;
+    view.rightRoom = rightRoom;
+  }
+
+  function X(cm) { return view.lensX + cm * view.px; }   // 以透镜为 0，向右为正
+  function Y(hcm) { return view.axisY - hcm * view.vy; }
+
+  // ---------- 绘图 ----------
+  function draw() {
+    var s = solve();
+    calcScale(s);
+    var W = view.W, H = view.H, axisY = view.axisY, lensX = view.lensX, vy = view.vy;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // 主光轴
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.moveTo(14, axisY); ctx.lineTo(W - 14, axisY); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 物的箭头位置先算出来，刻度数字要给它和像让路
+    var objTop = Y(H_CM);
+    var objX = X(-s.u);
+    var imgX = s.atFocus ? null : X(s.v);
+    var imgH = s.atFocus ? 0 : Math.abs(H_CM * s.v / s.u) * vy;
+    // 像跑出画面（u 逼近 f 时 |v| 会冲到几百 cm）就干脆不画那个被压扁的箭头，
+    // 只挂一条提示 —— 把 v = 210 cm 硬挤进 400 px 只会变成一根顶到边框的柱子，反而误导。
+    var imgVisible = !s.atFocus && !(imgX > W - 18 || imgX < 18 || imgH > H * 0.44);
+
+    // 刻度：每 10 cm 一格短竖线；画面窄的时候只画线不写数字，免得和 F、2F 挤成一团
+    var showTicks = W >= 620;
+    ctx.strokeStyle = '#1e293b';
+    ctx.fillStyle = '#475569';
+    ctx.font = '10px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'center';
+    for (var c = -U_MAX; c <= U_MAX; c += 10) {
+      if (c === 0) continue;
+      var x = X(c);
+      if (x < 16 || x > W - 16) continue;
+      var crowded = Math.abs(x - objX) < 22 || (imgVisible && Math.abs(x - imgX) < 22);
+      ctx.beginPath(); ctx.moveTo(x, axisY - 4); ctx.lineTo(x, axisY + 4); ctx.stroke();
+      if (showTicks && !crowded) ctx.fillText(String(c), x, axisY + 18);
+    }
+
+    // 焦点与二倍焦距：F 贴轴、2F 抬高一行，两者挨得再近也不会叠字。
+    // 物恰好站到 F 或 2F 上时，标签再让一行，别被黄色箭头压住。
+    var objPxH = H_CM * vy;
+    function dyFor(x, base) {
+      return Math.abs(x - objX) < 14 ? Math.min(base, -(objPxH + 18)) : base;
+    }
+    drawPoint(X(-s.f), axisY, '#f87171', 'F', dyFor(X(-s.f), -12));
+    drawPoint(X(s.f), axisY, '#f87171', 'F′', -12);
+    drawPoint(X(-2 * s.f), axisY, '#fb923c', '2F', dyFor(X(-2 * s.f), -34));
+    drawPoint(X(2 * s.f), axisY, '#fb923c', '2F′', -34);
+
+    // 透镜
+    drawLens(lensX, axisY, Math.min(H * 0.34, 92));
+
+    // 光线（先画，压在物、像下面）
+    drawRays(s, objX, objTop, axisY);
+
+    // 物：向上的箭头
+    drawArrow(objX, axisY, objTop, '#fbbf24', false);
+    label('物', objX, axisY + 34, '#fbbf24');
+    label('u = ' + s.u.toFixed(1) + ' cm', (objX + lensX) / 2, axisY + 50, '#94a3b8');
+
+    // 像：v > 0 在透镜右侧、倒立（画在光轴下方）；v < 0 在左侧、正立（画在上方）
+    if (s.atFocus) {
+      els.stageWarn.style.display = 'none';
+    } else if (!imgVisible) {
+      els.stageWarn.style.display = 'block';
+      els.stageWarn.textContent = '像在画面外：|v| = ' + Math.abs(s.v).toFixed(1) + ' cm，' +
+        (s.v > 0 ? '屏要放得很远' : '要靠得很远才看得到');
+    } else {
+      els.stageWarn.style.display = 'none';
+      drawArrow(imgX, axisY, s.v > 0 ? axisY + imgH : axisY - imgH,
+        s.v > 0 ? '#22d3ee' : '#a78bfa', s.v < 0);
+      label(s.v > 0 ? '实像' : '虚像', imgX, s.v > 0 ? axisY + imgH + 24 : axisY + 34,
+        s.v > 0 ? '#22d3ee' : '#a78bfa');
+    }
+  }
+
+  function drawLens(x, y, half) {
+    ctx.save();
+    var bulge = 13;
+    ctx.beginPath();
+    ctx.moveTo(x, y - half);
+    ctx.quadraticCurveTo(x + bulge, y, x, y + half);
+    ctx.quadraticCurveTo(x - bulge, y, x, y - half);
+    ctx.closePath();
+    var g = ctx.createLinearGradient(x - bulge, 0, x + bulge, 0);
+    g.addColorStop(0, 'rgba(56,189,248,0.30)');
+    g.addColorStop(0.5, 'rgba(224,242,254,0.55)');
+    g.addColorStop(1, 'rgba(56,189,248,0.30)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    // 主平面
+    ctx.strokeStyle = 'rgba(125,211,252,0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, y - half - 14); ctx.lineTo(x, y + half + 14); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPoint(x, y, color, text, dy) {
+    if (x < 14 || x > view.W - 14) return;
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(x, y, 3.4, 0, Math.PI * 2); ctx.fill();
+    ctx.font = '11px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, x, y + (dy === undefined ? -9 : dy));
+  }
+
+  function drawArrow(x, baseY, topY, color, dashed) {
+    ctx.save();
+    if (dashed) ctx.setLineDash([6, 5]);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = dashed ? 2 : 2.6;
+    ctx.beginPath(); ctx.moveTo(x, baseY); ctx.lineTo(x, topY); ctx.stroke();
+    if (dashed) ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(x, topY); ctx.lineTo(x - 5, topY + 10); ctx.lineTo(x + 5, topY + 10);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, baseY, 2.4, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function label(text, x, y, color) {
+    ctx.fillStyle = color || '#94a3b8';
+    ctx.font = '11px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, Math.min(Math.max(x, 30), view.W - 30), y);
+  }
+
+  // 三条特殊光线里取最直观的两条：平行主轴的那条、过光心的那条
+  function drawRays(s, objX, objTop, axisY) {
+    var W = view.W, lensX = view.lensX;
+    var fx = X(s.f);
+    var right = W - 16;
+
+    ctx.save();
+    ctx.lineWidth = 1.6;
+
+    // ① 平行主光轴 → 折射后过另一侧焦点
+    ctx.strokeStyle = '#f97316';
+    ctx.beginPath();
+    ctx.moveTo(objX, objTop);
+    ctx.lineTo(lensX, objTop);
+    var slope1 = (axisY - objTop) / (fx - lensX);
+    ctx.lineTo(right, objTop + slope1 * (right - lensX));
+    ctx.stroke();
+
+    // ② 过光心 → 方向不变
+    ctx.strokeStyle = '#22d3ee';
+    ctx.beginPath();
+    ctx.moveTo(objX, objTop);
+    ctx.lineTo(lensX, axisY);
+    var slope2 = (axisY - objTop) / (lensX - objX);
+    ctx.lineTo(right, axisY + slope2 * (right - lensX));
+    ctx.stroke();
+
+    // 虚像：把两条出射光反向延长（虚线）到左侧虚像点
+    if (!s.atFocus && s.v < 0) {
+      var vx = X(s.v);
+      var imgTop = Y(H_CM * Math.abs(s.v / s.u));
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = '#a78bfa';
+      ctx.lineWidth = 1.3;
+
+      ctx.beginPath();
+      ctx.moveTo(lensX, objTop);
+      ctx.lineTo(vx, imgTop);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(lensX, axisY);
+      ctx.lineTo(vx, imgTop);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 物在焦点：出射光平行，画一条提示
+    if (s.atFocus) {
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '12px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('出射光线互相平行 → 不成像', lensX + 130, axisY - 64);
+    }
+    ctx.restore();
+  }
+
+  // ---------- 读数 / 区间条 / 规律表 ----------
+  function paintUI(s) {
+    els.vF.textContent = s.f.toFixed(1) + ' cm';
+    els.vU.textContent = s.u.toFixed(1) + ' cm';
+    els.oF.textContent = s.f.toFixed(1) + ' cm';
+    els.oU.textContent = s.u.toFixed(1) + ' cm';
+    els.oV.textContent = s.atFocus ? '∞（不成像）' : Math.abs(s.v).toFixed(1) + ' cm';
+    els.oM.textContent = s.atFocus ? '—' : s.m.toFixed(2) + (s.v < 0 ? '（虚像）' : '');
+    els.oWhere.textContent = s.where;
+
+    els.oNature.textContent = s.nature;
+    els.oNature.className = 'nature' + (s.kind === 'virtual' ? ' virtual' : s.kind === 'none' ? ' none' : '');
+
+    // 区间条：按 u 落在哪一段高亮，指针跟着 u 走。
+    // u = f 与 u = 2f 正好站在分界线上，两端都不算，不点亮任何一段，免得说成「缩小实像」。
+    var segKey = (s.key === 'atf' || s.key === 'eq2f') ? null : s.key;
+    Array.prototype.forEach.call(els.railTrack.children, function (seg) {
+      seg.classList.toggle('on', seg.dataset.seg === segKey);
+      seg.classList.toggle('virtual', seg.dataset.seg === 'near' && seg.classList.contains('on'));
+    });
+
+    var pct = Math.min(100, Math.max(0, (s.u / U_MAX) * 100));
+    els.railMarker.style.left = pct + '%';
+    els.railMarkerLabel.textContent = 'u = ' + s.u.toFixed(1);
+
+    // 区间条的段宽按 cm 比例来：0~f / f~2f / 2f~60
+    var segs = els.railTrack.children;
+    var w1 = s.f / U_MAX * 100, w2 = s.f / U_MAX * 100;
+    segs[0].style.flex = '0 0 ' + w1 + '%';
+    segs[1].style.flex = '0 0 ' + w2 + '%';
+    segs[2].style.flex = '1 1 auto';
+
+    els.railScale.innerHTML = '';
+    [[s.f, 'f'], [2 * s.f, '2f'], [U_MAX, U_MAX + ' cm']].forEach(function (pair) {
+      var i = document.createElement('i');
+      var p = Math.min(100, pair[0] / U_MAX * 100);
+      i.textContent = pair[1];
+      i.style.left = p + '%';
+      if (p > 94) i.style.transform = 'translateX(-100%)';   // 末尾那个「60 cm」别被切掉半截
+      els.railScale.appendChild(i);
+    });
+
+    // 规律表：当前那条亮起来（u=f 时单独没有行可亮，就都不亮）
+    Array.prototype.forEach.call(document.querySelectorAll('tbody tr'), function (tr) {
+      tr.classList.toggle('on', tr.dataset.row === s.key);
+    });
+  }
+
+  function render() {
+    var s = solve();
+    paintUI(s);
+    draw();
+  }
+
+  // ---------- 交互 ----------
+  function setFromInputs() {
+    state.f = parseFloat(els.rF.value);
+    state.u = parseFloat(els.rU.value);
+    render();
+  }
+  function onSlider() {
+    if (state.sweep) stopSweep();   // 手一碰滑块就交还控制权，免得自动扫把用户拖的位置抢走
+    setFromInputs();
+  }
+  els.rF.addEventListener('input', onSlider);
+  els.rU.addEventListener('input', onSlider);
+
+  var PRESETS = {
+    far: function (f) { return 2.6 * f; },
+    eq2f: function (f) { return 2 * f; },
+    mid: function (f) { return 1.5 * f; },
+    atf: function (f) { return f; },
+    near: function (f) { return 0.6 * f; }
+  };
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'), function (btn) {
+    btn.addEventListener('click', function () {
+      stopSweep();
+      var u = Math.min(U_MAX, Math.max(3, PRESETS[btn.dataset.preset](state.f)));
+      els.rU.value = u.toFixed(1);
+      setFromInputs();
+    });
+  });
+
+  var raf = 0;
+  function stopSweep() {
+    state.sweep = false;
+    els.btnSweep.textContent = '▶ 自动扫一遍';
+    els.btnSweep.classList.remove('primary');
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  }
+
+  els.btnSweep.addEventListener('click', function () {
+    if (state.sweep) { stopSweep(); return; }
+    state.sweep = true;
+    els.btnSweep.textContent = '⏸ 暂停';
+    els.btnSweep.classList.add('primary');
+    var last = performance.now();
+    (function step(now) {
+      if (!state.sweep) return;
+      var dt = Math.min(64, now - last);
+      last = now;
+      state.u += dt * 0.012;               // 约 3 秒扫完 60 cm
+      if (state.u > U_MAX) state.u = 3;
+      els.rU.value = state.u.toFixed(1);
+      render();
+      raf = requestAnimationFrame(step);
+    })(last);
+  });
+
+  els.btnReset.addEventListener('click', function () {
+    stopSweep();
+    state.f = 10; state.u = 30;
+    els.rF.value = 10; els.rU.value = 30;
+    render();
+  });
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(resize).observe(canvas);
+  } else {
+    window.addEventListener('resize', resize);
+  }
+
+  resize();
+  render();
+})();
+</script>
+</body>
+</html>
