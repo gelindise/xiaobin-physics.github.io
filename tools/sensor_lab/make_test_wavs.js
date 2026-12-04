@@ -95,6 +95,36 @@ const rnd = () => Math.random() * 2 - 1;
   writeWav(path.join(OUT, 'claps_3.wav'), x);
 }
 
+// ⑦' 自由落体测 g：三组「拍手 + 落地」，内置 0.20 s 松手延迟（真实实验里就是这个延迟把单点法拖低的）
+//     h = 0.5 / 1.0 / 1.5 m，T = sqrt(2h/g)，落地声出现在「拍手 + T + 0.20 s」
+//     三组的拍手放在 1.4 / 3.0 / 4.6 s（避开页面开麦后 0.9 s 的预热窗口，自动化测试才能一次对齐）
+//     已知答案：单点法 g = 2h/t² 会算出 3.7 / 4.7 / 5.3（全偏低），
+//              √h–t 回归能同时还原 g ≈ 9.80 和 δ ≈ 0.20 s
+{
+  const dur = 7.4, n = Math.round(FS * dur), x = new Float32Array(n);
+  const G = 9.8, DELTA = 0.20;
+  function burst(lenMs, gain, lpK) {
+    const L = Math.round(lenMs / 1000 * FS), b = new Float32Array(L);
+    let lp = 0;
+    for (let i = 0; i < L; i++) {
+      const w = Math.pow(Math.sin(Math.PI * i / L), 2);
+      lp = lp * lpK + rnd() * (1 - lpK);
+      b[i] = (rnd() - lp) * w * gain;
+    }
+    return b;
+  }
+  const clap = burst(12, 1.5, 0.6);       // 拍手：脆，高频多
+  const thud = burst(9, 0.7, 0.9);        // 落地：短、闷，低频多
+  [[1.4, 0.5], [3.0, 1.0], [4.6, 1.5]].forEach(([t0, h]) => {
+    const s0 = Math.round(t0 * FS);
+    for (let i = 0; i < clap.length && s0 + i < n; i++) x[s0 + i] += clap[i];
+    const s1 = s0 + Math.round((Math.sqrt(2 * h / G) + DELTA) * FS);
+    for (let i = 0; i < thud.length && s1 + i < n; i++) x[s1 + i] += thud[i];
+  });
+  for (let i = 0; i < n; i++) x[i] += 0.0012 * rnd();
+  writeWav(path.join(OUT, 'drops_3.wav'), x);
+}
+
 // ④ 多反射面：侧墙 4.5 m + 后墙 7.1 m（都要在 3.4 m 盲区之外，才检得出来）
 {
   const dur = 4.0, n = Math.round(FS * dur), x = new Float32Array(n);
