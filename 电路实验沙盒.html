@@ -2462,17 +2462,11 @@ function jouleWatchOf(c){
 }
 function toggleJouleWatch(c){
   var w = jouleWatchOf(c);
-  // 已经到点停下的这一轮，再按「暂停」没有可暂停的东西：按它的意思处理成
-  // 「重新起一轮」—— 时间从 0 走、液面从当前余热继续（和复位键分工不同）。
-  if (w.done){
-    w.done = false;
-    w.elapsed = 0;
-    w.paused = false;
-    syncJouleThermal(0);
-    drawFrame();
-    return false;
-  }
+  // 到点之后这一轮已经停了，暂停键回到本义：按一下解除冻结，让液面按散热
+  // 曲线往下走（观察「停止加热后温度慢慢回落」）；再按一下重新定格。
+  // 想再做一轮就按复位键 —— 两个键各管一件事，不互相冒充。
   w.paused = !w.paused;
+  w.autoPaused = false;            // 手动按过就不再是「到点自动冻结」
   // 暂停只冻结，不清零、不降温；再按一次从原来的时间与液面继续。
   syncJouleThermal(0);
   drawFrame();
@@ -2484,6 +2478,9 @@ function toggleJouleWatch(c){
 // 不是从 0 时刻长起来的，就不再是同一轮实验的数据。
 function resetJouleWatch(c){
   var w = jouleWatchOf(c);
+  // 到点自动冻住的那一次，复位就是「准备下一轮」：顺手松开冻结，合上闸就开走。
+  // 学生自己按暂停冻住的，复位仍保持暂停（原有口径：先对新一轮读数再开始）。
+  if (w.autoPaused){ w.paused = false; w.autoPaused = false; }
   w.elapsed = 0;
   w.started = false;
   w.done = false;              // 设定好的加热时长保留，下次合闸照旧到点停
@@ -2512,9 +2509,9 @@ function cycleJouleLimit(c){
   drawFrame();
   return w.limit;
 }
-// chip 画在【名称标签下方】那一条空白里：标签实际落在 local y≈190–222，
-// 放在 202 会正好被「J1」压住（实测截图），所以让到 236 起。
-var JOULE_CHIP = { x: -122, y: 236, w: 244, h: 28 };
+// chip 紧贴秒表的「暂停 / 复位」按钮下面：按钮条底边在 local 163，这里从 166 起，
+// 到 196 收住 —— 仪器名称标签的顶边在 198（DROP.joule=190 再 +8），正好错开。
+var JOULE_CHIP = { x: -122, y: 166, w: 244, h: 30 };
 function jouleChipRect(c){
   var a = D.toWorld(c, JOULE_CHIP.x, JOULE_CHIP.y);
   var b = D.toWorld(c, JOULE_CHIP.x + JOULE_CHIP.w, JOULE_CHIP.y + JOULE_CHIP.h);
@@ -2544,7 +2541,7 @@ function drawJouleLimitChip(c){
     text = '加热时长：不限 · 点此设定';
     fg = '#5a6472'; bg = 'rgba(255,255,255,.85)'; bd = 'rgba(120,132,150,.55)';
   } else if (w.done){
-    text = '已加热 ' + w.limit + 's · Δh ' + (w.peakMm || 0) + 'mm';
+    text = '到点 ' + w.limit + 's · Δh ' + (w.peakMm || 0) + 'mm';
     fg = '#8a5b12'; bg = 'rgba(255,244,224,.95)'; bd = 'rgba(214,150,60,.85)';
   } else if (running){
     text = '限时 ' + w.limit + 's · 还剩 ' + left.toFixed(1) + 's';
@@ -2603,8 +2600,10 @@ function syncJouleThermal(dt){
     if (w.limit > 0 && !w.done && w.elapsed >= w.limit - 1e-6){
       w.elapsed = w.limit;
       w.done = true;
-      // 到点这一瞬的读数要留住：停热后液面按 8.9 s 的时间常数回落，学生
-      // 晚两秒抬头看标签，抄到的就不是「通电 10 s 时」的高度差了。
+      // 到点即【停止加热 + 冻住液面】：两盒的高度差停在到点那一刻，学生不慌
+      // 不忙地读数、抄表。要观察它冷下来，按一下秒表的暂停键接着算。
+      w.paused = true;
+      w.autoPaused = true;            // 这次冻结是「到点自动」，复位时该松开
       C.jouleApplyThermal(r, st);
       if (r.heightMm){
         w.peakMm = Math.round(Math.max(r.heightMm[0] || 0, r.heightMm[1] || 0));
