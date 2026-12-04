@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>音高曲线 · 把"音调"画成一条会爬坡的线 - 真机声学实验</title>
+<meta name="description" content="用手机麦克风实时记录声音的频率：唱一个从低到高的"啊——"，曲线自己往上爬。同时给出"基频"和"最响成分"两条线，看懂为什么人耳听到的音高不等于最响的那一段。初中物理《声音的特性》——音调由频率决定。">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif; background: var(--bg-darker); }
+  .exp-wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px 40px; }
+  .exp-wrap h2 { color: #e2e8f0; font-size: 24px; margin-bottom: 4px; }
+  .exp-wrap .sub { color: #94a3b8; font-size: 14px; margin-bottom: 18px; line-height: 1.75; }
+  .exp-wrap .sub b { color: #38bdf8; }
+
+  .header { position: fixed !important; top: 0; left: 0; right: 0; transition: transform .35s cubic-bezier(.4,0,.2,1); will-change: transform; z-index: 50; }
+  .header.hidden { transform: translateY(-100%); }
+  body { padding-top: 56px; transition: padding-top .35s cubic-bezier(.4,0,.2,1); }
+  body.header-hidden { padding-top: 0; }
+  @media (max-width: 768px) { body { padding-top: 48px; } }
+
+  .devbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px;
+            background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 10px 12px; }
+  .devbar .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #64748b; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #94a3b8; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block; }
+  .dot.on { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+  .warnbox { display: none; margin-bottom: 14px; background: #3f2408; border: 1px solid #92500f; color: #fbbf24;
+             border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.7; }
+
+  button { font-family: inherit; font-size: 13px; padding: 9px 16px; border-radius: 9px; cursor: pointer;
+           border: 1px solid #334155; background: #1e293b; color: #e2e8f0; transition: .15s; }
+  button:hover:not(:disabled) { background: #273449; border-color: #475569; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: #0ea5e9; font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+  button.ghost { background: transparent; }
+  button.sm { padding: 6px 11px; font-size: 12px; }
+  button.on { background: #fbbf24; border-color: #fbbf24; color: #3f2408; font-weight: 700; }
+  select, input[type=text] { background: #0b1220; border: 1px solid #334155; color: #e2e8f0; border-radius: 8px;
+    padding: 7px 9px; font-family: inherit; font-size: 13px; }
+  label.f { font-size: 12px; color: #94a3b8; display: inline-flex; align-items: center; gap: 6px; }
+
+  .main-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 16px; }
+  canvas { display: block; width: 100%; border-radius: 10px; background: #05070d; }
+  #cvKeys { margin-top: 10px; }
+
+  .readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; margin-top: 12px; }
+  .ro { background: #111c33; border: 1px solid #1e293b; border-radius: 10px; padding: 9px 11px; }
+  .ro .k { font-size: 11px; color: #64748b; }
+  .ro .v { font-size: 22px; font-weight: 600; font-family: ui-monospace, Menlo, monospace; margin-top: 2px; line-height: 1.15; }
+  .ro .v small { font-size: 11px; color: #94a3b8; font-weight: 400; margin-left: 2px; }
+  .ro.hl .v { color: #38bdf8; }
+  .ro.am .v { color: #fbbf24; }
+  .ro.ok .v { color: #4ade80; font-size: 16px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+
+  .hintbar { margin-top: 12px; background: #0a1424; border-left: 2px solid #38bdf8; border-radius: 0 8px 8px 0;
+             padding: 10px 12px; font-size: 12.5px; line-height: 1.85; color: #94a3b8; }
+  .hintbar b { color: #38bdf8; }
+  .hintbar.warn { border-left-color: #fbbf24; }
+  .hintbar.warn b { color: #fbbf24; }
+
+  table.tbl { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
+  table.tbl th { color: #64748b; font-weight: 500; text-align: left; padding: 6px 8px; border-bottom: 1px solid #1e293b; font-size: 11px; }
+  table.tbl td { color: #cbd5e1; padding: 6px 8px; border-bottom: 1px solid #16233b; }
+  table.tbl td.num { font-family: ui-monospace, Menlo, monospace; }
+  table.tbl td.num b { color: #38bdf8; }
+  table.tbl td .x { color: #fbbf24; }
+  .rec-empty { color: #475569 !important; text-align: center; padding: 14px 0 !important; }
+
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 800px) { .info-grid { grid-template-columns: 1fr; } }
+  .info-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .info-card h3 { color: #e2e8f0; font-size: 15px; margin-bottom: 10px; }
+  .info-card p, .info-card li { color: #94a3b8; font-size: 13px; line-height: 1.85; }
+  .info-card ul, .info-card ol { padding-left: 18px; }
+  .info-card strong { color: #38bdf8; }
+  .info-card code { background: #0b1220; border: 1px solid #1e293b; border-radius: 4px; padding: 1px 5px; font-size: 12px; color: #fbbf24; }
+  .task-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 16px; }
+  .task { background: linear-gradient(160deg, #0f172a, #131f36); border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .task h4 { font-size: 14px; color: #f8fafc; margin-bottom: 8px; display: flex; gap: 8px; align-items: baseline; }
+  .task h4 em { font-style: normal; font-size: 11px; color: #0ea5e9; background: rgba(14,165,233,.14); padding: 1px 7px; border-radius: 999px; }
+  .task p { color: #94a3b8; font-size: 12.5px; line-height: 1.8; }
+  .task p b { color: #fbbf24; }
+
+  .fullscreen-bar { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+  .fullscreen-bar button { padding: 4px 10px; border-radius: 6px; font-size: 11px; color: #94a3b8; }
+
+  @media (max-width: 640px) {
+    .exp-wrap { padding: 0 10px 30px; }
+    .exp-wrap h2 { font-size: 19px; }
+    .ro .v { font-size: 19px; }
+    input[type=text] { width: 100px; }
+  }
+</style>
+<script src="protect.js"></script>
+<script src="auth-check.js"></script>
+</head>
+<body>
+<header class="header">
+  <div class="logo">物理虚拟实验平台</div>
+  <nav class="nav">
+    <a href="experiments.html">实验目录</a>
+    <a href="index.html">首页</a>
+  </nav>
+</header>
+
+<div class="exp-wrap">
+  <h2>音高曲线 · 把"音调"画成一条线</h2>
+  <p class="sub">教材说"音调由频率决定"——一个数字太抽象。<b>这里把它画成一条随时间走的曲线</b>：唱一个从低到高的"啊——"，线自己往上爬；敲三个水位不同的瓶子，三个高度一目了然。<br>页面还同时画了第二条线：<b>声音里最响的那个成分</b>。你会发现它常常是第一条线的 2 倍或 3 倍——这就是"我们听到的音高，不等于最响的那段振动"。</p>
+
+  <div class="devbar">
+    <button id="btnMic" class="primary">▶ 打开麦克风</button>
+    <span class="status"><i class="dot" id="dot"></i><span id="micStatus">未开启</span></span>
+    <span class="mono" id="devInfo"></span>
+    <span style="flex:1"></span>
+    <button id="btnFreeze" class="sm ghost">❚❚ 定格</button>
+  </div>
+  <div class="warnbox" id="warnBox"></div>
+
+  <div class="main-card" id="mainCard">
+    <div class="fullscreen-bar">
+      <button onclick="doFullscreen()">▣ 全屏（投影用）</button>
+    </div>
+
+    <canvas id="cvPitch" height="300"></canvas>
+    <canvas id="cvKeys" height="66"></canvas>
+
+    <div class="readouts">
+      <div class="ro hl"><div class="k">现在的音高（基频）</div><div class="v" id="pNow">--<small>Hz</small></div></div>
+      <div class="ro am"><div class="k">最响的成分（FFT 峰）</div><div class="v" id="pFft">--<small>Hz</small></div></div>
+      <div class="ro"><div class="k">曲线最低 / 最高</div><div class="v" id="pRange" style="font-size:17px">-- / --</div></div>
+      <div class="ro ok"><div class="k">音名 / 状态</div><div class="v" id="pNote">--</div></div>
+    </div>
+
+    <div class="row">
+      <label class="f">时间窗
+        <select id="selWin">
+          <option value="10">10 秒</option>
+          <option value="20" selected>20 秒</option>
+          <option value="40">40 秒</option>
+        </select>
+      </label>
+      <label class="f">纵轴
+        <select id="selScale">
+          <option value="lin" selected>线性（差多少一眼看出）</option>
+          <option value="log">对数（八度等宽）</option>
+        </select>
+      </label>
+      <button id="btnMark" class="sm">✎ 记下这个音</button>
+      <input type="text" id="markLabel" placeholder="标签：瓶1 / 伸 5 cm">
+      <span style="flex:1"></span>
+      <button id="btnClear" class="sm ghost">清空记录</button>
+    </div>
+
+    <div class="hintbar" id="hint">还没开麦克风。<b>点左上角"打开麦克风"</b>，然后对着它唱一个"啊——"。</div>
+
+    <table class="tbl" id="tblMarks">
+      <thead><tr><th style="width:34px">#</th><th>标签</th><th style="width:96px">基频 Hz</th><th style="width:96px">最响成分 Hz</th><th style="width:110px">两者关系</th></tr></thead>
+      <tbody><tr><td colspan="5" class="rec-empty">还没有记录。敲一个瓶子、唱一个音，各点一次"记下这个音"，就能排成一张对比表。</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="info-grid">
+    <div class="info-card">
+      <h3>怎么做（照着走 4 步）</h3>
+      <ol>
+        <li><b>打开麦克风</b>并允许权限，手机请关掉静音开关</li>
+        <li>先用<b>平稳的长音</b>"啊——"熟悉页面：曲线是一条几乎水平的线，说明你的音高稳住了</li>
+        <li>唱一个<b>从低到高</b>的滑音：曲线就会爬坡。看"最高/最低"相差几倍——<b>正好 2 倍就是一个八度</b></li>
+        <li>换三个水位不同的瓶子（或一根尺子伸出不同长度），每敲一下点一次<b>"✎ 记下这个音"</b>，表里就会排出一列从高到低的数字</li>
+      </ol>
+      <p style="margin-top:8px;color:#64748b">录音只在这台设备的浏览器内存里，<b>不保存、不上传</b>，刷新页面就没了。</p>
+    </div>
+    <div class="info-card">
+      <h3>两个频率读数，为什么不一样</h3>
+      <p><strong>蓝线 = 基频（你听到的音高）。</strong>它找的是"整个波形重复一次要多长时间"，也就是最基本的那个振动。唱"啊"时的 120 Hz，指的是这个。</p>
+      <p style="margin-top:8px"><strong>黄线 = 最响的成分。</strong>声音是很多频率叠起来的，人嘴、瓶身、木尺会把某个倍数（2 倍、3 倍）放大得比基频还响。它才是"能量最大"的那个。</p>
+      <p style="margin-top:8px"><strong>可耳朵认的是蓝线。</strong>同一个音高，用不同元音唱出来、或者换件乐器，黄线会跳来跳去，蓝线却不动——<b>这就是"音色变了、音调没变"</b>。</p>
+      <p style="margin-top:8px;color:#64748b"><strong>曲线断掉</strong> = 那一段没听到声音（太轻、气声、或麦克风被挡住）。软件要听清"一个完整的重复"，所以吹气声、说悄悄话常常测不出来——这不是坏了。</p>
+    </div>
+  </div>
+
+  <h3 style="color:#e2e8f0;font-size:17px;margin:26px 0 0;">四个随堂任务（每个 5 分钟）</h3>
+  <div class="task-grid">
+    <div class="task">
+      <h4>任务一：越唱越高 <em>音调与频率</em></h4>
+      <p>从最低的"啊"滑到最高的"啊"，让曲线爬一道坡。<br>读"最高 / 最低"，算一算相差几倍。<b>差 2 倍就是一个八度</b>——不是"高了一点"，是<b>振动快了一倍</b>。</p>
+    </div>
+    <div class="task">
+      <h4>任务二：水瓶琴 <em>控制变量</em></h4>
+      <p>三个一样的玻璃瓶，装不同高度的水，用同一根筷子敲，每敲一下记一个点。<br>猜想：水越多，频率越<b>低</b>还是越<b>高</b>？记完表再看规律——<b>水越多，瓶子越难振动</b>。</p>
+    </div>
+    <div class="task">
+      <h4>任务三：尺子伸出桌边 <em>长度与频率</em></h4>
+      <p>塑料尺压住桌边，伸出 5 cm、10 cm、15 cm，每次都拨到差不多的幅度。<br>伸出越长，振动越"慢"，频率越<b>低</b>。表里的数字就是"长 = 低"的证据。</p>
+    </div>
+    <div class="task">
+      <h4>任务四：两条线为什么分开 <em>音色</em></h4>
+      <p>用同一个音高分别唱"啊—"和"咿—"，各记一个点。<br>看"两者关系"那一列：有时候是 <b>2×</b>、有时候是 <b>3×</b>。<br>声音的"配方"变了（音色变了），<b>基频却没变</b>——这就是为什么换乐器，你仍认得出同一首歌。</p>
+    </div>
+  </div>
+</div>
+
+<script src="supabase.js"></script>
+<script src="script.js?v=20261204"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  var ctx = null, stream = null, srcNode = null, micOn = false, settings = {};
+  var anYin = null, anSpec = null, bufYin = null, bufSpecDb = null;
+  var pts = [], frozen = false, marks = [], hist = [];
+  var raf = 0, lastPitchAt = 0, t0 = performance.now();
+
+  // ---------------- 画布 ----------------
+  var cv = $('cvPitch'), g2 = null, W = 0, H = 300;
+  var kv = $('cvKeys'), gk = null, KW = 0, KH = 66;
+
+  function layout() {
+    var w = cv.parentElement.clientWidth - 28;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr);
+    cv.style.width = w + 'px'; cv.style.height = H + 'px';
+    g2 = cv.getContext('2d'); g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    W = w;
+
+    kv.width = Math.round(w * dpr); kv.height = Math.round(KH * dpr);
+    kv.style.width = w + 'px'; kv.style.height = KH + 'px';
+    gk = kv.getContext('2d'); gk.setTransform(dpr, 0, 0, dpr, 0, 0);
+    KW = w;
+
+    drawAll(true);
+  }
+  window.addEventListener('resize', layout);
+
+  // ---------------- 频率坐标 ----------------
+  var F_LO = 70, F_HI = 1600;
+  function scaleMode() { return $('selScale').value; }
+  function yOf(f) {
+    var pad = 12, gh = H - pad * 2;
+    if (scaleMode() === 'log') {
+      var l0 = Math.log10(F_LO), l1 = Math.log10(F_HI);
+      var lv = Math.log10(Math.max(F_LO, Math.min(F_HI, f)));
+      return pad + gh - (lv - l0) / (l1 - l0) * gh;
+    }
+    var v = Math.max(F_LO, Math.min(F_HI, f));
+    return pad + gh - (v - F_LO) / (F_HI - F_LO) * gh;
+  }
+
+  // ---------------- 麦克风 ----------------
+  function ensureCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  function showWarn(html) { var b = $('warnBox'); b.innerHTML = html; b.style.display = html ? 'block' : 'none'; }
+  function hint(html, warn) { var b = $('hint'); b.innerHTML = html; b.className = 'hintbar' + (warn ? ' warn' : ''); }
+
+  $('btnMic').addEventListener('click', async function () {
+    var btn = this; btn.disabled = true; btn.textContent = '正在打开…';
+    try {
+      if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+        throw new Error('麦克风只能在 https 或 localhost 下使用');
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+      });
+      ensureCtx();
+      srcNode = ctx.createMediaStreamSource(stream);
+      anYin = ctx.createAnalyser();   // 基频：85 ms 窗口，够装下 60 Hz 的两个周期
+      anYin.fftSize = 4096;
+      anYin.smoothingTimeConstant = 0;
+      anSpec = ctx.createAnalyser();  // 频谱：340 ms，换来的频率分辨率才够高音用
+      anSpec.fftSize = 16384;
+      anSpec.smoothingTimeConstant = 0;
+      srcNode.connect(anYin); srcNode.connect(anSpec);
+      // 沉底：不接 destination 时部分浏览器不持续渲染音频图
+      var mute = ctx.createGain(); mute.gain.value = 0;
+      srcNode.connect(mute); mute.connect(ctx.destination);
+      bufYin = new Float32Array(anYin.fftSize);
+      bufSpecDb = new Float32Array(anSpec.frequencyBinCount);
+      try { settings = stream.getAudioTracks()[0].getSettings() || {}; } catch (e) { settings = {}; }
+
+      micOn = true; frozen = false;
+      $('dot').className = 'dot on';
+      $('micStatus').textContent = '麦克风已开';
+      btn.textContent = '✓ 麦克风已开';
+      $('devInfo').textContent = ctx.sampleRate + ' Hz · 每 50 ms 算一次音高';
+      if (settings.autoGainControl === true) {
+        showWarn('<b>⚠ 这台设备关不掉自动增益（AGC）。</b>音高不受影响，但"最响的成分"那条线会比真实情况更平。');
+      } else { showWarn(''); }
+      hint('麦克风好了。<b>先唱一个平稳的长音</b>"啊——"，看曲线是不是一条水平的线。');
+      t0 = performance.now();
+      loop();
+    } catch (e) {
+      var m = (e && (e.name || e.message)) || '未知错误';
+      showWarn('<b>打不开麦克风：' + m + '</b><br>' +
+        (/NotAllowed|Permission/.test(m) ? '浏览器或系统拒绝了权限。手机请在地址栏左侧点锁图标允许麦克风。'
+         : /NotFound|Devices/.test(m) ? '没找到麦克风设备。'
+         : '请确认用 https 访问，且浏览器允许使用麦克风。'));
+    }
+    btn.disabled = false;
+  });
+
+  // ---------------- 主循环 ----------------
+  function loop() {
+    cancelAnimationFrame(raf);
+    var tick = function () {
+      if (!micOn) return;
+      var now = performance.now();
+      if (!frozen && now - lastPitchAt >= 50) {
+        lastPitchAt = now;
+        sample(now);
+      }
+      drawAll(false);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  }
+
+  function sample(now) {
+    anYin.getFloatTimeDomainData(bufYin);
+    var rms = 0;
+    for (var i = 0; i < bufYin.length; i++) rms += bufYin[i] * bufYin[i];
+    rms = Math.sqrt(rms / bufYin.length);
+    var active = rms > 6e-4;                    // -64 dBFS 以下当没声音
+
+    var f0 = 0, fpk = 0;
+    if (active) {
+      var r = yin(bufYin, ctx.sampleRate);
+      if (r && r.f0 > 0 && r.clarity > 0.5) f0 = median3(r.f0);
+      anSpec.getFloatFrequencyData(bufSpecDb);
+      fpk = fftPeak(bufSpecDb, ctx.sampleRate / anSpec.fftSize);
+    }
+
+    var t = (now - t0) / 1000;
+    pts.push({ t: t, f: f0, k: fpk, ok: active });
+    var win = parseFloat($('selWin').value) || 20;
+    while (pts.length && pts[0].t < t - win - 5) pts.shift();
+
+    // 读数
+    if (f0 > 0) {
+      $('pNow').innerHTML = f0.toFixed(1) + '<small>Hz</small>';
+      var nn = noteName(f0);
+      $('pNote').innerHTML = nn.name + ' <small style="color:#64748b">' + nn.solfa + '</small>';
+    } else {
+      $('pNow').innerHTML = '--<small>Hz</small>';
+      $('pNote').textContent = active ? '听不清周期' : '没有声音';
+    }
+    $('pFft').innerHTML = fpk > 0 ? fpk.toFixed(0) + '<small>Hz</small>' : '--<small>Hz</small>';
+
+    var lo = 0, hi = 0;
+    for (var j = 0; j < pts.length; j++) {
+      if (pts[j].f <= 0) continue;
+      if (!lo || pts[j].f < lo) lo = pts[j].f;
+      if (pts[j].f > hi) hi = pts[j].f;
+    }
+    $('pRange').textContent = hi ? lo.toFixed(0) + ' / ' + hi.toFixed(0) + ' Hz' : '-- / --';
+
+    window.__pitch = { f0: f0, fpk: fpk, active: active, pts: pts.length, marks: marks.length, frozen: frozen };
+  }
+
+  var f3 = [];
+  function median3(f) {
+    f3.push(f); if (f3.length > 3) f3.shift();
+    var a = f3.slice().sort(function (x, y) { return x - y; });
+    return a[Math.floor(a.length / 2)];
+  }
+
+  /** YIN：找"波形平移多少个采样点后与自己最像"。与《声音测量仪表盘》同一套算法。 */
+  function yin(x, fs) {
+    var W = 1024, tauMin = Math.max(2, Math.floor(fs / 1600)),
+        tauMax = Math.min(x.length - W - 1, Math.floor(fs / 70));
+    if (tauMax <= tauMin) return null;
+    var d = new Float32Array(tauMax + 1);
+    for (var tau = 1; tau <= tauMax; tau++) {
+      var s = 0;
+      for (var j = 0; j < W; j++) { var df = x[j] - x[j + tau]; s += df * df; }
+      d[tau] = s;
+    }
+    var cm = new Float32Array(tauMax + 1), run = 0; cm[0] = 1;
+    for (var t = 1; t <= tauMax; t++) { run += d[t]; cm[t] = run > 1e-12 ? d[t] * t / run : 1; }
+    var best = -1;
+    for (var t2 = tauMin; t2 <= tauMax; t2++) {
+      if (cm[t2] < 0.15) { while (t2 + 1 <= tauMax && cm[t2 + 1] < cm[t2]) t2++; best = t2; break; }
+    }
+    if (best < 0) { best = tauMin; for (var t3 = tauMin; t3 <= tauMax; t3++) if (cm[t3] < cm[best]) best = t3; }
+    if (cm[best] > 0.45) return { f0: 0, clarity: 0 };
+    var dd = 0;
+    if (best > 1 && best < tauMax) {
+      var a = cm[best - 1], b = cm[best], c = cm[best + 1], den = a - 2 * b + c;
+      if (Math.abs(den) > 1e-12) dd = 0.5 * (a - c) / den;
+    }
+    return { f0: fs / (best + dd), clarity: 1 - cm[best] };
+  }
+
+  /** 频谱最强峰 + 抛物线插值（把 2.9 Hz 的格子再细分） */
+  function fftPeak(db, df) {
+    var kMax = 1;
+    for (var k = 2; k < db.length - 1; k++) if (db[k] > db[kMax]) kMax = k;
+    var a = db[kMax - 1], b = db[kMax], c = db[kMax + 1], den = a - 2 * b + c;
+    var delta = Math.abs(den) > 1e-9 ? 0.5 * (a - c) / den : 0;
+    var f = (kMax + delta) * df;
+    return f > 20000 ? 0 : f;
+  }
+
+  function noteName(f) {
+    var names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+    var solfa = ['do', '#do', 're', '#re', 'mi', 'fa', '#fa', 'sol', '#sol', 'la', '#la', 'si'];
+    var midi = 69 + 12 * Math.log2(f / 440), r = Math.round(midi), cents = Math.round((midi - r) * 100);
+    var idx = ((r % 12) + 12) % 12;
+    return { name: names[idx] + (Math.floor(r / 12) - 1), solfa: solfa[idx], cents: cents };
+  }
+
+  // ---------------- 绘图 ----------------
+  function drawAll(idle) {
+    if (!g2) return;
+    drawCurve(idle);
+    drawKeys();
+  }
+
+  function drawCurve(idle) {
+    g2.clearRect(0, 0, W, H); g2.fillStyle = '#05070d'; g2.fillRect(0, 0, W, H);
+    var padL = 46, padR = 10, padT = 30, padB = 22;
+    var gw = W - padL - padR, gh = H - padT - padB;
+    // 顶部留一条横带：左放"频率 / Hz"，右放图例，曲线永远碰不到它们
+    g2.textAlign = 'left'; g2.fillStyle = '#475569'; g2.font = '10px ui-monospace,monospace';
+    g2.fillText('频率 / Hz', 6, 16);
+
+    // 横网格 + 纵轴刻度
+    g2.strokeStyle = '#0e1a2e'; g2.lineWidth = 1;
+    var ticks;
+    if (scaleMode() === 'log') ticks = [80, 100, 200, 400, 800, 1600];
+    else ticks = [F_LO, 200, 400, 600, 900, 1200, F_HI];
+    g2.font = '10px ui-monospace,monospace'; g2.textAlign = 'right';
+    for (var i = 0; i < ticks.length; i++) {
+      var y = yOf(ticks[i]);
+      g2.beginPath(); g2.moveTo(padL, y); g2.lineTo(padL + gw, y); g2.stroke();
+      g2.fillStyle = '#334155';
+      // 最底下那格不标数：会和横轴的"−20 s"挤在一起
+      if (i === 0) continue;
+      g2.fillText(String(ticks[i]), padL - 6, y + 3);
+    }
+
+    // 时间轴
+    var win = parseFloat($('selWin').value) || 20;
+    var nowT = pts.length ? pts[pts.length - 1].t : 0;
+    var tStart = nowT - win;
+    for (var s = 0; s <= 4; s++) {
+      var x = padL + gw * s / 4;
+      g2.strokeStyle = '#0e1a2e';
+      g2.beginPath(); g2.moveTo(x, padT); g2.lineTo(x, padT + gh); g2.stroke();
+      g2.fillStyle = '#334155';
+      if (s === 4) { g2.textAlign = 'right'; g2.fillText('现在', x, H - 6); }
+      else if (s === 0) { g2.textAlign = 'left'; g2.fillText('−' + win.toFixed(0) + ' s', x + 3, H - 6); }
+      else { g2.textAlign = 'center'; g2.fillText((win * (s - 4) / 4).toFixed(0) + ' s', x, H - 6); }
+    }
+
+    if (idle || !pts.length) {
+      g2.fillStyle = '#334155'; g2.font = '13px sans-serif'; g2.textAlign = 'center';
+      g2.fillText('点"打开麦克风"，然后唱一个"啊——"', W / 2, H / 2 - 6);
+      g2.fillStyle = '#1e293b'; g2.font = '12px sans-serif';
+      g2.fillText('曲线往上爬 = 音调变高 = 频率变大', W / 2, H / 2 + 18);
+      return;
+    }
+
+    function X(t) { return padL + (t - tStart) / win * gw; }
+    function Y(f) { return yOf(f); }
+
+    // 最响成分（黄，细虚线）
+    g2.strokeStyle = 'rgba(251,191,36,.85)'; g2.lineWidth = 1.2; g2.setLineDash([4, 3]);
+    g2.beginPath();
+    var pen = false;
+    for (var m = 0; m < pts.length; m++) {
+      var p = pts[m];
+      if (!p.ok || !p.k) { pen = false; continue; }
+      var px = X(p.t), py = Y(p.k);
+      if (!pen) { g2.moveTo(px, py); pen = true; } else g2.lineTo(px, py);
+    }
+    g2.stroke(); g2.setLineDash([]);
+
+    // 基频（蓝，粗）
+    g2.strokeStyle = '#38bdf8'; g2.lineWidth = 2.2; g2.lineJoin = 'round';
+    g2.beginPath();
+    pen = false;
+    for (var n = 0; n < pts.length; n++) {
+      var q = pts[n];
+      if (!q.ok || !q.f) { pen = false; continue; }
+      var qx = X(q.t), qy = Y(q.f);
+      if (!pen) { g2.moveTo(qx, qy); pen = true; } else g2.lineTo(qx, qy);
+    }
+    g2.stroke();
+
+    // 当前点 + 呼吸光
+    var last = pts[pts.length - 1];
+    if (last && last.f > 0) {
+      var cx = X(last.t), cy = Y(last.f);
+      g2.fillStyle = 'rgba(56,189,248,.18)';
+      g2.beginPath(); g2.arc(cx, cy, 8, 0, Math.PI * 2); g2.fill();
+      g2.fillStyle = '#38bdf8';
+      g2.beginPath(); g2.arc(cx, cy, 3.4, 0, Math.PI * 2); g2.fill();
+    }
+
+    // 记录点（编号）
+    for (var r = 0; r < marks.length; r++) {
+      var mk = marks[r];
+      if (mk.t < tStart || !mk.f) continue;
+      var mx = X(mk.t), my = Y(mk.f);
+      g2.strokeStyle = '#4ade80'; g2.lineWidth = 1.4;
+      g2.beginPath(); g2.arc(mx, my, 6, 0, Math.PI * 2); g2.stroke();
+      g2.fillStyle = '#4ade80'; g2.font = 'bold 10px ui-monospace,monospace'; g2.textAlign = 'center';
+      g2.fillText(String(r + 1), mx, my - 9);
+    }
+
+    // 图例（右上角，从右往左排，免得和纵轴数字抢地方）
+    g2.font = '10px sans-serif'; g2.textAlign = 'right';
+    g2.fillStyle = '#fbbf24'; g2.fillText('最响的成分', W - 12, 16);
+    var w2 = g2.measureText('最响的成分').width;
+    g2.fillRect(W - 12 - w2 - 16, 12, 11, 3);
+    var xB = W - 12 - w2 - 26;
+    g2.fillStyle = '#38bdf8'; g2.fillText('基频（听到的音高）', xB, 16);
+    var w1 = g2.measureText('基频（听到的音高）').width;
+    g2.fillRect(xB - w1 - 16, 12, 11, 3);
+
+    if (frozen) {
+      g2.fillStyle = '#4ade80'; g2.font = 'bold 11px sans-serif'; g2.textAlign = 'right';
+      g2.fillText('已定格', W - 12, H - 8);
+    }
+  }
+
+  /** 四个八度的键盘：C2(65 Hz) ~ C6(1047 Hz)，把当前音高落在哪个键上点亮 */
+  var MIDI_LO = 36, MIDI_HI = 84;   // C2(65 Hz) ~ C6(1047 Hz)：男低音、大玻璃瓶都装得下
+  function drawKeys() {
+    if (!gk) return;
+    gk.clearRect(0, 0, KW, KH); gk.fillStyle = '#080c16'; gk.fillRect(0, 0, KW, KH);
+    var whites = [], i, m;
+    for (m = MIDI_LO; m <= MIDI_HI; m++) {
+      var pc = ((m % 12) + 12) % 12;
+      if (pc === 1 || pc === 3 || pc === 6 || pc === 8 || pc === 10) continue;
+      whites.push(m);
+    }
+    var kw = KW / whites.length, cur = window.__pitch && window.__pitch.f0 > 0 ? window.__pitch.f0 : 0;
+    var curMidi = cur > 0 ? Math.round(69 + 12 * Math.log2(cur / 440)) : -1;
+    window.__keys = { curMidi: curMidi, lo: MIDI_LO, hi: MIDI_HI, whites: whites.length };
+
+    for (i = 0; i < whites.length; i++) {
+      var x = i * kw;
+      var isOn = whites[i] === curMidi;
+      gk.fillStyle = isOn ? '#38bdf8' : '#dbe4f0';
+      gk.fillRect(x + 0.6, 0, kw - 1.2, KH - 16);
+      if (isOn) {
+        gk.fillStyle = 'rgba(56,189,248,.35)';
+        gk.fillRect(x + 0.6, 0, kw - 1.2, KH);
+      }
+    }
+    // 黑键
+    for (i = 0; i < whites.length - 1; i++) {
+      var pcn = ((whites[i] % 12) + 12) % 12;
+      if (pcn === 0 || pcn === 2 || pcn === 5 || pcn === 7 || pcn === 9) {
+        var xb = (i + 1) * kw - kw * 0.3;
+        gk.fillStyle = '#0b1220';
+        gk.fillRect(xb, 0, kw * 0.6, KH * 0.58);
+        if (whites[i] + 1 === curMidi) {
+          gk.fillStyle = '#0ea5e9';
+          gk.fillRect(xb, 0, kw * 0.6, KH * 0.58);
+        }
+      }
+    }
+    // 每个 C 标 音名
+    gk.font = '9px ui-monospace,monospace'; gk.textAlign = 'center'; gk.fillStyle = '#475569';
+    for (i = 0; i < whites.length; i++) {
+      if (((whites[i] % 12) + 12) % 12 === 0) {
+        gk.fillText('C' + (Math.floor(whites[i] / 12) - 1), i * kw + kw / 2, KH - 4);
+      }
+    }
+  }
+
+  // ---------------- 记录 ----------------
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  $('btnMark').addEventListener('click', function () {
+    if (!micOn) { alert('先打开麦克风。'); return; }
+    var cur = window.__pitch || {};
+    if (!cur.f0 || cur.f0 <= 0) { hint('现在没听见稳定的音高。<b>先唱一个长音、或敲一下瓶子（敲完马上点）</b>再记。', true); return; }
+    var label = ($('markLabel').value || '').trim() || ('第 ' + (marks.length + 1) + ' 个音');
+    marks.push({ t: (performance.now() - t0) / 1000, f: cur.f0, k: cur.fpk || 0, label: label });
+    $('markLabel').value = '';
+    renderMarks();
+    hint('记下了第 <b>' + marks.length + '</b> 个：' + esc(label) + ' = <b>' + cur.f0.toFixed(1) + ' Hz</b>。换一个条件，再记一个，表里就能比了。');
+  });
+
+  $('btnClear').addEventListener('click', function () { marks = []; renderMarks(); });
+
+  function renderMarks() {
+    var tb = $('tblMarks').querySelector('tbody');
+    if (!marks.length) {
+      tb.innerHTML = '<tr><td colspan="5" class="rec-empty">还没有记录。敲一个瓶子、唱一个音，各点一次"记下这个音"，就能排成一张对比表。</td></tr>';
+      return;
+    }
+    var html = '';
+    marks.forEach(function (r, i) {
+      var rel = '—';
+      if (r.f > 0 && r.k > 0) {
+        var ratio = r.k / r.f;
+        rel = Math.abs(ratio - Math.round(ratio)) < 0.12 && Math.round(ratio) >= 2
+          ? '<span class="x">' + Math.round(ratio) + ' 倍（谐波）</span>'
+          : Math.round(Math.abs(r.k - r.f)) < r.f * 0.12 ? '<span style="color:#4ade80">同一频率</span>' : '<span style="color:#64748b">其他</span>';
+      }
+      html += '<tr><td class="num">' + (i + 1) + '</td><td>' + esc(r.label) + '</td>' +
+              '<td class="num"><b>' + (r.f ? r.f.toFixed(1) : '--') + '</b></td>' +
+              '<td class="num">' + (r.k ? r.k.toFixed(0) : '--') + '</td>' +
+              '<td class="num">' + rel + '</td></tr>';
+    });
+    tb.innerHTML = html;
+  }
+
+  // ---------------- 控件 ----------------
+  $('selWin').addEventListener('change', function () { drawAll(false); });
+  $('selScale').addEventListener('change', function () { drawAll(false); });
+
+  $('btnFreeze').addEventListener('click', function () {
+    if (!micOn) { alert('先打开麦克风。'); return; }
+    frozen = !frozen;
+    this.textContent = frozen ? '▶ 继续' : '❚❚ 定格';
+    this.classList.toggle('on', frozen);
+    if (frozen) hint('已<b>定格</b>：曲线停在原处，可以慢慢看这段坡是陡还是缓。点"继续"回实时。');
+  });
+
+  // ---------------- 全屏 & 导航栏 ----------------
+  window.doFullscreen = function () {
+    var el = $('mainCard');
+    if (!document.fullscreenElement) { (el.requestFullscreen || el.webkitRequestFullscreen).call(el); }
+    else { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
+  };
+  document.addEventListener('fullscreenchange', function () { setTimeout(layout, 220); });
+
+  (function () {
+    var header = document.querySelector('.header'), hideTimer = null;
+    if (!header) return;
+    function show() { clearTimeout(hideTimer); header.classList.remove('hidden'); document.body.classList.remove('header-hidden'); }
+    function hide() { hideTimer = setTimeout(function () { header.classList.add('hidden'); document.body.classList.add('header-hidden'); }, 800); }
+    window.addEventListener('mousemove', function (e) {
+      if (e.clientY <= 60) show();
+      else if (e.clientY > header.offsetHeight + 20 && !header.classList.contains('hidden')) hide();
+    });
+    window.addEventListener('scroll', function () { if (window.scrollY > 120) header.classList.add('hidden'); else show(); });
+    hideTimer = setTimeout(hide, 2400);
+  })();
+
+  layout();
+})();
+</script>
+</body>
+</html>
