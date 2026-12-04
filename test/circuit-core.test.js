@@ -1884,6 +1884,73 @@ test('T26 侧栏 I/U/P 三位有效数字，P=U·I 在显示精度内闭合', fu
 });
 
 // ============================================================
+// T27 量热瓶：温度必须随时间爬，不能合闸即满格
+// ------------------------------------------------------------
+// 用户 2026-12-04：接进电路温度计就【瞬间】到最终温度，没法研究
+// 「通电时间对电热的影响（Q = I²Rt）」。旧实现把稳态解 20+15P 当成读数，
+// 时间这个自变量在整个页面上根本不存在。这一组锁住三件事：
+//   ① 稳态值与旧公式一致（改前改后的对照结论不能变）；
+//   ② 过程是渐进的，且只看总时间、不看帧率（解析解不会算错）；
+//   ③ 断电后自己往室温回落，落回室温就停。
+// ============================================================
+test('T27 量热瓶温度随时间积分：稳态不变、过程渐进、断电回落', function () {
+  var T0 = C.CAL_THERMAL.T0;
+  var celsius = function (K) { return K - 273.15; };
+
+  // ① 旧公式就是稳态：20 + 15·P，上限 50℃。两边的数字必须一模一样，
+  //    否则「5Ω 通 3V 升到 47℃、串 10Ω 升到 27.5℃」这些对照全要重写。
+  [0, 0.5, 1.8, 2.0, 5.0].forEach(function (p) {
+    var steady = celsius(C.calSteadyTempK(p));
+    var old = C.calorimeterTemp(p);
+    truthy(Math.abs(steady - old) < 1e-9,
+      'T27 稳态温度必须等于旧公式：P=' + p + 'W，旧 ' + old + '，新 ' + steady.toFixed(6));
+  });
+
+  // ② 合闸那一刻的温度 = 室温，绝不是最终温度。
+  var st = C.calNewThermal();
+  truthy(Math.abs(celsius(st.temp) - 20) < 1e-9, 'T27 初始必须是 20℃：' + celsius(st.temp));
+  C.calStepThermal(st, 1.8, 0);
+  truthy(Math.abs(celsius(st.temp) - 20) < 1e-9, 'T27 dt=0 不许升温：' + celsius(st.temp));
+
+  // 一阶模型：30 s 后才到 30℃ 出头，不是一合闸就 47℃。
+  C.calStepThermal(st, 1.8, 30);
+  var t30 = celsius(st.temp);
+  truthy(t30 > 29 && t30 < 32, 'T27 1.8W 通电 30s 应在 30℃ 附近：' + t30.toFixed(2));
+  truthy(t30 < celsius(C.calSteadyTempK(1.8)) - 10, 'T27 30s 时离稳态还早：' + t30.toFixed(2));
+  C.calStepThermal(st, 1.8, 30);
+  var t60 = celsius(st.temp);
+  truthy(t60 > t30, 'T27 温度必须单调上升：30s=' + t30.toFixed(2) + '，60s=' + t60.toFixed(2));
+
+  // ③ 帧率无关：60 次 1s 与一次 60s 必须同温（逐帧定增就会在这里露馅）。
+  var a = C.calNewThermal(), b = C.calNewThermal();
+  for (var i = 0; i < 60; i++) C.calStepThermal(a, 1.8, 1);
+  C.calStepThermal(b, 1.8, 60);
+  truthy(Math.abs(a.temp - b.temp) < 1e-9,
+    'T27 60×1s 与 1×60s 结果必须相同：' + celsius(a.temp).toFixed(6) + ' vs ' + celsius(b.temp).toFixed(6));
+
+  // ④ 长时间通电收敛到稳态（别越过 50℃ 量程）。
+  C.calStepThermal(a, 1.8, 3600);
+  truthy(Math.abs(celsius(a.temp) - celsius(C.calSteadyTempK(1.8))) < 0.01,
+    'T27 通电足够久应收敛到稳态：' + celsius(a.temp).toFixed(3));
+
+  // ⑤ 断电后自然冷却，且不会掉到室温以下。
+  C.calStepThermal(a, 0, 60);
+  truthy(celsius(a.temp) < 46 && celsius(a.temp) > 20,
+    'T27 断电 60s 应向室温回落：' + celsius(a.temp).toFixed(2));
+  C.calStepThermal(a, 0, 7200);
+  truthy(Math.abs(celsius(a.temp) - 20) < 1e-6, 'T27 冷却最终回到室温：' + celsius(a.temp));
+
+  // ⑥ 热状态写回 rec：绘制层与读数框读同一个数。
+  var rec = {};
+  b.heat = 0;
+  b = C.calNewThermal();
+  C.calStepThermal(b, 1.8, 30);
+  C.calApplyThermal(rec, b);
+  truthy(Math.abs(rec.temp - celsius(b.temp)) < 1e-12, 'T27 rec.temp 必须等于热状态：' + rec.temp);
+  truthy(Math.abs(rec.heatJ - 54) < 1e-9, 'T27 累计电热 = P·t = 54J：' + rec.heatJ);
+});
+
+// ============================================================
 // 汇总
 // ============================================================
 console.log('');

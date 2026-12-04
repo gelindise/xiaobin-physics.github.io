@@ -1049,7 +1049,7 @@
        2026-10-16 这批：core 24 / draw 38 / editor 29 / params 6 / schematic 18。
        （上一批是 core 23 / draw 37 / editor 28 / params 5 / schematic 17，
          这一轮五个文件都动了：世界加宽 + 电表放大 + 读数牌搬家 + 单刀双掷开关。） -->
-<script src="circuit-core.js?build=62"></script>
+<script src="circuit-core.js?build=63"></script>
 <script src="circuit-draw.js?build=84"></script>
 <!-- ════════════════════════════════════════════════════════════════════
      【教材版本皮肤 · 已从线上撤下】2026-10-12
@@ -1812,6 +1812,9 @@ function solveNow(){
   // 电路每次重解都会换一组 rec；把原来的热状态重新挂回去，液面才不会在
   // 拖一根导线、改一个参数时瞬间归零。dt=0 只同步读数，不推进时间。
   syncJouleThermal(0);
+  // 量热瓶同理：重解会换一组 rec，瓶里已经升到 31℃ 的液体不能被打回 47℃（
+  // 旧公式）或者 20℃。dt=0 只把温度与已通电时间写回新 rec。
+  syncCalThermal(0);
   // 干路 / 支路：必须在【损坏迭代收敛之后】算 —— 烧断一个灯泡、熔断一根导线
   // 都会改变各段电流，拿中间那一遍的解去配色，画面上会留一帧错的。
   // 🔴 必须把 scene.wires 一起交进去：判据要认【冗余线】（同一对电气节点之间的
@@ -2080,6 +2083,12 @@ function readoutLines(c, r){
     //    器材唯一的读数——反而一个字都不显示。用中文起头就不被滤。
     var ct = (r && typeof r.temp === 'number') ? r.temp : 20;
     lines.push('温度 ' + num1(ct) + '℃');
+    // 第二行：通电时间。这一行是【新增的自变量】—— 温度不再是合闸即满格，
+    // 学生要记录「通电 30 s / 60 s / 90 s 时各多少度」，时间就得和温度并排
+    // 印在一起，否则他得另拿秒表掐，掐的和画面对不上。
+    // ⚠️ 起头用中文，不用 `t = ...`：PARAM_LINE 会把「字母 = 数值」整行滤掉。
+    var cw = r && r.calWatch;
+    lines.push('通电 ' + num1(cw ? cw.on : 0) + 's');
     lines.push('R = ' + Math.round((r && r.R) || 0) + 'Ω  I = ' + num1(Math.abs((r && r.i) || 0)) + 'A');
   } else if (c.type === 'galvanometer') {
     // 灵敏电流计：两端元件，没有「量程柱没接」这一说（r.wired 恒 true）。
@@ -2434,6 +2443,10 @@ function spinOf(id){ return spinAng[id] || 0; }
 // 用 WeakMap 按元件对象记：撤销 / 读档换来新对象时自然从室温开始，不会把
 // 上一个场景的 J1 余热错安到新场景的同名 J1 上；删掉元件也不留垃圾。
 var jouleThermal = new WeakMap();
+// 量热瓶的瓶内温度：按元件对象记，撤销 / 读档换成新对象后从室温重新开始。
+// 和 U 形管那台不同，它没有秒表，但「通电时间」必须记下来 —— 那正是学生
+// 要记录的 t（研究通电时间对电热的影响）。
+var calThermal = new WeakMap();
 // 演示器秒表状态：按元件对象记，撤销 / 读档换成新对象后从 0 开始。
 // elapsed 只累加「真的在通电且没有暂停」的时间，所以它就是产热时间，
 // 不是挂钟时间；暂停期间无论停多久，秒表和液面都不会自己往前走。
@@ -2508,6 +2521,46 @@ function syncJouleThermal(dt){
   return moving;
 }
 
+// 量热瓶：按真实 dt 把瓶里的温度往前推。
+// 旧版这里根本没有时间：温度直接是 rec.temp = 20 + 15·P（稳态值），
+// 合闸那一帧就是最终温度，学生没法记录「通电 30 s、60 s、90 s 各是多少度」。
+// 现在温度从室温起步、按一阶热模型爬升，读数框和温度计都读这一个值。
+function syncCalThermal(dt){
+  if (!results || !results.components || !C.calStepThermal) return false;
+  var moving = false;
+  scene.comps.forEach(function(c){
+    if (c.type !== 'calorimeter') return;
+    var r = results.components[c.id];
+    if (!r) return;
+    var st = calThermal.get(c);
+    if (!st) { st = C.calNewThermal(); st.on = 0; calThermal.set(c, st); }
+    var heating = Math.abs(r.p || 0) > 1e-9;
+    // 计时只累计「真的在通电」的时间：开关断开、导线拔掉都停住，
+    // 再合上闸继续从原来的秒数往下走（热量还在瓶里，不该清零）。
+    if (heating && dt > 0) st.on = (st.on || 0) + dt;
+    if (dt > 0) C.calStepThermal(st, heating ? Math.abs(r.p) : 0, dt);
+    C.calApplyThermal(r, st);      // dt=0 时只同步读数，不推进时间
+    r.calWatch = { on: st.on || 0, heating: heating };
+    if (heating || st.temp > C.CAL_THERMAL.T0 + 1e-4) moving = true;
+  });
+  return moving;
+}
+
+// 复位一瓶：液体回到室温、通电时间与累计电热归零。电学量一个都不动。
+// 为什么需要这个键：温度是会【记住】的。做完一轮「通电 60 s 记一次温度」，
+// 换一根电阻丝做第二轮时瓶里的液体还是热的 —— 不清零的话，第二轮的第一个
+// 读数比第一轮结束时还高，两张数据表根本没法比。
+function resetCalThermal(id){
+  var c = editor.byId(id);
+  if (!c || c.type !== 'calorimeter') return false;
+  var st = C.calNewThermal();
+  st.on = 0;
+  calThermal.set(c, st);
+  syncCalThermal(0);       // dt=0：只把室温写回读数，不推进时间
+  render();
+  return true;
+}
+
 // 推进一帧。返回「画面上有没有东西在动」—— 调用方靠它决定要不要重绘。
 // ⚠️ 这一步和「电子流动 / 电流方向」两个开关【无关】：那两个开关管的是
 //    导线上的粒子（一种示意图），而飞轮在转、铃在响是器材本身的状态。
@@ -2518,6 +2571,8 @@ function stepMotion(dt){
   // 焦耳定律演示器按真实 dt 升温 / 散热；只要还在发热、变温或有热气，
   // 就持续请求下一帧，粒子开关关着也不会把液面冻住。
   if (syncJouleThermal(dt)) moving = true;
+  // 量热瓶同理：瓶里还比室温高、或者还在通电，就继续请求下一帧。
+  if (syncCalThermal(dt)) moving = true;
   scene.comps.forEach(function(c){
     var r = results.components[c.id];
     if (!r) return;
@@ -4639,6 +4694,14 @@ function popReadInner(c){
   // 看见它一动不动，才知道上面那个 R 为什么也不动。
   if (c.type === 'thermobox' && typeof r.tempC === 'number')
     tLine = '<br>灯丝温度 ' + Math.round(r.tempC) + ' ℃（恒定）';
+  // 量热瓶：温度是【输出】，通电时间是【自变量】，累计电热是【要归纳的那个量】。
+  // 三个都印在同一行 —— 学生记表时「t、T」成对抄，Q 顺带就看出跟 t 成正比。
+  if (c.type === 'calorimeter' && typeof r.temp === 'number') {
+    var cwv = r.calWatch || { on: 0, heating: false };
+    tLine = '<br>温度 ' + num1(r.temp) + ' ℃　通电 ' + num1(cwv.on) + ' s' +
+            (cwv.heating ? '' : '（已断电）') +
+            '　Q ' + num1(r.heatJ || 0) + ' J';
+  }
   return 'I ' + iTxt + iU + '　U ' + (hu ? '?' : dispU(c, r)) + ' V<br>' +
     'R ' + (hr ? '?' : fmtR(c, r)) + rU + '　P ' + ((hi || hu) ? '?' : dispP(c, r)) + ' W' + tail + tLine;
 }
@@ -4673,6 +4736,11 @@ function popActsHTML(c){
       '<button type="button" data-act="short">短路</button>' +
       '<button type="button" data-act="open">断路</button></div>';
   }
+  // 量热瓶：温度与通电时间是会【攒住】的量，做第二轮实验前必须能清零。
+  if (c.type === 'calorimeter') {
+    return '<div class="popActs">' +
+      '<button type="button" data-act="caltempreset">复位（回室温 · 时间归零）</button></div>';
+  }
   return '';
 }
 
@@ -4693,6 +4761,7 @@ function renderPop(){
     btn.addEventListener('click', function(){
       var act = btn.dataset.act;
       if (act === 'fix') repairComp(c.id);
+      else if (act === 'caltempreset') resetCalThermal(c.id);
       else if (act === 'remove' || act === 'burn' || act === 'short' || act === 'open') {
         var f = act === 'burn' ? 'burned'
               : act === 'short' ? 'shorted'
@@ -4948,6 +5017,11 @@ function drawZoomCal(comp, rec){
   g.font = 'bold 32px -apple-system,"PingFang SC",sans-serif';
   g.fillStyle = '#b91c1c';
   g.fillText(t.toFixed(1) + ' ℃', cw / 2, ch - 60);
+  g.font = 'bold 14px -apple-system,"PingFang SC",sans-serif';
+  g.fillStyle = '#1d4ed8';
+  var cw2 = rec && rec.calWatch;
+  g.fillText('通电 ' + ((cw2 ? cw2.on : 0)).toFixed(1) + ' s' +
+             (cw2 && cw2.heating ? '（加热中）' : '（已断电）'), cw / 2, ch - 92 + 8);
   g.font = '12px -apple-system,"PingFang SC",sans-serif';
   g.fillStyle = '#475569';
   g.fillText('R = ' + Math.round((rec && rec.R) || 0) + ' Ω　·　P = ' +
@@ -7972,6 +8046,7 @@ window.__openZoom = function(id){
   if (c) openZoom(c);
 };
 window.__closeZoom = function(){ closeZoom(); };
+window.__resetCalThermal = function(id){ return resetCalThermal(id); };
 window.__zoomPix = function(lx, ly, r){
   // 放大镜画布里的像素统计。lx / ly 是【元件自身坐标系】的坐标（和
   // D.TERMINALS 同一套），内部按 drawZoom 那一串变换反推回画布像素。
@@ -8210,7 +8285,7 @@ window.__driveAnim = function(seconds, dt){
   drawFrame();
   return { frames: n, moving: moved, animT: animT };
 };
-window.__resetAnim = function(){ animT = 0; spinAng = {}; jouleThermal = new WeakMap(); jouleWatch = new WeakMap(); syncJouleThermal(0); drawFrame(); };
+window.__resetAnim = function(){ animT = 0; spinAng = {}; jouleThermal = new WeakMap(); jouleWatch = new WeakMap(); calThermal = new WeakMap(); syncJouleThermal(0); syncCalThermal(0); drawFrame(); };
 window.__jouleWatch = function(id){
   var c = editor && editor.byId(id);
   if (!c || c.type !== 'joule') return null;

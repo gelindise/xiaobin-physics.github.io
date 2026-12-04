@@ -916,9 +916,62 @@
     var v = num(paramsOf(comp).R, 10);
     return v > 0 ? v : 10;
   }
+  // 稳态温度：通电足够久、产热与散热平衡时的那一格。
+  // ⚠️ 这不是「此刻的温度」—— 此刻的温度要靠 calStepThermal 按真实时间积分。
+  //    2026-12-04 用户报「温度是瞬间增加的，没法研究通电时间对电热的影响」，
+  //    根因就是旧版把这一格【稳态值】直接当成读数印了出去：合闸那一刻液体
+  //    就跳到了最终的 47℃，时间这个自变量在画面上根本不存在。
   function calorimeterTemp(p) {
     var t = CAL_T0 + CAL_K * (p > 0 ? p : 0);
     return t > CAL_TMAX ? CAL_TMAX : t;
+  }
+
+  // ── 量热瓶的时间维度（2026-12-04）──────────────────────────────
+  //   C·dT/dt = P − K·(T − T0)          （一阶热模型，和 U 形管那台同一个骨架）
+  // 取 K = 1/15 W/K ⇒ 稳态温升 P/K = 15·P，和上面那条旧公式【完全一样】：
+  // 通电足够久时，量热瓶的最终读数与改动前一致，课本上「换电阻丝 / 调电流」
+  // 的对照结论一个字都不用改；改的只是【到达那个值的过程】。
+  // C = 4 J/K ⇒ 时间常数 C/K = 60 s：前 30 s 大约升到最终温升的四成，
+  // 60 s 六成三，90 s 七成八 —— 一节课里看得见、又不会一眨眼就满格。
+  // 🔴 这一节只影响温度计画到哪一格，不参与任何电学量：R、I、U 仍由求解器给。
+  var CAL_THERMAL = {
+    T0: 293.15,        // 20℃：瓶里的液体和室温同温
+    K: 1 / 15,         // 散热系数 W/K（稳态温升 = 15 K/W，与旧公式一致）
+    C: 4.0,            // 液体 + 电阻丝等效热容 J/K
+    TMAX: 323.15       // 50℃：温度计量程上限（瓶里那点液体到这温度早该沸腾）
+  };
+  function calNewThermal() {
+    return { temp: CAL_THERMAL.T0, heat: 0 };
+  }
+  // 给定功率下最终会停在哪（热力学温度 K）。
+  function calSteadyTempK(power) {
+    var T = CAL_THERMAL.T0 + Math.max(0, num(power, 0)) / CAL_THERMAL.K;
+    return Math.min(T, CAL_THERMAL.TMAX);
+  }
+  // 推进一段真实时间（秒）。恒定功率区间用一阶模型的解析解，
+  // 所以 60Hz / 30Hz / 自检的大步长得到同一个温度，不会「帧率快就热得快」。
+  function calStepThermal(state, power, dt) {
+    var st = (state && typeof state.temp === 'number') ? state : calNewThermal();
+    var step = Math.max(0, num(dt, 0));
+    var P = Math.max(0, num(power, 0));
+    st.heat = Math.max(0, num(st.heat, 0)) + P * step;
+    if (step > 0) {
+      var Tinf = calSteadyTempK(P);
+      var T = num(st.temp, CAL_THERMAL.T0);
+      T = Tinf + (T - Tinf) * Math.exp(-CAL_THERMAL.K * step / CAL_THERMAL.C);
+      // 断电后向室温回落，落到室温就停 —— 不能掉到 20℃ 以下（那不是冷却，是冰箱）
+      st.temp = T < CAL_THERMAL.T0 ? CAL_THERMAL.T0 : T;
+    }
+    return st;
+  }
+  // 把热状态写到读数上：温度、累计热量同源。绘制层和读数框都读 rec.temp，
+  // 两处各算一遍的话，温度计画到 31℃、读数框印 47℃，学生只会以为仪器坏了。
+  function calApplyThermal(rec, state) {
+    if (!rec) return;
+    var st = state || calNewThermal();
+    rec.temp = Math.max(0, st.temp - 273.15);
+    rec.tempC = rec.temp;
+    rec.heatJ = Math.max(0, num(st.heat, 0));
   }
 
   // ============================================================
@@ -2703,7 +2756,13 @@
           }
           rec.R = clR; rec.v = clV; rec.i = clI;
           rec.p = Math.abs(clV * clI);
-          rec.temp = calorimeterTemp(rec.p);
+          // 🔴 这里【不能】填稳态温度。内核只算电学量，它不知道通电了多久；
+          //    旧版把 20+15P 直接写进 rec.temp，结果就是合闸那一帧温度计就
+          //    跳到了最终值（用户 2026-12-04 报的「瞬间增加」）。此刻的温度
+          //    由页面用 calStepThermal 按真实 dt 积分后写回，这里只给初值：
+          //    刚接进电路时，瓶里还是室温。
+          rec.temp = CAL_T0;
+          rec.tempSteady = calorimeterTemp(rec.p);   // 通电足够久会停在哪（供提示/自检）
           break;
         }
 
@@ -4154,6 +4213,11 @@
     CAL_T0: CAL_T0, CAL_K: CAL_K, CAL_TMAX: CAL_TMAX,
     calorimeterR: calorimeterR,
     calorimeterTemp: calorimeterTemp,
+    CAL_THERMAL: CAL_THERMAL,
+    calNewThermal: calNewThermal,
+    calSteadyTempK: calSteadyTempK,
+    calStepThermal: calStepThermal,
+    calApplyThermal: calApplyThermal,
     // 敏感电阻：六种探头的名字 / 此刻的阻值 / 条件文案 / 器件模型常量。
     // 导出是为了让绘制层（板上印什么字、按哪种外形画）和测试（断言
     // 「10 lx 该是多少欧」）读【同一份】数字，而不是各自再抄一遍 ——
