@@ -125,6 +125,44 @@ const rnd = () => Math.random() * 2 - 1;
   writeWav(path.join(OUT, 'drops_3.wav'), x);
 }
 
+// ⑦'' 弹跳球：h₀ = 1 m、e = 0.80 的一串"咚、咚、咚"（8 次撞击）
+//      时间：t₁ = √(2h₀/g)，之后每段间隔 Δtₙ = 2√(2hₙ/g)，hₙ = e^(2n)·h₀
+//      已知答案：间隔 722.8 / 578.2 / 462.6 / 370.1 / 296.1 / 236.9 / 189.5 ms，e = 0.800
+//      7.0 s 循环：0~2.0 s 静音（给自动化留"安静时再点开始"的窗口），撞击 2.2~5.51 s，之后静音
+{
+  const G = 9.8, E = 0.80, H0 = 1.0;
+  const dur = 7.0, n = Math.round(FS * dur), x = new Float32Array(n);
+  const times = [];
+  let t = Math.sqrt(2 * H0 / G);                  // 第一次落地（松手时刻算 0）
+  let h = E * E * H0;                             // 第一次弹起高度
+  for (let k = 0; k < 8; k++) {
+    times.push(t);
+    const dt = 2 * Math.sqrt(2 * h / G);
+    t += dt;
+    h *= E * E;
+  }
+  function thud(lenMs, gain, lpK) {
+    const L = Math.round(lenMs / 1000 * FS), b = new Float32Array(L);
+    let lp = 0;
+    for (let i = 0; i < L; i++) {
+      const w = Math.pow(Math.sin(Math.PI * i / L), 2);
+      lp = lp * lpK + rnd() * (1 - lpK);
+      b[i] = (rnd() - lp) * w * gain;
+    }
+    return b;
+  }
+  const base = Math.round(2.2 * FS);               // 整串起点（相对循环）
+  times.forEach((tt, k) => {
+    const amp = 0.95 * Math.pow(0.82, k);          // 越弹越轻
+    const b = thud(9, amp, 0.88);
+    const s0 = base + Math.round(tt * FS);
+    for (let i = 0; i < b.length && s0 + i < n; i++) x[s0 + i] += b[i];
+  });
+  for (let i = 0; i < n; i++) x[i] += 0.0012 * rnd();
+  writeWav(path.join(OUT, 'bounce_1m.wav'), x);
+  console.log('   弹跳已知答案（ms）：' + times.slice(1).map((v, i) => ((v - times[i]) * 1000).toFixed(1)).join(' / '));
+}
+
 // ④ 多反射面：侧墙 4.5 m + 后墙 7.1 m（都要在 3.4 m 盲区之外，才检得出来）
 {
   const dur = 4.0, n = Math.round(FS * dur), x = new Float32Array(n);

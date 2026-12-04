@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>弹跳球能量损失 · 听一串"咚、咚、咚"读出每次丢了多少能量 - 真机声学实验</title>
+<meta name="description" content="球弹起来一次比一次低，可"低了多少"用眼睛量不准。耳朵能听出来的是间隔——而间隔里就藏着高度：h = g·Δt²/8。相邻间隔之比就是恢复系数 e，每次剩下的能量只有 e²。篮球、网球、乒乓球、小钢球，谁最"弹"？初中物理《机械能及其转化》。">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif; background: var(--bg-darker); }
+  .exp-wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px 40px; }
+  .exp-wrap h2 { color: #e2e8f0; font-size: 24px; margin-bottom: 4px; }
+  .exp-wrap .sub { color: #94a3b8; font-size: 14px; margin-bottom: 18px; line-height: 1.75; }
+  .exp-wrap .sub b { color: #38bdf8; }
+
+  .header { position: fixed !important; top: 0; left: 0; right: 0; transition: transform .35s cubic-bezier(.4,0,.2,1); will-change: transform; z-index: 50; }
+  .header.hidden { transform: translateY(-100%); }
+  body { padding-top: 56px; transition: padding-top .35s cubic-bezier(.4,0,.2,1); }
+  body.header-hidden { padding-top: 0; }
+  @media (max-width: 768px) { body { padding-top: 48px; } }
+
+  .devbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px;
+            background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 10px 12px; }
+  .devbar .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #64748b; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #94a3b8; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block; }
+  .dot.on { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+  .warnbox { display: none; margin-bottom: 14px; background: #3f2408; border: 1px solid #92500f; color: #fbbf24;
+             border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.7; }
+
+  button { font-family: inherit; font-size: 13px; padding: 9px 16px; border-radius: 9px; cursor: pointer;
+           border: 1px solid #334155; background: #1e293b; color: #e2e8f0; transition: .15s; }
+  button:hover:not(:disabled) { background: #273449; border-color: #475569; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: #0ea5e9; font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+  button.armed { background: linear-gradient(135deg, #f59e0b, #d97706); border-color: #f59e0b; color: #1a1205; font-weight: 700; }
+  button.ghost { background: transparent; }
+  button.sm { padding: 6px 11px; font-size: 12px; }
+  select, input[type=number] { background: #0b1220; border: 1px solid #334155; color: #e2e8f0; border-radius: 8px;
+    padding: 7px 9px; font-family: inherit; font-size: 13px; }
+  input[type=number] { width: 84px; }
+  label.f { font-size: 12px; color: #94a3b8; display: inline-flex; align-items: center; gap: 6px; }
+
+  .steps { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .steps .st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #64748b;
+               background: #0b1220; border: 1px solid #1e293b; border-radius: 999px; padding: 5px 12px; }
+  .steps .st i { width: 16px; height: 16px; border-radius: 50%; background: #1e293b; color: #94a3b8;
+                 font-style: normal; font-size: 10px; display: inline-flex; align-items: center; justify-content: center; }
+  .steps .st.done { color: #4ade80; border-color: rgba(74,222,128,.4); }
+  .steps .st.done i { background: rgba(74,222,128,.18); color: #4ade80; }
+  .steps .st.now { color: #38bdf8; border-color: rgba(56,189,248,.5); background: rgba(14,165,233,.1); }
+  .steps .st.now i { background: #0ea5e9; color: #012; }
+
+  .main-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 16px; }
+  canvas { display: block; width: 100%; border-radius: 10px; background: #05070d; }
+
+  .readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; }
+  .ro { background: #111c33; border: 1px solid #1e293b; border-radius: 10px; padding: 9px 11px; }
+  .ro .k { font-size: 11px; color: #64748b; }
+  .ro .v { font-size: 22px; font-weight: 600; font-family: ui-monospace, Menlo, monospace; margin-top: 2px; line-height: 1.15; }
+  .ro .v small { font-size: 11px; color: #94a3b8; font-weight: 400; margin-left: 2px; }
+  .ro.hl .v { color: #38bdf8; }
+  .ro.ok .v { color: #4ade80; }
+  .ro.am .v { color: #fbbf24; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+
+  .hintbar { margin-top: 12px; background: #0a1424; border-left: 2px solid #38bdf8; border-radius: 0 8px 8px 0;
+             padding: 10px 12px; font-size: 12.5px; line-height: 1.85; color: #94a3b8; }
+  .hintbar b { color: #38bdf8; }
+  .hintbar.warn { border-left-color: #fbbf24; }
+  .hintbar.warn b { color: #fbbf24; }
+
+  table.tbl { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12.5px; }
+  table.tbl th { color: #64748b; font-weight: 500; text-align: left; padding: 6px 8px; border-bottom: 1px solid #1e293b; font-size: 11px; }
+  table.tbl td { color: #cbd5e1; padding: 6px 8px; border-bottom: 1px solid #16233b; }
+  table.tbl td.num { font-family: ui-monospace, Menlo, monospace; }
+  table.tbl td.num b { color: #38bdf8; }
+  .rec-empty { color: #475569 !important; text-align: center; padding: 14px 0 !important; }
+
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 800px) { .info-grid { grid-template-columns: 1fr; } }
+  .info-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .info-card h3 { color: #e2e8f0; font-size: 15px; margin-bottom: 10px; }
+  .info-card p, .info-card li { color: #94a3b8; font-size: 13px; line-height: 1.85; }
+  .info-card ul, .info-card ol { padding-left: 18px; }
+  .info-card strong { color: #38bdf8; }
+  .info-card code { background: #0b1220; border: 1px solid #1e293b; border-radius: 4px; padding: 1px 5px; font-size: 12px; color: #fbbf24; }
+  .task-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 16px; }
+  .task { background: linear-gradient(160deg, #0f172a, #131f36); border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .task h4 { font-size: 14px; color: #f8fafc; margin-bottom: 8px; display: flex; gap: 8px; align-items: baseline; }
+  .task h4 em { font-style: normal; font-size: 11px; color: #0ea5e9; background: rgba(14,165,233,.14); padding: 1px 7px; border-radius: 999px; }
+  .task p { color: #94a3b8; font-size: 12.5px; line-height: 1.8; }
+  .task p b { color: #fbbf24; }
+
+  .bigbox { background: #08111f; border: 1px solid #16233b; border-radius: 12px; padding: 14px; text-align: center; }
+  .bigbox .k { font-size: 12px; color: #64748b; }
+  .bigbox .v { font-family: ui-monospace, Menlo, monospace; font-size: 42px; font-weight: 700; color: #38bdf8; line-height: 1.2; min-height: 50px; }
+  .bigbox .v .u { font-size: 17px; color: #64748b; margin-left: 4px; }
+  .bigbox .st { font-size: 13px; color: #94a3b8; margin-top: 2px; min-height: 20px; }
+  .bigbox.live { border-color: rgba(56,189,248,.6); box-shadow: 0 0 0 1px rgba(56,189,248,.15) inset; }
+
+  .fullscreen-bar { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+  .fullscreen-bar button { padding: 4px 10px; border-radius: 6px; font-size: 11px; color: #94a3b8; }
+
+  @media (max-width: 640px) {
+    .exp-wrap { padding: 0 10px 30px; }
+    .exp-wrap h2 { font-size: 19px; }
+    .bigbox .v { font-size: 32px; }
+    .ro .v { font-size: 19px; }
+  }
+</style>
+<script src="protect.js"></script>
+<script src="auth-check.js?build=20261204-bounce"></script>
+</head>
+<body>
+<header class="header">
+  <div class="logo">物理虚拟实验平台</div>
+  <nav class="nav">
+    <a href="experiments.html">实验目录</a>
+    <a href="index.html">首页</a>
+  </nav>
+</header>
+
+<div class="exp-wrap">
+  <h2>弹跳球能量损失 · 听一串"咚、咚、咚"读出每次丢了多少能量</h2>
+  <p class="sub">球弹起来一次比一次低，可"低了多少"用眼睛真不好量。<b>耳朵能听出来的是间隔</b>——而间隔里就藏着高度：<b>h = g·Δt² ÷ 8</b>（Δt 是这一下到下一下的时间，上去再下来）。<br>
+    相邻两个间隔一除，就是<b>恢复系数 e</b>；每次剩下的能量，只有 <b>e²</b>。剩下的都变成了声和热。</p>
+
+  <div class="devbar">
+    <button id="btnMic" class="primary">▶ 打开麦克风</button>
+    <span class="status"><i class="dot" id="dot"></i><span id="micStatus">未开启</span></span>
+    <span class="mono" id="devInfo"></span>
+    <span style="flex:1"></span>
+    <label class="f">起始高度 h₀ <input type="number" id="inpH" value="1" min="0.2" max="3" step="0.05"> m</label>
+    <label class="f">球
+      <select id="selBall">
+        <option value="0.80">篮球 / 足球</option>
+        <option value="0.72">网球</option>
+        <option value="0.88">乒乓球</option>
+        <option value="0.60">小钢球 / 玻璃球</option>
+        <option value="">不确定（不比较）</option>
+      </select>
+    </label>
+  </div>
+  <div class="warnbox" id="warnBox"></div>
+
+  <div class="main-card" id="mainCard">
+    <div class="fullscreen-bar">
+      <button onclick="doFullscreen()">▣ 全屏（投影用）</button>
+    </div>
+
+    <div class="steps">
+      <span class="st now" id="st1"><i>1</i>量起始高度</span>
+      <span class="st" id="st2"><i>2</i>松手</span>
+      <span class="st" id="st3"><i>3</i>听一串撞击</span>
+    </div>
+
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+      <button id="btnArm" class="primary" disabled>🎾 准备好了，扔球</button>
+      <span class="mono" id="armState" style="font-size:12px;color:#64748b">先打开麦克风</span>
+    </div>
+
+    <div class="bigbox" id="bigBox">
+      <div class="k">这一串里头，听清了几次撞击</div>
+      <div class="v" id="nHits">--<span class="u">次</span></div>
+      <div class="st" id="hitSt">还没开始</div>
+    </div>
+
+    <div class="readouts">
+      <div class="ro ok"><div class="k">恢复系数 e（相邻间隔比）</div><div class="v" id="eVal">--</div></div>
+      <div class="ro am"><div class="k">每次剩下的能量 e²</div><div class="v" id="e2Val">--</div></div>
+      <div class="ro hl"><div class="k">第 1 次弹起高度 h₁</div><div class="v" id="h1Val">--<small>m</small></div></div>
+      <div class="ro"><div class="k">第一次撞击丢掉</div><div class="v" id="lossVal">--</div></div>
+    </div>
+
+    <div class="hintbar" id="hint">还没开麦克风。<b>先量好起始高度</b>（球心到地面）填右上角，再点"打开麦克风"。</div>
+
+    <canvas id="cvBars" height="260" style="margin-top:12px"></canvas>
+
+    <table class="tbl" id="tblRows">
+      <thead><tr><th style="width:46px">撞击</th><th style="width:120px">到下一声 Δt</th><th style="width:130px">弹起高度 h</th><th style="width:120px">h ÷ h₀</th><th>这一跳剩下的能量</th></tr></thead>
+      <tbody><tr><td colspan="5" class="rec-empty">还没有数据。扔一次球，撞击序列就出来了。</td></tr></tbody>
+    </table>
+    <div class="row">
+      <button id="btnClear" class="sm ghost">清空数据</button>
+      <span class="mono" style="font-size:11px;color:#64748b">同一颗球测三次更稳；换球再测，<b>比的是 e</b>，不是"谁弹得高"。</span>
+    </div>
+  </div>
+
+  <div class="info-grid">
+    <div class="info-card">
+      <h3>为什么"听间隔"就等于"量高度"</h3>
+      <p>球弹起来以后先上升、再落下，<b>上去和下来花的时间一样多</b>（同一段路程、同样的加速度）。所以这一跳的总时间 Δt 除以 2 就是上升时间：</p>
+      <p style="margin-top:6px;color:#fbbf24;font-family:ui-monospace,monospace">h = ½ g (Δt/2)² = g·Δt² / 8</p>
+      <p style="margin-top:6px">于是：<b>相邻两个间隔一比，就是相邻两个高度比的平方根</b>——也就是恢复系数</p>
+      <p style="margin-top:6px;color:#fbbf24;font-family:ui-monospace,monospace">e = Δt₂ / Δt₁ ,  h₂/h₁ = e²</p>
+      <p style="margin-top:6px"><strong>每次剩下的能量 = e²</strong>，丢掉的那份（1 − e²）变成了<b>声音、热、球的形变</b>。e = 0.8 的球，每次只剩 64%，两跳之后就只剩 41%——这就是"越弹越密"的真正原因：<b>间隔按 e 等比缩短</b>，耳朵听到的节奏越来越急。</p>
+      <p style="margin-top:8px;color:#64748b">严格说 e 略随速度变（撞得越狠、形变越大、损失越多），所以最后几跳的 e 会偏小一点点。</p>
+    </div>
+    <div class="info-card">
+      <h3>怎么做（照着走 4 步）</h3>
+      <ol>
+        <li>找<b>硬地面</b>（瓷砖、水泥）。地毯、木地板上球几乎不弹，能量全被地板吃掉</li>
+        <li>手机<b>放在地上、屏幕朝上</b>，离落点 0.5~1 m（别放在球会砸到的地方）</li>
+        <li>量好球<b>下沿到地面</b>的高度 h₀ 填进去；点"开麦克风"→ 点"准备好了，扔球"</li>
+        <li>把球举到 h₀，<b>松手（别往下甩）</b>。页面会自己听完整串"咚、咚、咚"，1.5 s 没有新声音就收工</li>
+      </ol>
+      <p style="margin-top:8px">读数里 <b>e</b> 是主答案；<b>h₁</b> 是第一次弹起的高度，可以和"用眼睛估的"对一对。</p>
+      <p style="margin-top:8px;color:#64748b">录音只在这台设备的浏览器内存里，<b>不保存、不上传</b>。</p>
+    </div>
+  </div>
+
+  <h3 style="color:#e2e8f0;font-size:17px;margin:26px 0 0;">四个随堂任务（每个 5~8 分钟）</h3>
+  <div class="task-grid">
+    <div class="task">
+      <h4>任务一：四种球，一条 e <em>比一比</em></h4>
+      <p>篮球、网球、乒乓球、小钢球，同一高度各扔一次，把 e 记下来排一排。<br>
+        <b>猜猜谁最"弹"？</b>再想想：<b>e 大就代表"弹性好"吗</b>？还是代表"形变时存得住能量"？</p>
+    </div>
+    <div class="task">
+      <h4>任务二：地毯 vs 瓷砖 <em>能量去哪了</em></h4>
+      <p>同一颗球，在瓷砖上和在地毯上各扔一次。<br>
+        地毯上 e <b>掉到多少</b>？丢掉的那份能量没消失，它变成了<b>地毯的内能</b>（摸一下落点，真的会热一点点）。</p>
+    </div>
+    <div class="task">
+      <h4>任务三：先算，再听 <em>预测</em></h4>
+      <p>若 e = 0.8、h₀ = 1 m，<b>第 3 次弹起的高度</b>是多少？（h₃ = e⁶·h₀）<br>
+        对应的间隔又是多少？<b>先笔算，再看表格对不对</b>。算得对，说明你真会用 h = gΔt²/8。</p>
+    </div>
+    <div class="task">
+      <h4>任务四：为什么"越弹越密" <em>听</em></h4>
+      <p>闭上眼睛只听声音：间隔一次比一次短，最后糊成一片"嗒嗒嗒"。<br>
+        量一下：从第 1 跳到第 8 跳，<b>间隔缩到了原来的几分之一</b>？<br>
+        <b>这就是等比数列在你耳朵里的样子。</b></p>
+    </div>
+  </div>
+</div>
+
+<script src="supabase.js"></script>
+<script src="script.js?v=20261204"></script>
+<script>
+/* ==== SENSOR_ONSET_BEGIN ==== */
+function makeOnsetDetector(cfg) {
+  cfg = cfg || {};
+  var o = {
+    minGapMs: cfg.minGapMs || 120,     // 去抖：两次触发的最小间隔
+    gate: cfg.gate || 0.006,           // 绝对门限（约 −44 dBFS）
+    floorK: cfg.floorK || 6,           // 相对门限：底噪的 6 倍
+    riseMs: cfg.riseMs || 80,          // 一次起振最多观察 80 ms
+    fallRatio: cfg.fallRatio || 0.6,
+    riseK: cfg.riseK || 1.25,          // 比 4 ms 平均包络还高 25% 才算"往上冲"
+    attackRatio: cfg.attackRatio || 0.3,
+    total: 0,                          // 已处理的采样点数（时间基准）
+    count: 0                           // 累计触发次数
+  };
+  var env = 0, envPrev = 0, envSlow = 0, floor = 0.0005, rel = Math.exp(-1 / (48000 * 0.02));
+  var inRise = false, riseStart = 0, peak = 0;
+  var riseBuf = new Float32Array(16384), riseN = 0;
+  var lastOnset = -1e12, fs = 48000, relReady = false;
+
+  return {
+    cfg: o,
+    /** 喂一个数据块，返回这一块里检测到的起振（可能 0 个或多个） */
+    push: function (block, sampleRate) {
+      if (sampleRate && !relReady) { fs = sampleRate; rel = Math.exp(-1 / (fs * 0.02)); relReady = true; }
+      var out = [];
+      var gap = Math.round(o.minGapMs / 1000 * fs);
+      var riseMax = Math.round(o.riseMs / 1000 * fs);
+      var minRise = Math.round(0.003 * fs);
+      var thr = 0;
+      for (var i = 0; i < block.length; i++) {
+        var a = block[i] < 0 ? -block[i] : block[i];
+        envPrev = env;
+        env = a > env ? a : env * rel;
+        envSlow += (env - envSlow) * 0.005;     // ≈4 ms 平均，用来判"是在往上冲还是在拖尾"
+        o.total++;
+        thr = Math.max(o.gate, floor * o.floorK);
+        if (!inRise) {
+          // 底噪 = 包络的"最低水位"：跌下去立刻跟，抬起来极慢（0.005/秒）。
+          // 早先写成"均值跟踪"的后果很惨：一声拍手就能把门限顶上 0.3，
+          // 之后连持续音自己的 5% 波动都会穿过门限，被当成一声声新的拍手。
+          floor = env < floor ? env : floor + 0.005 / fs;
+          // 两种情形才算"又来了一声"：
+          //   a) 从门限以下穿上来（安静 → 有声，第一声拍手就是这样）
+          //   b) 本来就还在响，但包络往上冲了（回波叠在拍手的拖尾上就是这种）
+          // 拖尾一直在门限之上、又是往下走的，两条都不满足 —— 不会凭空多出一声。
+          var crossed = env > thr && envPrev <= thr;
+          var surging = env > thr && env > envSlow * o.riseK;
+          if ((crossed || surging) && o.total - lastOnset > gap) {
+            inRise = true; riseStart = o.total - 1; riseN = 0; peak = env;
+          } else {
+            continue;
+          }
+        }
+        if (riseN < riseBuf.length) riseBuf[riseN++] = env;
+        if (env > peak) peak = env;
+        var rising = o.total - riseStart;
+        if ((env < peak * o.fallRatio && rising > minRise) || rising > riseMax) {
+          var k = 0;
+          for (k = 0; k < riseN; k++) if (riseBuf[k] >= peak * o.attackRatio) break;
+          var at = riseStart + k;
+          out.push({ sample: at, t: at / fs, level: peak });
+          o.count++;
+          lastOnset = at;
+          inRise = false;
+        }
+      }
+      return out;
+    },
+    /** 当前时间（秒，以本检测器开始吃数据的那一刻为零点） */
+    now: function () { return o.total / fs; },
+    reset: function () {
+      o.total = 0; o.count = 0; env = 0; envPrev = 0; envSlow = 0; floor = 0.0005;
+      inRise = false; peak = 0; riseN = 0; lastOnset = -1e12;
+    }
+  };
+}
+/* ==== SENSOR_ONSET_END ==== */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var G = 9.8;
+
+  var ctx = null, stream = null, srcNode = null, sp = null, micOn = false, settings = {};
+  var det = null;
+  var armed = false, impacts = [], stopTimer = null, t0 = 0;
+  var result = null;          // {dts:[], hs:[], e:0, ...}
+
+  function h0() { var v = parseFloat($('inpH').value); return isFinite(v) && v > 0 ? v : 1; }
+
+  // ---------------- 画布：柱状图 ----------------
+  var cv = $('cvBars'), g2 = null, W = 0, H = 260;
+  function layout() {
+    var w = cv.parentElement.clientWidth - 28;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr);
+    cv.style.width = w + 'px'; cv.style.height = H + 'px';
+    g2 = cv.getContext('2d'); g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    W = w; draw();
+  }
+  window.addEventListener('resize', layout);
+
+  function draw() {
+    if (!g2) return;
+    g2.clearRect(0, 0, W, H); g2.fillStyle = '#05070d'; g2.fillRect(0, 0, W, H);
+    var padL = 52, padR = 14, padT = 30, padB = 34;
+    var gw = W - padL - padR, gh = H - padT - padB;
+    g2.fillStyle = '#475569'; g2.font = '10px ui-monospace,monospace'; g2.textAlign = 'left';
+    g2.fillText('高度 / m', 6, 16);
+
+    if (!result) {
+      g2.fillStyle = '#334155'; g2.font = '13px sans-serif'; g2.textAlign = 'center';
+      g2.fillText('这里会画每一跳的高度：一根比一根矮，比值恒为 e²', W / 2, H / 2);
+      return;
+    }
+    var H0 = h0();
+    var data = result.hs;                       // 每一跳的高度（从第 1 跳起）
+    var n = data.length;
+    var maxY = Math.max(H0, Math.max.apply(null, data)) * 1.15;
+    function X(i) { return padL + (i + 0.5) / Math.max(n, 1) * gw; }
+    function Y(v) { return padT + gh - v / maxY * gh; }
+
+    // 网格
+    g2.strokeStyle = '#0e1a2e'; g2.lineWidth = 1; g2.font = '10px ui-monospace,monospace';
+    for (var gy = 0; gy <= 4; gy++) {
+      var yy = padT + gh - gh * gy / 4;
+      g2.beginPath(); g2.moveTo(padL, yy); g2.lineTo(padL + gw, yy); g2.stroke();
+      g2.fillStyle = '#334155'; g2.textAlign = 'right'; g2.fillText((maxY * gy / 4).toFixed(2), padL - 6, yy + 3);
+    }
+
+    // 起始高度参考线
+    g2.strokeStyle = 'rgba(148,163,184,.5)'; g2.setLineDash([5, 4]); g2.lineWidth = 1;
+    g2.beginPath(); g2.moveTo(padL, Y(H0)); g2.lineTo(padL + gw, Y(H0)); g2.stroke(); g2.setLineDash([]);
+    g2.fillStyle = '#94a3b8'; g2.font = '10px ui-monospace,monospace'; g2.textAlign = 'left';
+    g2.fillText('h₀ = ' + H0.toFixed(2) + ' m', padL + 6, Y(H0) - 5);
+
+    // 柱
+    var bw = Math.min(46, gw / Math.max(n, 1) * 0.62);
+    for (var i = 0; i < n; i++) {
+      var x = X(i), y = Y(data[i]), hgt = padT + gh - y;
+      var grad = g2.createLinearGradient(0, y, 0, padT + gh);
+      grad.addColorStop(0, '#38bdf8'); grad.addColorStop(1, 'rgba(14,165,233,.25)');
+      g2.fillStyle = grad;
+      g2.fillRect(x - bw / 2, y, bw, hgt);
+      g2.fillStyle = '#e2e8f0'; g2.font = 'bold 10px ui-monospace,monospace'; g2.textAlign = 'center';
+      if (hgt > 18) g2.fillText(data[i].toFixed(2), x, y - 5);
+      g2.fillStyle = '#64748b'; g2.font = '10px ui-monospace,monospace';
+      g2.fillText(String(i + 1), x, padT + gh + 13);
+    }
+    // 理论等比线 e^(2n)
+    if (result.e > 0) {
+      g2.strokeStyle = 'rgba(251,191,36,.9)'; g2.lineWidth = 1.6; g2.setLineDash([4, 3]);
+      g2.beginPath();
+      for (var k = 0; k < n; k++) {
+        var hh = H0 * Math.pow(result.e, 2 * (k + 1));
+        var px = X(k), py = Y(hh);
+        if (k === 0) g2.moveTo(px, py); else g2.lineTo(px, py);
+      }
+      g2.stroke(); g2.setLineDash([]);
+      g2.fillStyle = '#fbbf24'; g2.font = '10px ui-monospace,monospace'; g2.textAlign = 'left';
+      g2.fillText('虚线：h₀·e²ⁿ（理论等比）', padL + 6, padT + 12);
+    }
+    g2.fillStyle = '#64748b'; g2.font = '10px sans-serif'; g2.textAlign = 'center';
+    g2.fillText('第几次弹起', padL + gw / 2, H - 6);
+
+    window.__bounce = {
+      impacts: impacts.length, hs: result.hs, dts: result.dts, e: result.e, e2: result.e2,
+      n: result.hs.length, armed: armed, micOn: micOn
+    };
+  }
+
+  function hint(html, warn) { var b = $('hint'); b.innerHTML = html; b.className = 'hintbar' + (warn ? ' warn' : ''); }
+  function showWarn(html) { var b = $('warnBox'); b.innerHTML = html; b.style.display = html ? 'block' : 'none'; }
+  function setStep(n) { for (var i = 1; i <= 3; i++) $('st' + i).className = 'st' + (i < n ? ' done' : (i === n ? ' now' : '')); }
+
+  // ---------------- 麦克风 ----------------
+  function ensureCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+
+  $('btnMic').addEventListener('click', async function () {
+    var btn = this; btn.disabled = true; btn.textContent = '正在打开…';
+    try {
+      if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+        throw new Error('麦克风只能在 https 或 localhost 下使用');
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+      });
+      ensureCtx();
+      srcNode = ctx.createMediaStreamSource(stream);
+      det = makeOnsetDetector({ minGapMs: 55, gate: 0.012 });
+      sp = ctx.createScriptProcessor(1024, 1, 1);
+      sp.onaudioprocess = onBlock;
+      srcNode.connect(sp);
+      var mute = ctx.createGain(); mute.gain.value = 0;
+      sp.connect(mute); mute.connect(ctx.destination);
+      try { settings = stream.getAudioTracks()[0].getSettings() || {}; } catch (e) { settings = {}; }
+
+      micOn = true;
+      $('dot').className = 'dot on';
+      $('micStatus').textContent = '麦克风已开';
+      btn.textContent = '✓ 麦克风已开';
+      $('devInfo').textContent = ctx.sampleRate + ' Hz · 分辨 ' + (1000 / ctx.sampleRate).toFixed(3) + ' ms';
+      if (settings.autoGainControl === true) {
+        showWarn('<b>⚠ 这台设备关不掉自动增益。</b>后几跳很轻，增益会把它们也拉响 —— 对<b>测时间没有影响</b>（时间不受音量影响），所以本页读数仍然有效。');
+      } else showWarn('');
+      $('btnArm').disabled = false;
+      $('armState').textContent = '点"准备好了，扔球"再松手';
+      setStep(1);
+      hint('麦克风好了。<b>把球举到 h₀，点"准备好了，扔球"，然后松手</b>（别往下甩，会多给球一份初速度）。');
+      draw();
+    } catch (e) {
+      var m = (e && (e.name || e.message)) || '未知错误';
+      showWarn('<b>打不开麦克风：' + m + '</b><br>' + (/NotAllowed|Permission/.test(m) ? '浏览器或系统拒绝了权限。手机请在地址栏左侧点锁图标允许麦克风。'
+        : /NotFound|Devices/.test(m) ? '没找到麦克风设备。' : '请确认用 https 访问，且浏览器允许使用麦克风。'));
+    }
+    btn.disabled = false;
+  });
+
+  $('btnArm').addEventListener('click', function () {
+    if (!micOn) return;
+    armed = true; impacts = []; result = null; t0 = performance.now();
+    this.className = 'primary armed'; this.textContent = '👂 听着呢……扔球！';
+    $('armState').textContent = '等第一声落地';
+    $('bigBox').className = 'bigbox live';
+    $('nHits').innerHTML = '0<span class="u">次</span>';
+    $('hitSt').textContent = '松手吧';
+    setStep(2);
+    hint('<b>松手。</b>页面会把整串"咚、咚、咚"都记下来，1.5 s 没有新声音就自动收工。');
+    clearTimeout(stopTimer);
+    stopTimer = setTimeout(function () {                 // 一直没声音：别卡在"听着呢"
+      if (armed && !impacts.length) {
+        armed = false; resetArmBtn();
+        hint('还没听到第一声。<b>球要落在硬地上</b>（地毯上几乎没声音），或者把手机挪近落点一点。', true);
+      }
+    }, 8000);
+    draw();
+  });
+
+  function resetArmBtn() {
+    $('btnArm').className = 'primary';
+    $('btnArm').textContent = '🎾 准备好了，扔球';
+    $('bigBox').className = 'bigbox';
+  }
+
+  function onBlock(e) {
+    if (!armed) { det.push(e.inputBuffer.getChannelData(0), ctx.sampleRate); return; }
+    var evs = det.push(e.inputBuffer.getChannelData(0), ctx.sampleRate);
+    if (!evs.length) return;
+    for (var i = 0; i < evs.length; i++) {
+      if (performance.now() - t0 < 250) continue;       // 点按钮的"嗒"别当成落地
+      impacts.push(evs[i].t);
+    }
+    $('nHits').innerHTML = impacts.length + '<span class="u">次</span>';
+    $('hitSt').textContent = impacts.length === 1 ? '听到第一声，继续听…' : '间隔 ' + ((impacts[impacts.length - 1] - impacts[impacts.length - 2]) * 1000).toFixed(0) + ' ms';
+    // 1.5 s 没新声音 → 收工
+    clearTimeout(stopTimer);
+    stopTimer = setTimeout(finish, 1500);
+  }
+
+  function finish() {
+    clearTimeout(stopTimer);
+    if (!armed) return;
+    armed = false; resetArmBtn();
+    setStep(3);
+    if (impacts.length < 3) {
+      $('hitSt').textContent = '只听到 ' + impacts.length + ' 声';
+      hint('<b>只听到 ' + impacts.length + ' 声，不够。</b>三个常见原因：球太轻/地面太软（地毯）、' +
+        '手机离落点太远、或者球落地时是"闷响"不是"脆响"。<b>换硬地面、把手机放近一点</b>再试。', true);
+      return;
+    }
+    // 相邻间隔（第 i 声 → 第 i+1 声）
+    var dts = [];
+    for (var i = 0; i + 1 < impacts.length; i++) dts.push(impacts[i + 1] - impacts[i]);
+    // 由间隔反推高度：h = g·Δt²/8（上去再下来）
+    var hs = dts.map(function (dt) { return G * dt * dt / 8; });
+    // e = 相邻间隔之比（第 2 个间隔 / 第 1 个间隔 起）
+    var es = [];
+    for (var j = 1; j < dts.length; j++) {
+      var r = dts[j] / dts[j - 1];
+      if (r > 0.2 && r < 0.98) es.push(r);
+    }
+    es.sort(function (a, b) { return a - b; });
+    var eMed = es.length ? es[Math.floor(es.length / 2)] : 0;
+    result = { dts: dts, hs: hs, e: eMed, e2: eMed * eMed, nHits: impacts.length };
+
+    $('eVal').textContent = eMed ? eMed.toFixed(3) : '--';
+    $('e2Val').textContent = eMed ? (eMed * eMed * 100).toFixed(0) + '%' : '--';
+    $('h1Val').innerHTML = hs.length ? hs[0].toFixed(2) + '<small>m</small>' : '--';
+    $('lossVal').textContent = eMed ? ((1 - eMed * eMed) * 100).toFixed(0) + '%' : '--';
+    $('hitSt').textContent = '听到 ' + impacts.length + ' 声，' + dts.length + ' 个间隔';
+
+    renderRows();
+    draw();
+    var pred = h0() * Math.pow(eMed, 2);
+    hint('这一串：<b>' + impacts.length + ' 声</b>，间隔从 ' + (dts[0] * 1000).toFixed(0) + ' ms 一路缩到 ' +
+      (dts[dts.length - 1] * 1000).toFixed(0) + ' ms，e = <b>' + eMed.toFixed(3) + '</b>，每次只剩 <b>' +
+      (eMed * eMed * 100).toFixed(0) + '%</b> 的能量。' +
+      (Math.abs(hs[0] - pred) / Math.max(pred, 0.01) > 0.3
+        ? '<br>注意：第 1 跳量出 ' + hs[0].toFixed(2) + ' m，而按 e²·h₀ 应该是 ' + pred.toFixed(2) +
+          ' m —— 差得多，多半是 <b>h₀ 量成了球心</b>（应该量球的下沿），或者球没<b>从静止松手</b>。'
+        : '<br>第 1 跳量出 ' + hs[0].toFixed(2) + ' m，按 e²·h₀ 算 ' + pred.toFixed(2) + ' m，对得上 —— 说明 h₀ 量得准、球确实是"松手"而不是"甩出去"的。'));
+  }
+
+  function renderRows() {
+    var tb = $('tblRows').querySelector('tbody');
+    if (!result) {
+      tb.innerHTML = '<tr><td colspan="5" class="rec-empty">还没有数据。扔一次球，撞击序列就出来了。</td></tr>';
+      return;
+    }
+    var H0 = h0(), html = '';
+    for (var i = 0; i < result.hs.length; i++) {
+      var hh = result.hs[i], ratio = hh / H0;
+      html += '<tr><td class="num">' + (i + 1) + '</td>' +
+        '<td class="num">' + (result.dts[i] * 1000).toFixed(0) + ' ms</td>' +
+        '<td class="num"><b>' + hh.toFixed(2) + '</b> m</td>' +
+        '<td class="num">' + (ratio * 100).toFixed(0) + '%</td>' +
+        '<td class="num" style="color:' + (ratio > 0.4 ? '#4ade80' : (ratio > 0.15 ? '#fbbf24' : '#f87171')) + '">' +
+        (ratio * 100).toFixed(1) + '%</td></tr>';
+    }
+    tb.innerHTML = html;
+  }
+
+  $('btnClear').addEventListener('click', function () {
+    impacts = []; result = null; armed = false; resetArmBtn();
+    $('nHits').innerHTML = '--<span class="u">次</span>';
+    $('hitSt').textContent = '还没开始';
+    $('eVal').textContent = '--'; $('e2Val').textContent = '--';
+    $('h1Val').innerHTML = '--'; $('lossVal').textContent = '--';
+    renderRows(); draw();
+    hint('清空了。把球举好，再来一次。');
+  });
+
+  window.doFullscreen = function () {
+    var el = $('mainCard');
+    if (!document.fullscreenElement) { (el.requestFullscreen || el.webkitRequestFullscreen).call(el); }
+    else { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
+  };
+  document.addEventListener('fullscreenchange', function () { setTimeout(layout, 220); });
+
+  (function () {
+    var header = document.querySelector('.header'), hideTimer = null;
+    if (!header) return;
+    function show() { clearTimeout(hideTimer); header.classList.remove('hidden'); document.body.classList.remove('header-hidden'); }
+    function hide() { hideTimer = setTimeout(function () { header.classList.add('hidden'); document.body.classList.add('header-hidden'); }, 800); }
+    window.addEventListener('mousemove', function (e) {
+      if (e.clientY <= 60) show();
+      else if (e.clientY > header.offsetHeight + 20 && !header.classList.contains('hidden')) hide();
+    });
+    window.addEventListener('scroll', function () { if (window.scrollY > 120) header.classList.add('hidden'); else show(); });
+    hideTimer = setTimeout(hide, 2400);
+  })();
+
+  setStep(1);
+  layout();
+})();
+</script>
+</body>
+</html>
