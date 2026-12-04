@@ -2088,7 +2088,7 @@ function readoutLines(c, r){
     // 印在一起，否则他得另拿秒表掐，掐的和画面对不上。
     // ⚠️ 起头用中文，不用 `t = ...`：PARAM_LINE 会把「字母 = 数值」整行滤掉。
     var cw = r && r.calWatch;
-    lines.push('通电 ' + num1(cw ? cw.on : 0) + 's');
+    lines.push('通电 ' + num1(cw ? cw.on : 0) + 's' + (cw && cw.paused ? '（暂停）' : ''));
     lines.push('R = ' + Math.round((r && r.R) || 0) + 'Ω  I = ' + num1(Math.abs((r && r.i) || 0)) + 'A');
   } else if (c.type === 'galvanometer') {
     // 灵敏电流计：两端元件，没有「量程柱没接」这一说（r.wired 恒 true）。
@@ -2534,14 +2534,20 @@ function syncCalThermal(dt){
     if (!r) return;
     var st = calThermal.get(c);
     if (!st) { st = C.calNewThermal(); st.on = 0; calThermal.set(c, st); }
-    var heating = Math.abs(r.p || 0) > 1e-9;
+    var powered = Math.abs(r.p || 0) > 1e-9;
+    var paused = !!st.paused;
+    // 暂停：整段实验进程都不许往前走 —— 计时不加、温度不升（也不冷却）。
+    // 学生按下它的那一刻，读数框里的「通电 xx.x s / 温度 xx.x℃」就定住了，
+    // 可以慢慢抄进表格，不必盯着一个还在动的数字读数。
+    var heating = powered && !paused;
     // 计时只累计「真的在通电」的时间：开关断开、导线拔掉都停住，
     // 再合上闸继续从原来的秒数往下走（热量还在瓶里，不该清零）。
     if (heating && dt > 0) st.on = (st.on || 0) + dt;
-    if (dt > 0) C.calStepThermal(st, heating ? Math.abs(r.p) : 0, dt);
+    if (dt > 0 && !paused) C.calStepThermal(st, heating ? Math.abs(r.p) : 0, dt);
     C.calApplyThermal(r, st);      // dt=0 时只同步读数，不推进时间
-    r.calWatch = { on: st.on || 0, heating: heating };
-    if (heating || st.temp > C.CAL_THERMAL.T0 + 1e-4) moving = true;
+    r.calWatch = { on: st.on || 0, heating: powered, paused: paused };
+    // 暂停时不请求重绘（画面本来就该冻着），一帧都不白跑。
+    if (!paused && (heating || st.temp > C.CAL_THERMAL.T0 + 1e-4)) moving = true;
   });
   return moving;
 }
@@ -2550,11 +2556,29 @@ function syncCalThermal(dt){
 // 为什么需要这个键：温度是会【记住】的。做完一轮「通电 60 s 记一次温度」，
 // 换一根电阻丝做第二轮时瓶里的液体还是热的 —— 不清零的话，第二轮的第一个
 // 读数比第一轮结束时还高，两张数据表根本没法比。
+// 暂停 / 继续一瓶的【读数】：只冻实验进程，不动电路。按下去那一刻温度与
+// 通电时间就定住，学生照读数抄表；再按一下从原处接着走，不倒退也不跳。
+function toggleCalPause(id){
+  var c = editor.byId(id);
+  if (!c || c.type !== 'calorimeter') return false;
+  var st = calThermal.get(c);
+  if (!st) { st = C.calNewThermal(); st.on = 0; calThermal.set(c, st); }
+  st.paused = !st.paused;
+  syncCalThermal(0);
+  render();
+  return st.paused;
+}
+function calPausedOf(c){
+  var st = c && calThermal.get(c);
+  return !!(st && st.paused);
+}
+
 function resetCalThermal(id){
   var c = editor.byId(id);
   if (!c || c.type !== 'calorimeter') return false;
   var st = C.calNewThermal();
   st.on = 0;
+  st.paused = false;
   calThermal.set(c, st);
   syncCalThermal(0);       // dt=0：只把室温写回读数，不推进时间
   render();
@@ -4698,9 +4722,12 @@ function popReadInner(c){
   // 三个都印在同一行 —— 学生记表时「t、T」成对抄，Q 顺带就看出跟 t 成正比。
   if (c.type === 'calorimeter' && typeof r.temp === 'number') {
     var cwv = r.calWatch || { on: 0, heating: false };
+    // 分两行：「温度 + 通电时间」是学生要成对抄进表格的那两个数，状态跟着
+    // 它们走；累计电热单起一行。挤成一行时，「（已暂停）」会把 Q 顶到下一行，
+    // 只剩一个孤零零的「J」—— 两行比那个体面得多。
     tLine = '<br>温度 ' + num1(r.temp) + ' ℃　通电 ' + num1(cwv.on) + ' s' +
-            (cwv.heating ? '' : '（已断电）') +
-            '　Q ' + num1(r.heatJ || 0) + ' J';
+            (cwv.paused ? '（已暂停）' : (cwv.heating ? '' : '（已断电）')) +
+            '<br>电热 Q ' + num1(r.heatJ || 0) + ' J';
   }
   return 'I ' + iTxt + iU + '　U ' + (hu ? '?' : dispU(c, r)) + ' V<br>' +
     'R ' + (hr ? '?' : fmtR(c, r)) + rU + '　P ' + ((hi || hu) ? '?' : dispP(c, r)) + ' W' + tail + tLine;
@@ -4739,6 +4766,8 @@ function popActsHTML(c){
   // 量热瓶：温度与通电时间是会【攒住】的量，做第二轮实验前必须能清零。
   if (c.type === 'calorimeter') {
     return '<div class="popActs">' +
+      '<button type="button" data-act="caltoggle">' +
+        (calPausedOf(c) ? '继续读数' : '暂停读数') + '</button>' +
       '<button type="button" data-act="caltempreset">复位（回室温 · 时间归零）</button></div>';
   }
   return '';
@@ -4762,6 +4791,7 @@ function renderPop(){
       var act = btn.dataset.act;
       if (act === 'fix') repairComp(c.id);
       else if (act === 'caltempreset') resetCalThermal(c.id);
+      else if (act === 'caltoggle') toggleCalPause(c.id);
       else if (act === 'remove' || act === 'burn' || act === 'short' || act === 'open') {
         var f = act === 'burn' ? 'burned'
               : act === 'short' ? 'shorted'
@@ -4810,6 +4840,10 @@ function syncPop(){
   if ((c.fault || '') !== popFaultKey) { renderPop(); return; }
   var rd = popBody.querySelector('.popRead');
   if (rd) rd.innerHTML = popReadInner(c);
+  // 暂停键的字跟着状态走：按下去就变「继续读数」。浮层不重建（重建会把
+  // 正在拖的滑条抽掉），只换这一颗按钮的文案。
+  var bt = popBody.querySelector('button[data-act="caltoggle"]');
+  if (bt) bt.textContent = calPausedOf(c) ? '继续读数' : '暂停读数';
   placePop(c);
 }
 document.getElementById('popX').onclick = closePop;
@@ -5021,7 +5055,8 @@ function drawZoomCal(comp, rec){
   g.fillStyle = '#1d4ed8';
   var cw2 = rec && rec.calWatch;
   g.fillText('通电 ' + ((cw2 ? cw2.on : 0)).toFixed(1) + ' s' +
-             (cw2 && cw2.heating ? '（加热中）' : '（已断电）'), cw / 2, ch - 92 + 8);
+             (cw2 && cw2.paused ? '（已暂停）'
+               : (cw2 && cw2.heating ? '（加热中）' : '（已断电）')), cw / 2, ch - 92 + 8);
   g.font = '12px -apple-system,"PingFang SC",sans-serif';
   g.fillStyle = '#475569';
   g.fillText('R = ' + Math.round((rec && rec.R) || 0) + ' Ω　·　P = ' +
@@ -8047,6 +8082,14 @@ window.__openZoom = function(id){
 };
 window.__closeZoom = function(){ closeZoom(); };
 window.__resetCalThermal = function(id){ return resetCalThermal(id); };
+window.__toggleCalPause = function(id){ return toggleCalPause(id); };
+window.__calState = function(id){
+  var c = editor.byId(id);
+  var r = results && results.components && results.components[id];
+  if (!c || !r) return null;
+  return { temp: r.temp, on: r.calWatch ? r.calWatch.on : null,
+           paused: !!(r.calWatch && r.calWatch.paused), heat: r.heatJ };
+};
 window.__zoomPix = function(lx, ly, r){
   // 放大镜画布里的像素统计。lx / ly 是【元件自身坐标系】的坐标（和
   // D.TERMINALS 同一套），内部按 drawZoom 那一串变换反推回画布像素。
