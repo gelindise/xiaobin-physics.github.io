@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>声速测量 · 用一条走廊量出声速 - 真机声学实验</title>
+<meta name="description" content="不用仪器：量出到墙的距离，拍一下手，听回波晚了几毫秒，就能算出声音跑多快。v = 2s/Δt。多个距离各测一次，把点画在 2s-Δt 图上，直线的斜率就是声速。初中物理《声速》《声的利用》。">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif; background: var(--bg-darker); }
+  .exp-wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px 40px; }
+  .exp-wrap h2 { color: #e2e8f0; font-size: 24px; margin-bottom: 4px; }
+  .exp-wrap .sub { color: #94a3b8; font-size: 14px; margin-bottom: 18px; line-height: 1.75; }
+  .exp-wrap .sub b { color: #38bdf8; }
+
+  .header { position: fixed !important; top: 0; left: 0; right: 0; transition: transform .35s cubic-bezier(.4,0,.2,1); will-change: transform; z-index: 50; }
+  .header.hidden { transform: translateY(-100%); }
+  body { padding-top: 56px; transition: padding-top .35s cubic-bezier(.4,0,.2,1); }
+  body.header-hidden { padding-top: 0; }
+  @media (max-width: 768px) { body { padding-top: 48px; } }
+
+  .devbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px;
+            background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 10px 12px; }
+  .devbar .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #64748b; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #94a3b8; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block; }
+  .dot.on { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+  .warnbox { display: none; margin-bottom: 14px; background: #3f2408; border: 1px solid #92500f; color: #fbbf24;
+             border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.7; }
+
+  button { font-family: inherit; font-size: 13px; padding: 9px 16px; border-radius: 9px; cursor: pointer;
+           border: 1px solid #334155; background: #1e293b; color: #e2e8f0; transition: .15s; }
+  button:hover:not(:disabled) { background: #273449; border-color: #475569; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: #0ea5e9; font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+  button.ghost { background: transparent; }
+  button.sm { padding: 6px 11px; font-size: 12px; }
+  button.pick { padding: 6px 12px; font-size: 12px; border-radius: 8px; }
+  button.pick b { color: #38bdf8; font-family: ui-monospace, monospace; }
+  select, input[type=number] { background: #0b1220; border: 1px solid #334155; color: #e2e8f0; border-radius: 8px;
+    padding: 7px 9px; font-family: inherit; font-size: 13px; width: 78px; }
+  label.f { font-size: 12px; color: #94a3b8; display: inline-flex; align-items: center; gap: 6px; }
+
+  .steps { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .steps .st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #64748b;
+               background: #0b1220; border: 1px solid #1e293b; border-radius: 999px; padding: 5px 12px; }
+  .steps .st i { width: 16px; height: 16px; border-radius: 50%; background: #1e293b; color: #94a3b8;
+                 font-style: normal; font-size: 10px; display: inline-flex; align-items: center; justify-content: center; }
+  .steps .st.done { color: #4ade80; border-color: rgba(74,222,128,.4); }
+  .steps .st.done i { background: rgba(74,222,128,.18); color: #4ade80; }
+  .steps .st.now { color: #38bdf8; border-color: rgba(56,189,248,.5); background: rgba(14,165,233,.1); }
+  .steps .st.now i { background: #0ea5e9; color: #012; }
+
+  .main-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 16px; }
+  canvas { display: block; width: 100%; border-radius: 10px; background: #05070d; }
+
+  .readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; }
+  .ro { background: #111c33; border: 1px solid #1e293b; border-radius: 10px; padding: 9px 11px; }
+  .ro .k { font-size: 11px; color: #64748b; }
+  .ro .v { font-size: 22px; font-weight: 600; font-family: ui-monospace, Menlo, monospace; margin-top: 2px; line-height: 1.15; }
+  .ro .v small { font-size: 11px; color: #94a3b8; font-weight: 400; margin-left: 2px; }
+  .ro.hl .v { color: #38bdf8; }
+  .ro.ok .v { color: #4ade80; }
+  .ro.am .v { color: #fbbf24; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+
+  .pickwrap { display: none; margin-top: 12px; background: #0a1424; border: 1px solid #1e293b; border-radius: 10px; padding: 10px 12px; }
+  .pickwrap .pk-t { font-size: 12px; color: #94a3b8; margin-bottom: 8px; }
+  .pickwrap .pk-list { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  .hintbar { margin-top: 12px; background: #0a1424; border-left: 2px solid #38bdf8; border-radius: 0 8px 8px 0;
+             padding: 10px 12px; font-size: 12.5px; line-height: 1.85; color: #94a3b8; }
+  .hintbar b { color: #38bdf8; }
+  .hintbar.warn { border-left-color: #fbbf24; }
+  .hintbar.warn b { color: #fbbf24; }
+
+  table.tbl { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12.5px; }
+  table.tbl th { color: #64748b; font-weight: 500; text-align: left; padding: 6px 8px; border-bottom: 1px solid #1e293b; font-size: 11px; }
+  table.tbl td { color: #cbd5e1; padding: 6px 8px; border-bottom: 1px solid #16233b; }
+  table.tbl td.num { font-family: ui-monospace, Menlo, monospace; }
+  table.tbl td.num b { color: #38bdf8; }
+  .rec-empty { color: #475569 !important; text-align: center; padding: 14px 0 !important; }
+
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 800px) { .info-grid { grid-template-columns: 1fr; } }
+  .info-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .info-card h3 { color: #e2e8f0; font-size: 15px; margin-bottom: 10px; }
+  .info-card p, .info-card li { color: #94a3b8; font-size: 13px; line-height: 1.85; }
+  .info-card ul, .info-card ol { padding-left: 18px; }
+  .info-card strong { color: #38bdf8; }
+  .info-card code { background: #0b1220; border: 1px solid #1e293b; border-radius: 4px; padding: 1px 5px; font-size: 12px; color: #fbbf24; }
+  .task-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 16px; }
+  .task { background: linear-gradient(160deg, #0f172a, #131f36); border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .task h4 { font-size: 14px; color: #f8fafc; margin-bottom: 8px; display: flex; gap: 8px; align-items: baseline; }
+  .task h4 em { font-style: normal; font-size: 11px; color: #0ea5e9; background: rgba(14,165,233,.14); padding: 1px 7px; border-radius: 999px; }
+  .task p { color: #94a3b8; font-size: 12.5px; line-height: 1.8; }
+  .task p b { color: #fbbf24; }
+
+  .bigbox { background: #08111f; border: 1px solid #16233b; border-radius: 12px; padding: 14px; text-align: center; }
+  .bigbox .k { font-size: 12px; color: #64748b; }
+  .bigbox .v { font-family: ui-monospace, Menlo, monospace; font-size: 46px; font-weight: 700; color: #38bdf8; line-height: 1.2; }
+  .bigbox .v .u { font-size: 18px; color: #64748b; margin-left: 4px; }
+  .bigbox .st { font-size: 13px; color: #94a3b8; margin-top: 2px; min-height: 20px; }
+
+  .fullscreen-bar { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+  .fullscreen-bar button { padding: 4px 10px; border-radius: 6px; font-size: 11px; color: #94a3b8; }
+
+  @media (max-width: 640px) {
+    .exp-wrap { padding: 0 10px 30px; }
+    .exp-wrap h2 { font-size: 19px; }
+    .bigbox .v { font-size: 34px; }
+    .ro .v { font-size: 19px; }
+  }
+</style>
+<script src="protect.js"></script>
+<script src="auth-check.js?build=20261204-speed"></script>
+</head>
+<body>
+<header class="header">
+  <div class="logo">物理虚拟实验平台</div>
+  <nav class="nav">
+    <a href="experiments.html">实验目录</a>
+    <a href="index.html">首页</a>
+  </nav>
+</header>
+
+<div class="exp-wrap">
+  <h2>声速测量 · 用一条走廊量出声音跑多快</h2>
+  <p class="sub">不用任何仪器：<b>量出你到墙的距离</b>，拍一下手，页面测出<b>回波晚了几毫秒</b>——<code>v = 2s / Δt</code>，声速就出来了。<br>退后几步再拍，多测几个距离，把点画在 <b>2s–Δt</b> 图上：<b>那条过原点的直线的斜率，就是声速。</b></p>
+
+  <div class="devbar">
+    <button id="btnMic" class="primary">▶ 打开麦克风</button>
+    <span class="status"><i class="dot" id="dot"></i><span id="micStatus">未开启</span></span>
+    <span class="mono" id="devInfo"></span>
+    <span style="flex:1"></span>
+    <label class="f">到墙的距离 <input type="number" id="inpS" value="8" min="1" max="60" step="0.1"> m</label>
+    <label class="f">室温 <input type="number" id="inpT" value="20" min="-10" max="45" step="1"> ℃</label>
+  </div>
+  <div class="warnbox" id="warnBox"></div>
+
+  <div class="main-card" id="mainCard">
+    <div class="fullscreen-bar">
+      <button onclick="doFullscreen()">▣ 全屏（投影用）</button>
+    </div>
+
+    <div class="steps">
+      <span class="st now" id="st1"><i>1</i>量距离（卷尺）</span>
+      <span class="st" id="st2"><i>2</i>拍一下手</span>
+      <span class="st" id="st3"><i>3</i>认领你的那面墙</span>
+    </div>
+
+    <div class="bigbox">
+      <div class="k">这一次量到的声速</div>
+      <div class="v" id="vNow">--<span class="u">m/s</span></div>
+      <div class="st" id="vSt">打开麦克风，拍一下手</div>
+    </div>
+
+    <div class="readouts">
+      <div class="ro hl"><div class="k">回波晚到</div><div class="v" id="dtNow">--<small>ms</small></div></div>
+      <div class="ro"><div class="k">本次声速 v = 2s/Δt</div><div class="v" id="vOnce">--<small>m/s</small></div></div>
+      <div class="ro am"><div class="k">该温度下的理论值</div><div class="v" id="vTheory">--<small>m/s</small></div></div>
+      <div class="ro ok"><div class="k">多次平均 / 作图斜率</div><div class="v" id="vFit" style="font-size:17px">--</div></div>
+    </div>
+
+    <div class="pickwrap" id="pickWrap">
+      <div class="pk-t" id="pickTitle">听到好几个回波。点你**用卷尺量过的那面墙**对应的那一个：</div>
+      <div class="pk-list" id="pickList"></div>
+    </div>
+
+    <div class="hintbar" id="hint">还没开麦克风。<b>先量好到墙的距离填进右上角</b>，再点"打开麦克风"。</div>
+
+    <canvas id="cvFit" height="240" style="margin-top:12px"></canvas>
+
+    <table class="tbl" id="tblRows">
+      <thead><tr><th style="width:40px">#</th><th style="width:100px">距离 s</th><th style="width:110px">Δt</th><th style="width:120px">v = 2s/Δt</th><th>与理论值差</th></tr></thead>
+      <tbody><tr><td colspan="5" class="rec-empty">还没有数据。量好距离，拍一下手就有第一行了。</td></tr></tbody>
+    </table>
+    <div class="row">
+      <button id="btnClear" class="sm ghost">清空数据</button>
+      <span class="mono" style="font-size:11px;color:#64748b">换个距离再拍，表里就多一行——至少要 3 个不同距离，图上的直线才站得住。</span>
+    </div>
+  </div>
+
+  <div class="info-grid">
+    <div class="info-card">
+      <h3>怎么做（照着走 4 步）</h3>
+      <ol>
+        <li><b>找一面大硬墙</b>（走廊尽头、教室后墙、操场看台）。窗帘、沙发、人墙会把声音吃掉，测不到</li>
+        <li>用卷尺量出<b>麦克风到墙的距离 s</b>，填右上角（<b>至少 4 m</b>，见下方"盲区"）</li>
+        <li>点"打开麦克风"，<b>对着手机拍一下手</b>——要脆、要响</li>
+        <li>页面列出所有回波，<b>点你量过的那面墙</b>；再退后 2~3 m、改一下 s，重拍。表格里攒够 3 行，看右下角的图</li>
+      </ol>
+      <p style="margin-top:8px;color:#64748b">录音只在这台设备的浏览器内存里，<b>不保存、不上传</b>。</p>
+    </div>
+    <div class="info-card">
+      <h3>四个关键点</h3>
+      <p><strong>为什么是 2s 不是 s？</strong>声音跑过去还要跑回来，一共走了 <code>2s</code>。所以 <code>v = 2s/Δt</code>。这一步学生最容易漏，漏了就查出"声速 170 m/s"。</p>
+      <p style="margin-top:8px"><strong>为什么至少 4 m？</strong>20 ms 以内的两个声音，我们的耳朵（和这套算法）分不开。声速 343 m/s 意味着 <b>3.4 m 以内的往返只花 20 ms</b>——墙太近，回波就和拍手粘成一声。这就是<strong>盲区</strong>。</p>
+      <p style="margin-top:8px"><strong>为什么一个数不可信？</strong>Δt 只要差 1 ms，s=5 m 时 v 就差 <b>12 m/s</b>。所以要多测几个距离、再看图：图上的直线把随机误差平均掉了，<b>斜率才稳</b>。</p>
+      <p style="margin-top:8px"><strong>声速跟温度有关。</strong>空气里 <code>v ≈ 331 + 0.6T</code>（T 为摄氏温度）。20 ℃ 约 343 m/s，0 ℃ 约 331 m/s。换成水里是 1500 m/s，钢铁里约 5000 m/s——<strong>介质越"硬"，传得越快</strong>。</p>
+    </div>
+  </div>
+
+  <h3 style="color:#e2e8f0;font-size:17px;margin:26px 0 0;">四个随堂任务（每个 5 分钟）</h3>
+  <div class="task-grid">
+    <div class="task">
+      <h4>任务一：一条走廊测三次 <em>作图</em></h4>
+      <p>站 4 m、6 m、9 m 各拍一次（每次都量过距离）。<br>看那条直线的斜率——三次测出来的 v <b>是不是越来越接近</b>？<br>猜：如果只测 4 m 一次就交卷，误差可能有多大？</p>
+    </div>
+    <div class="task">
+      <h4>任务二：把墙"变软" <em>吸声</em></h4>
+      <p>在墙前挂一件厚外套（或举起一本大开本的书），再拍一次。<br>回波<b>变小了</b>甚至消失——这就是音乐教室贴吸音棉的道理。<b>反射越弱，Δt 越测不准。</b></p>
+    </div>
+    <div class="task">
+      <h4>任务三：算一算教室 <em>估算</em></h4>
+      <p>你的教室长 9 m。若 v = 343 m/s，回波应该晚 <b>多少毫秒</b>？<br>先笔算，再用页面测一次对答案。<b>能算对，说明你真懂了 2s 从哪来。</b></p>
+    </div>
+    <div class="task">
+      <h4>任务四：为什么"雷声"能估距离 <em>应用</em></h4>
+      <p>看到闪电开始数秒，听到雷声停。每 3 秒约 1 km。<br>这用的是<b>同一个公式</b>的反解：<code>s = v·t</code>。<br>本页是从"已知 s 求 v"，闪电是从"已知 v 求 s"——<b>同一个式子，两个方向</b>。</p>
+    </div>
+  </div>
+</div>
+
+<script src="supabase.js"></script>
+<script src="script.js?v=20261204"></script>
+<script>
+/* ==== SENSOR_ONSET_BEGIN ==== */
+function makeOnsetDetector(cfg) {
+  cfg = cfg || {};
+  var o = {
+    minGapMs: cfg.minGapMs || 120,     // 去抖：两次触发的最小间隔
+    gate: cfg.gate || 0.006,           // 绝对门限（约 −44 dBFS）
+    floorK: cfg.floorK || 6,           // 相对门限：底噪的 6 倍
+    riseMs: cfg.riseMs || 80,          // 一次起振最多观察 80 ms
+    fallRatio: cfg.fallRatio || 0.6,
+    riseK: cfg.riseK || 1.25,          // 比 4 ms 平均包络还高 25% 才算"往上冲"
+    attackRatio: cfg.attackRatio || 0.3,
+    total: 0,                          // 已处理的采样点数（时间基准）
+    count: 0                           // 累计触发次数
+  };
+  var env = 0, envPrev = 0, envSlow = 0, floor = 0.0005, rel = Math.exp(-1 / (48000 * 0.02));
+  var inRise = false, riseStart = 0, peak = 0;
+  var riseBuf = new Float32Array(16384), riseN = 0;
+  var lastOnset = -1e12, fs = 48000, relReady = false;
+
+  return {
+    cfg: o,
+    /** 喂一个数据块，返回这一块里检测到的起振（可能 0 个或多个） */
+    push: function (block, sampleRate) {
+      if (sampleRate && !relReady) { fs = sampleRate; rel = Math.exp(-1 / (fs * 0.02)); relReady = true; }
+      var out = [];
+      var gap = Math.round(o.minGapMs / 1000 * fs);
+      var riseMax = Math.round(o.riseMs / 1000 * fs);
+      var minRise = Math.round(0.003 * fs);
+      var thr = 0;
+      for (var i = 0; i < block.length; i++) {
+        var a = block[i] < 0 ? -block[i] : block[i];
+        envPrev = env;
+        env = a > env ? a : env * rel;
+        envSlow += (env - envSlow) * 0.005;     // ≈4 ms 平均，用来判"是在往上冲还是在拖尾"
+        o.total++;
+        thr = Math.max(o.gate, floor * o.floorK);
+        if (!inRise) {
+          // 底噪 = 包络的"最低水位"：跌下去立刻跟，抬起来极慢（0.005/秒）。
+          // 早先写成"均值跟踪"的后果很惨：一声拍手就能把门限顶上 0.3，
+          // 之后连持续音自己的 5% 波动都会穿过门限，被当成一声声新的拍手。
+          floor = env < floor ? env : floor + 0.005 / fs;
+          // 两种情形才算"又来了一声"：
+          //   a) 从门限以下穿上来（安静 → 有声，第一声拍手就是这样）
+          //   b) 本来就还在响，但包络往上冲了（回波叠在拍手的拖尾上就是这种）
+          // 拖尾一直在门限之上、又是往下走的，两条都不满足 —— 不会凭空多出一声。
+          var crossed = env > thr && envPrev <= thr;
+          var surging = env > thr && env > envSlow * o.riseK;
+          if ((crossed || surging) && o.total - lastOnset > gap) {
+            inRise = true; riseStart = o.total - 1; riseN = 0; peak = env;
+          } else {
+            continue;
+          }
+        }
+        if (riseN < riseBuf.length) riseBuf[riseN++] = env;
+        if (env > peak) peak = env;
+        var rising = o.total - riseStart;
+        if ((env < peak * o.fallRatio && rising > minRise) || rising > riseMax) {
+          var k = 0;
+          for (k = 0; k < riseN; k++) if (riseBuf[k] >= peak * o.attackRatio) break;
+          var at = riseStart + k;
+          out.push({ sample: at, t: at / fs, level: peak });
+          o.count++;
+          lastOnset = at;
+          inRise = false;
+        }
+      }
+      return out;
+    },
+    /** 当前时间（秒，以本检测器开始吃数据的那一刻为零点） */
+    now: function () { return o.total / fs; },
+    reset: function () {
+      o.total = 0; o.count = 0; env = 0; envPrev = 0; envSlow = 0; floor = 0.0005;
+      inRise = false; peak = 0; riseN = 0; lastOnset = -1e12;
+    }
+  };
+}
+/* ==== SENSOR_ONSET_END ==== */
+
+/* ==== ECHO ALGO BEGIN ==== */
+/** 滑动 RMS 包络（winMs 毫秒窗） */
+function eoEnvelope(x, fs, winMs) {
+  var L = Math.max(1, Math.round(fs * winMs / 1000)), env = new Float32Array(x.length), acc = 0;
+  for (var i = 0; i < x.length; i++) {
+    acc += x[i] * x[i];
+    if (i >= L) acc -= x[i - L] * x[i - L];
+    env[i] = Math.sqrt(Math.max(acc / L, 1e-14));
+  }
+  return env;
+}
+
+/** 线性降采样（盒式平均），48 kHz → 12 kHz 足够：拍手能量都在 5 kHz 以下 */
+function eoDecimate(x, f) {
+  var out = new Float32Array(Math.floor(x.length / f));
+  for (var i = 0; i < out.length; i++) {
+    var s = 0, b = i * f;
+    for (var j = 0; j < f; j++) s += x[b + j];
+    out[i] = s / f;
+  }
+  return out;
+}
+
+/** 拍手起振点：取包络最大处，再往前退到 20% 的位置 */
+function eoOnset(env) {
+  var im = 0;
+  for (var i = 1; i < env.length; i++) if (env[i] > env[im]) im = i;
+  var k = im, thr = env[im] * 0.2;
+  while (k > 0 && env[k] > thr) k--;
+  return k;
+}
+
+/** 找所有够突出的局部峰：峰高比两侧谷底高出 promDb 才算 */
+function eoFindPeaks(env, a, b, promDb) {
+  var peaks = [];
+  for (var i = a + 1; i < b - 1; i++) {
+    if (!(env[i] >= env[i - 1] && env[i] >= env[i + 1])) continue;
+    var l = i, lv = env[i];
+    while (l > a && env[l - 1] < env[l]) { l--; if (env[l] < lv) lv = env[l]; }
+    var r = i, rv = env[i];
+    while (r < b - 1 && env[r + 1] < env[r]) { r++; if (env[r] < rv) rv = env[r]; }
+    var prom = 20 * Math.log10(env[i] / Math.max(Math.min(lv, rv), 1e-12));
+    if (prom >= promDb) peaks.push({ i: i, prom: prom });
+  }
+  var out = [];
+  for (var k = 0; k < peaks.length; k++) out.push(peaks[k]);
+  return out;
+}
+
+/** 用拍手模板做归一化互相关，在粗定位 ±half 采样点内细化到亚采样精度 */
+function eoRefine(dec, tpl, coarse, back, fwd) {
+  var e1 = 0;
+  for (var j = 0; j < tpl.length; j++) e1 += tpl[j] * tpl[j];
+  var lo = Math.max(1, coarse - back), hi = Math.min(dec.length - tpl.length - 2, coarse + fwd);
+  var best = -2, bestLag = coarse, arr = {};
+  for (var lag = lo; lag <= hi; lag++) {
+    var num = 0, e2 = 0;
+    for (var k = 0; k < tpl.length; k++) {
+      var v = dec[lag + k];
+      num += tpl[k] * v;
+      e2 += v * v;
+    }
+    var ncc = num / Math.sqrt(e1 * e2 + 1e-24);
+    arr[lag] = ncc;
+    if (ncc > best) { best = ncc; bestLag = lag; }
+  }
+  var sub = 0;
+  if (arr[bestLag - 1] !== undefined && arr[bestLag + 1] !== undefined) {
+    var ca = arr[bestLag - 1], cb = arr[bestLag], cc = arr[bestLag + 1], cd = ca - 2 * cb + cc;
+    if (Math.abs(cd) > 1e-12) sub = 0.5 * (ca - cc) / cd;
+  }
+  return { lag: bestLag + sub, ncc: best };
+}
+
+/**
+ * 主分析
+ * @param x  Float32Array 单声道
+ * @param fs 采样率
+ * @param v  声速 m/s
+ */
+function echoAnalyse(x, fs, v) {
+  var factor = Math.max(1, Math.round(fs / 12000));
+  var dec = eoDecimate(x, factor), fsn = fs / factor;
+  var env = eoEnvelope(dec, fsn, 4);
+  var iOn = eoOnset(env);
+
+  // 拍手峰（dB 基准、模板起点）
+  var iref = iOn, lim = Math.min(env.length - 1, iOn + Math.round(0.03 * fsn));
+  for (var q = iOn; q <= lim; q++) if (env[q] > env[iref]) iref = q;
+  var ref = env[iref];
+
+  // 候选回波峰：盲区之后、0.4 s 之内
+  var a = iOn + Math.round(0.020 * fsn);
+  var b = Math.min(env.length - 1, iOn + Math.round(0.400 * fsn));
+  var raw = eoFindPeaks(env, a, b, 6);
+
+  var tplLen = Math.round(0.030 * fsn);
+  var tpl = new Float32Array(tplLen);
+  for (var t = 0; t < tplLen; t++) tpl[t] = dec[iOn + t] || 0;
+
+  // 细化 + 过滤：向左找 14 ms、向右只找 4 ms（包络峰本身偏晚）
+  var cand = [];
+  for (var p = 0; p < raw.length; p++) {
+    var rf = eoRefine(dec, tpl, raw[p].i, Math.round(0.014 * fsn), Math.round(0.004 * fsn));
+    var dt = (rf.lag - iOn) / fsn;
+    if (dt <= 0.019) continue;
+    if (rf.ncc < 0.35) continue;          // 和拍手波形不像 ⇒ 噪声或混响尾巴，不是回声
+    cand.push({
+      i: raw[p].i, prom: raw[p].prom, ncc: rf.ncc,
+      dt: dt, dist: v * dt / 2,
+      db: 20 * Math.log10(env[raw[p].i] / ref)
+    });
+  }
+  // 同一个时延只留一个（取包络更高的）
+  cand.sort(function (x, y) { return x.dt - y.dt; });
+  var peaks = [];
+  for (var c2 = 0; c2 < cand.length; c2++) {
+    var last = peaks[peaks.length - 1];
+    if (last && (cand[c2].dt - last.dt) < 0.004) {
+      if (cand[c2].db > last.db) peaks[peaks.length - 1] = cand[c2];
+    } else peaks.push(cand[c2]);
+  }
+
+  var out = {
+    ok: peaks.length > 0, fsn: fsn, env: env, iOn: iOn, ref: ref, peaks: peaks,
+    blindMs: 20,
+    arith: null, primary: -1, nSingle: 0
+  };
+  if (!peaks.length) return out;
+
+  // ---- 判据②：强度-距离一致性（单次反射应 ∝ 1/声程） ----
+  var d0 = peaks[0].dist, db0 = peaks[0].db;
+  for (var m = 0; m < peaks.length; m++) {
+    var pk = peaks[m];
+    var expect = db0 - 20 * Math.log10(pk.dist / d0);
+    pk.residual = pk.db - expect;
+    pk.cls = pk.db < -50 ? 'weak' : (pk.residual < -8 ? 'multi' : 'single');
+    if (pk.cls === 'single') out.nSingle++;
+  }
+
+  // ---- 判据③：等差数列（平行面多次往返） ----
+  var bestArith = null;
+  if (peaks.length >= 3) {
+    for (var step = 8; step <= 80; step += 0.5) {
+      var hits = [], hasOne = false, hasMore = false;
+      for (var n2 = 0; n2 < peaks.length; n2++) {
+        var k = (peaks[n2].dt * 1000) / step;
+        if (k < 0.6 || k > 6.2) continue;
+        var kr = Math.round(k);
+        if (Math.abs(k - kr) <= 0.04 * kr) {
+          hits.push({ idx: n2, k: kr });
+          if (kr === 1) hasOne = true;
+          if (kr >= 2) hasMore = true;
+        }
+      }
+      if (hits.length >= 3 && hasOne && hasMore) {
+        if (!bestArith || hits.length > bestArith.hits.length) bestArith = { dt0: step, hits: hits };
+      }
+    }
+  }
+  if (bestArith) {
+    // 用 dt = k·dt0 过原点最小二乘重估基元：扫描步长 0.5 ms 太粗，这一步能压到 0.05 ms
+    var sk = 0, skk = 0, skd = 0;
+    for (var h = 0; h < bestArith.hits.length; h++) {
+      var hp = peaks[bestArith.hits[h].idx], kk = bestArith.hits[h].k;
+      hp.mult = kk;
+      sk += kk; skk += kk * kk; skd += kk * hp.dt;
+    }
+    var dt0 = skk > 0 ? skd / skk : bestArith.dt0 / 1000;
+    out.arith = {
+      dt0ms: dt0 * 1000,
+      dist: v * dt0 / 2,
+      count: bestArith.hits.length
+    };
+  }
+
+  // ---- 主读数：最近的「单次反射」峰（没有就退回最近的峰） ----
+  out.primary = 0;
+  for (var s = 0; s < peaks.length; s++) {
+    if (peaks[s].cls === 'single') { out.primary = s; break; }
+  }
+  return out;
+}
+/* ==== ECHO ALGO END ==== */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  var ctx = null, stream = null, srcNode = null, sp = null, micOn = false, settings = {};
+  var det = null;
+  var RING = 0, ring = null, ringPos = 0;
+  var busyUntil = 0, warmUntil = 0, pendingTimer = null;
+  var peaks = [], rows = [];        // rows: {s, dt, v}
+
+  // ---------------- 画布：2s–Δt 散点 + 过原点拟合 ----------------
+  var cv = $('cvFit'), g2 = null, W = 0, H = 240;
+  function layout() {
+    var w = cv.parentElement.clientWidth - 28;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr);
+    cv.style.width = w + 'px'; cv.style.height = H + 'px';
+    g2 = cv.getContext('2d'); g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    W = w; drawFit();
+  }
+  window.addEventListener('resize', layout);
+
+  function drawFit() {
+    if (!g2) return;
+    g2.clearRect(0, 0, W, H); g2.fillStyle = '#05070d'; g2.fillRect(0, 0, W, H);
+    var padL = 52, padR = 14, padT = 26, padB = 30;
+    var gw = W - padL - padR, gh = H - padT - padB;
+
+    g2.fillStyle = '#475569'; g2.font = '10px ui-monospace,monospace'; g2.textAlign = 'left';
+    g2.fillText('2s / m', 6, 16);
+    g2.textAlign = 'right';
+    g2.fillText('Δt / ms', W - 8, H - 8);
+
+    if (!rows.length) {
+      g2.fillStyle = '#334155'; g2.font = '13px sans-serif'; g2.textAlign = 'center';
+      g2.fillText('这里会画出 2s–Δt 图：点们在一条过原点的直线上，斜率就是声速', W / 2, H / 2);
+      return;
+    }
+    var maxX = 0, maxY = 0;
+    for (var i = 0; i < rows.length; i++) {
+      maxX = Math.max(maxX, rows[i].dt * 1000);
+      maxY = Math.max(maxY, 2 * rows[i].s);
+    }
+    maxX = Math.max(maxX * 1.25, 20); maxY = Math.max(maxY * 1.2, 4);
+    function X(v) { return padL + v / maxX * gw; }
+    function Y(v) { return padT + gh - v / maxY * gh; }
+
+    // 网格
+    g2.strokeStyle = '#0e1a2e'; g2.lineWidth = 1; g2.font = '10px ui-monospace,monospace';
+    for (var gx = 0; gx <= 4; gx++) {
+      var xx = padL + gw * gx / 4;
+      g2.beginPath(); g2.moveTo(xx, padT); g2.lineTo(xx, padT + gh); g2.stroke();
+      g2.fillStyle = '#334155'; g2.textAlign = 'center';
+      g2.fillText((maxX * gx / 4).toFixed(0), xx, padT + gh + 13);
+    }
+    for (var gy = 0; gy <= 4; gy++) {
+      var yy = padT + gh - gh * gy / 4;
+      g2.beginPath(); g2.moveTo(padL, yy); g2.lineTo(padL + gw, yy); g2.stroke();
+      g2.fillStyle = '#334155'; g2.textAlign = 'right';
+      g2.fillText((maxY * gy / 4).toFixed(1), padL - 6, yy + 3);
+    }
+
+    // 拟合：y = v·x（过原点最小二乘）→ v = Σxy/Σx²
+    // 拟合 y = v·x 过原点：用 SI 单位（x 取秒、y 取米）算，斜率才是 m/s。
+    // 千万别拿 ms 当 x 算再当 m/s 用 —— 会差 1000 倍（0.343 被当成 0.343 m/s）。
+    // 先剔掉"明显偏掉"的点：多半是把另一面墙的回波认成了自己量过的那面（或距离量成了斜距）。
+    // 这样的点留在拟合里会把整条线的斜率拽歪，学生看到一个错答案，却不知道为什么错。
+    var th = 331.4 + 0.6 * tC();
+    var sxy = 0, sxx = 0, used = 0;
+    for (var k = 0; k < rows.length; k++) {
+      if (isOutlier(rows[k], th)) continue;
+      var xk = rows[k].dt, yk = 2 * rows[k].s;
+      sxy += xk * yk; sxx += xk * xk; used++;
+    }
+    if (!used) {                       // 全被判成偏点（比如距离普遍填错）→ 那就全用上，至少给个数
+      for (var k2 = 0; k2 < rows.length; k2++) {
+        var xk2 = rows[k2].dt, yk2 = 2 * rows[k2].s;
+        sxy += xk2 * yk2; sxx += xk2 * xk2;
+      }
+      used = rows.length;
+    }
+    var vFit = sxx > 0 ? sxy / sxx : 0;
+    if (vFit > 0) {
+      var xEnd = Math.min(maxX, maxY / vFit * 1000);      // 画布轴是 ms：y = v·(x/1000)
+      g2.strokeStyle = '#4ade80'; g2.lineWidth = 2; g2.setLineDash([]);
+      g2.beginPath(); g2.moveTo(X(0), Y(0)); g2.lineTo(X(xEnd), Y(vFit * xEnd / 1000)); g2.stroke();
+      // 斜率标注
+      g2.fillStyle = '#4ade80'; g2.font = 'bold 11px ui-monospace,monospace'; g2.textAlign = 'left';
+      g2.fillText('斜率 = v = ' + vFit.toFixed(0) + ' m/s', padL + 8, padT + 12);
+    }
+
+    // 理论线（343）
+    var vt = 343;
+    if (maxY / vt * 1000 < maxX) {
+      g2.strokeStyle = 'rgba(251,191,36,.55)'; g2.lineWidth = 1.2; g2.setLineDash([5, 4]);
+      g2.beginPath(); g2.moveTo(X(0), Y(0)); g2.lineTo(X(maxY / vt * 1000), Y(maxY)); g2.stroke(); g2.setLineDash([]);
+      g2.fillStyle = 'rgba(251,191,36,.85)'; g2.font = '10px sans-serif'; g2.textAlign = 'left';
+      g2.fillText('343 m/s 参考线', padL + 8, padT + 26);
+    }
+
+    // 数据点
+    for (var p = 0; p < rows.length; p++) {
+      var px = X(rows[p].dt * 1000), py = Y(2 * rows[p].s);
+      var bad = isOutlier(rows[p], th);
+      g2.beginPath(); g2.arc(px, py, 4.2, 0, Math.PI * 2);
+      if (bad) { g2.strokeStyle = '#f87171'; g2.lineWidth = 2; g2.stroke(); }
+      else { g2.fillStyle = '#38bdf8'; g2.fill(); }
+      g2.fillStyle = bad ? '#f87171' : '#94a3b8'; g2.font = '10px ui-monospace,monospace'; g2.textAlign = 'left';
+      g2.fillText(String(p + 1), px + 7, py + 3);
+    }
+
+    // 读数
+    $('vFit').innerHTML = vFit > 0
+      ? vFit.toFixed(0) + '<small>m/s</small>' + (used < rows.length ? '<small style="color:#f87171"> 剔' + (rows.length - used) + '点</small>' : '')
+      : '--';
+    window.__speed = {
+      rows: rows.length, vFit: vFit, peaks: peaks.length,
+      dt: peaks.length ? peaks[0].dt : 0, vOnce: vOnce.last || 0, micOn: micOn
+    };
+  }
+
+  // ---------------- 麦克风 ----------------
+  function ensureCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  function isOutlier(r, th) { return Math.abs(r.v - th) / th > 0.12; }   // 偏 12% 以上：不是认错墙就是距离量错
+  function tC() { var v = parseFloat($('inpT').value); return isFinite(v) ? v : 20; }   // 注意：0 ℃ 是合法值，不能用 || 20
+  function showWarn(html) { var b = $('warnBox'); b.innerHTML = html; b.style.display = html ? 'block' : 'none'; }
+  function hint(html, warn) { var b = $('hint'); b.innerHTML = html; b.className = 'hintbar' + (warn ? ' warn' : ''); }
+  function setStep(n) {
+    for (var i = 1; i <= 3; i++) {
+      var e = $('st' + i);
+      e.className = 'st' + (i < n ? ' done' : (i === n ? ' now' : ''));
+    }
+  }
+
+  $('btnMic').addEventListener('click', async function () {
+    var btn = this; btn.disabled = true; btn.textContent = '正在打开…';
+    try {
+      if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+        throw new Error('麦克风只能在 https 或 localhost 下使用');
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+      });
+      ensureCtx();
+      srcNode = ctx.createMediaStreamSource(stream);
+      det = makeOnsetDetector({ minGapMs: 120, gate: 0.008 });
+      sp = ctx.createScriptProcessor(1024, 1, 1);
+      sp.onaudioprocess = onBlock;
+      srcNode.connect(sp);
+      var mute = ctx.createGain(); mute.gain.value = 0;
+      sp.connect(mute); mute.connect(ctx.destination);
+      RING = Math.round(ctx.sampleRate * 0.75);   // 0.75 s：够装"拍手 + 全部回波"，又不至于把上一声拍手也圈进来
+      ring = new Float32Array(RING); ringPos = 0;
+      try { settings = stream.getAudioTracks()[0].getSettings() || {}; } catch (e) { settings = {}; }
+
+      micOn = true;
+      warmUntil = performance.now() + 900;      // 头 0.9 s 只喂数据、不认拍手（缓冲还没填满、门限还没站稳）
+      $('dot').className = 'dot on';
+      $('micStatus').textContent = '麦克风已开';
+      btn.textContent = '✓ 麦克风已开';
+      $('devInfo').textContent = ctx.sampleRate + ' Hz · 分辨 ' + (1000 / ctx.sampleRate).toFixed(3) + ' ms';
+      if (settings.autoGainControl === true) {
+        showWarn('<b>⚠ 这台设备关不掉自动增益。</b>回波比拍手轻得多，自动增益会把回波也拉响，<b>但这不影响 Δt</b>（时间不变），只影响"强度-距离"的判断。');
+      } else { showWarn(''); }
+      setStep(2);
+      hint('麦克风好了。<b>对着手机拍一下手</b>——要脆、要响，别拍在衣服上。');
+      drawFit();
+    } catch (e) {
+      var m = (e && (e.name || e.message)) || '未知错误';
+      showWarn('<b>打不开麦克风：' + m + '</b><br>' +
+        (/NotAllowed|Permission/.test(m) ? '浏览器或系统拒绝了权限。手机请在地址栏左侧点锁图标允许麦克风。'
+         : /NotFound|Devices/.test(m) ? '没找到麦克风设备。'
+         : '请确认用 https 访问，且浏览器允许使用麦克风。'));
+    }
+    btn.disabled = false;
+  });
+
+  function onBlock(e) {
+    var ch = e.inputBuffer.getChannelData(0);
+    for (var i = 0; i < ch.length; i++) { ring[ringPos] = ch[i]; ringPos = (ringPos + 1) % RING; }
+    var got = det.push(ch, ctx.sampleRate);
+    var now = performance.now();
+    if (!got.length || now < busyUntil || now < warmUntil) return;
+    busyUntil = now + 1500;                 // 一声拍手之后 1.5 s 内不再重复分析
+    setStep(3);
+    hint('听到了，正在找回波…');
+    if (pendingTimer) clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(analyse, 380);   // 等回波都进来（0.4 s 够 60 m 的走廊）
+  }
+
+  function snapshot() {
+    var out = new Float32Array(RING);
+    for (var i = 0; i < RING; i++) out[i] = ring[(ringPos + i) % RING];
+    return out;
+  }
+
+  function analyse() {
+    if (!micOn) return;
+    var x = snapshot(), fs = ctx.sampleRate;
+    var r = echoAnalyse(x, fs, 343);
+    peaks = r.peaks || [];
+    var s = parseFloat($('inpS').value) || 0;
+    window.__speedLast = { ok: r.ok, peaks: peaks.length, dts: peaks.map(function (p) { return p.dt; }) };
+
+    if (!peaks.length) {
+      $('pickWrap').style.display = 'none';
+      $('pickList').innerHTML = '';
+      $('vSt').textContent = rows.length ? '这一声没找到回波（读数还是上一次的）' : '没找到回波';
+      hint('<b>这一声没找到回波。</b>三个常见原因：<b>离墙太近</b>（' + (s ? s.toFixed(1) + ' m 在 3.4 m 盲区内' : '小于 3.4 m') + '）、' +
+        '拍手太轻、墙前有窗帘/沙发/人把声音吃掉了。<b>再拍一下试试。</b>', true);
+      drawFit();
+      return;
+    }
+
+    $('dtNow').innerHTML = (peaks[0].dt * 1000).toFixed(1) + '<small>ms</small>';
+    $('vSt').textContent = peaks.length > 1 ? '听到 ' + peaks.length + ' 个回波，挑一个' : '就一个回波';
+
+    // 一律要人点一下：一声拍手能被算法判成好几件事（另一面墙、天花板、家具），
+    // 自动记账看着省事，实际会把"不是那面墙"的回波写进表格。让人确认一次，数据才可信。
+    renderPick();
+    drawFit();
+  }
+
+  /** 认领区：把每个回波列成一个按钮，并用当前 s 试算 v（改距离后要重算） */
+  function renderPick() {
+    var s = parseFloat($('inpS').value) || 0;
+    $('pickWrap').style.display = 'block';
+    $('pickTitle').innerHTML = peaks.length > 1
+      ? '听到 <b>' + peaks.length + ' 个回波</b>（房间不止一堵墙）。点你<b>用卷尺量过的那面墙</b>对应的那一个：'
+      : '听到 <b>1 个回波</b>。确认是<b>你量过的那面墙</b>，就点它记账：';
+    var html = '';
+    for (var i = 0; i < peaks.length; i++) {
+      var vv = s > 0 ? (2 * s / peaks[i].dt) : 0;
+      html += '<button class="pick" data-i="' + i + '">Δt <b>' + (peaks[i].dt * 1000).toFixed(1) + ' ms</b>' +
+              ' · 强度 ' + peaks[i].db.toFixed(0) + ' dB' +
+              (vv ? ' · 若 s=' + s + ' m 则 v=<b>' + vv.toFixed(0) + '</b>' : '') + '</button>';
+    }
+    $('pickList').innerHTML = html;
+  }
+
+  function adopt(i) {
+    var s = parseFloat($('inpS').value) || 0;
+    var dt = peaks[i].dt;
+    if (!s) { alert('先填"到墙的距离"。'); return; }
+    var v = 2 * s / dt;
+    rows.push({ s: s, dt: dt, v: v });
+    vOnce.last = v;
+    $('vNow').innerHTML = v.toFixed(0) + '<span class="u">m/s</span>';
+    $('vNow').style.color = isOutlier({ v: v }, th) ? '#f87171' : '';   // 认错墙时大读数也标红，别让一个错数看着像好消息
+    $('vOnce').innerHTML = v.toFixed(0) + '<small>m/s</small>';
+    $('dtNow').innerHTML = (dt * 1000).toFixed(1) + '<small>ms</small>';
+    var th = 331.4 + 0.6 * tC();
+    $('vSt').textContent = 's = ' + s + ' m，回波晚 ' + (dt * 1000).toFixed(1) + ' ms';
+    renderRows(th);
+    drawFit();
+    if (isOutlier({ v: v }, th)) {
+      hint('<b>这一行先别算。</b>v = 2×' + s + ' / ' + (dt * 1000).toFixed(1) + ' ms = <b>' + v.toFixed(0) + ' m/s</b>，' +
+        '和 ' + th.toFixed(0) + ' m/s 差太远——<b>多半是认错了墙</b>（把另一面墙的回波当成了你量过的那面），或者距离量成了<b>斜距</b>。' +
+        '换个回波、或者重新量一次距离。', true);
+      return;
+    }
+    hint('记下第 <b>' + rows.length + '</b> 行：v = 2×' + s + ' / ' + (dt * 1000).toFixed(1) + ' ms = <b>' + v.toFixed(0) + ' m/s</b>。' +
+      (rows.length >= 3 ? '已经有 3 个距离了——看下面那条直线的斜率。' : '<b>换个距离</b>再拍一次（记得改右上角的 s）。'));
+  }
+
+  $('pickList').addEventListener('click', function (e) {
+    var b = e.target.closest('button.pick');
+    if (!b) return;
+    adopt(parseInt(b.getAttribute('data-i'), 10));
+    $('pickWrap').style.display = 'none';
+    $('pickList').innerHTML = '';
+  });
+
+  function renderRows(th) {
+    var tb = $('tblRows').querySelector('tbody');
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="5" class="rec-empty">还没有数据。量好距离，拍一下手就有第一行了。</td></tr>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < rows.length; i++) {
+      var d = rows[i].v - th, dr = Math.round(d);
+      var bad = isOutlier(rows[i], th);
+      var col = bad ? '#f87171' : (Math.abs(d) < 20 ? '#4ade80' : '#fbbf24');
+      var dTxt = (dr > 0 ? '+' : '') + dr + ' m/s' + (bad ? ' ⚠ 认错了墙？' : '');
+      html += '<tr' + (bad ? ' style="background:rgba(248,113,113,.06)"' : '') + '>' +
+              '<td class="num">' + (i + 1) + '</td><td class="num">' + rows[i].s + ' m</td>' +
+              '<td class="num">' + (rows[i].dt * 1000).toFixed(1) + ' ms</td>' +
+              '<td class="num"><b style="color:' + (bad ? '#f87171' : '#38bdf8') + '">' + rows[i].v.toFixed(0) + '</b> m/s</td>' +
+              '<td class="num" style="color:' + col + '">' + dTxt + '</td></tr>';
+    }
+    tb.innerHTML = html;
+  }
+
+  $('btnClear').addEventListener('click', function () {
+    rows = []; peaks = []; vOnce = {};
+    $('vNow').innerHTML = '--<span class="u">m/s</span>';
+    $('vNow').style.color = '';
+    $('dtNow').innerHTML = '--<small>ms</small>';
+    $('vOnce').innerHTML = '--<small>m/s</small>';
+    $('vFit').textContent = '--';
+    $('vSt').textContent = '拍一下手';
+    renderRows(0);
+    drawFit();
+  });
+
+  function updTheory() {
+    var th = 331.4 + 0.6 * tC();
+    $('vTheory').innerHTML = th.toFixed(0) + '<small>m/s</small>';
+    if (rows.length) renderRows(th);
+  }
+  $('inpT').addEventListener('input', updTheory);
+  $('inpS').addEventListener('input', function () {
+    setStep(2);
+    if (peaks.length > 1 && $('pickWrap').style.display === 'block') renderPick();   // 距离改了，"若 s=… 则 v=…"要跟着改
+  });
+
+  var vOnce = {};
+
+  // ---------------- 全屏 & 导航栏 ----------------
+  window.doFullscreen = function () {
+    var el = $('mainCard');
+    if (!document.fullscreenElement) { (el.requestFullscreen || el.webkitRequestFullscreen).call(el); }
+    else { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
+  };
+  document.addEventListener('fullscreenchange', function () { setTimeout(layout, 220); });
+
+  (function () {
+    var header = document.querySelector('.header'), hideTimer = null;
+    if (!header) return;
+    function show() { clearTimeout(hideTimer); header.classList.remove('hidden'); document.body.classList.remove('header-hidden'); }
+    function hide() { hideTimer = setTimeout(function () { header.classList.add('hidden'); document.body.classList.add('header-hidden'); }, 800); }
+    window.addEventListener('mousemove', function (e) {
+      if (e.clientY <= 60) show();
+      else if (e.clientY > header.offsetHeight + 20 && !header.classList.contains('hidden')) hide();
+    });
+    window.addEventListener('scroll', function () { if (window.scrollY > 120) header.classList.add('hidden'); else show(); });
+    hideTimer = setTimeout(hide, 2400);
+  })();
+
+  updTheory();
+  setStep(1);
+  layout();
+})();
+</script>
+</body>
+</html>
