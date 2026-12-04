@@ -222,8 +222,24 @@ const rnd = () => Math.random() * 2 - 1;
   writeWav(path.join(OUT, 'clap_corridor.wav'), x);
 }
 
+// ⑨ 声呐房间：直达"啾" + 1.2 m 墙回波（−12 dB）+ 3.0 m 墙回波（−18 dB），2 s 循环一次
+//    和页面用同一个 snChirp 生成 —— 模板对不上就什么都测不出来
+{
+  const A = require('./sonar_algo.js');
+  const dur = 2.0, n = Math.round(FS * dur), x = new Float32Array(n);
+  const ch = A.snChirp(FS, 3, 1600, 5000);
+  const at = Math.round(0.60 * FS);
+  for (let i = 0; i < ch.length; i++) x[at + i] += ch[i] * 0.55;          // 直达声
+  [[1.2, -12], [3.0, -18]].forEach(([d, db]) => {                          // 两面墙
+    const lag = Math.round(2 * d / 343 * FS), g = Math.pow(10, db / 20) * 0.55;
+    for (let i = 0; i < ch.length; i++) if (at + lag + i < n) x[at + lag + i] += ch[i] * g;
+  });
+  for (let i = 0; i < n; i++) x[i] += 0.0008 * rnd();                      // 一点底噪
+  writeWav(path.join(OUT, 'sonar_room.wav'), x);
+}
+
 console.log('已生成：');
-['tone440.wav', 'voice120.wav', 'clap10m.wav', 'clap_room.wav', 'clap_corridor.wav'].forEach(f => {
+require('fs').readdirSync(OUT).filter(f => f.endsWith('.wav')).sort().forEach(f => {
   const p = path.join(OUT, f);
   console.log('  ' + p + '  ' + (fs.statSync(p).size / 1024).toFixed(0) + ' KB');
 });

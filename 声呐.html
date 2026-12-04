@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>声呐 · 用一声"啾"把房间量一遍 - 真机声学实验</title>
+<meta name="description" content="手机当声呐：发一串 3 ms 的调频声（啾），用匹配滤波在录音里把它找回来，回波晚到多久就是墙有多远。d = v·Δt/2。盲区从拍手的 3.4 m 压到 0.8 m。初中物理《声的利用》《超声波与次声波》。">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif; background: var(--bg-darker); }
+  .exp-wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px 40px; }
+  .exp-wrap h2 { color: #e2e8f0; font-size: 24px; margin-bottom: 4px; }
+  .exp-wrap .sub { color: #94a3b8; font-size: 14px; margin-bottom: 18px; line-height: 1.75; }
+  .exp-wrap .sub b { color: #38bdf8; }
+  .exp-wrap .sub code { background: #0b1220; border: 1px solid #1e293b; border-radius: 4px; padding: 1px 5px; color: #fbbf24; font-size: 12.5px; }
+
+  .header { position: fixed !important; top: 0; left: 0; right: 0; transition: transform .35s cubic-bezier(.4,0,.2,1); will-change: transform; z-index: 50; }
+  .header.hidden { transform: translateY(-100%); }
+  body { padding-top: 80px; transition: padding-top .35s cubic-bezier(.4,0,.2,1); }
+  body.header-hidden { padding-top: 0; }
+  @media (max-width: 768px) { body { padding-top: 64px; } }
+
+  .devbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px;
+            background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 10px 12px; }
+  .devbar .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #64748b; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #94a3b8; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block; }
+  .dot.on { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+  .dot.warm { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+  .warnbox { display: none; margin-bottom: 14px; background: #3f2408; border: 1px solid #92500f; color: #fbbf24;
+             border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.7; }
+
+  button { font-family: inherit; font-size: 13px; padding: 9px 16px; border-radius: 9px; cursor: pointer;
+           border: 1px solid #334155; background: #1e293b; color: #e2e8f0; transition: .15s; }
+  button:hover:not(:disabled) { background: #273449; border-color: #475569; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: #0ea5e9; font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+  button.ghost { background: transparent; }
+  button.sm { padding: 6px 11px; font-size: 12px; }
+  select, input[type=number] { background: #0b1220; border: 1px solid #334155; color: #e2e8f0; border-radius: 8px;
+    padding: 7px 9px; font-family: inherit; font-size: 13px; width: 78px; }
+  label.f { font-size: 12px; color: #94a3b8; display: inline-flex; align-items: center; gap: 6px; }
+
+  .steps { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .steps .st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #64748b;
+               background: #0b1220; border: 1px solid #1e293b; border-radius: 999px; padding: 5px 12px; }
+  .steps .st i { width: 16px; height: 16px; border-radius: 50%; background: #1e293b; color: #94a3b8;
+                 font-style: normal; font-size: 10px; display: inline-flex; align-items: center; justify-content: center; }
+  .steps .st.done { color: #4ade80; border-color: rgba(74,222,128,.4); }
+  .steps .st.done i { background: rgba(74,222,128,.18); color: #4ade80; }
+  .steps .st.now { color: #38bdf8; border-color: rgba(56,189,248,.5); background: rgba(14,165,233,.1); }
+  .steps .st.now i { background: #0ea5e9; color: #012; }
+
+  .main-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 16px; }
+  canvas { display: block; width: 100%; border-radius: 10px; background: #05070d; }
+
+  .readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; }
+  .ro { background: #111c33; border: 1px solid #1e293b; border-radius: 10px; padding: 9px 11px; }
+  .ro .k { font-size: 11px; color: #64748b; }
+  .ro .v { font-size: 22px; font-weight: 600; font-family: ui-monospace, Menlo, monospace; margin-top: 2px; line-height: 1.15; }
+  .ro .v small { font-size: 11px; color: #94a3b8; font-weight: 400; margin-left: 2px; }
+  .ro.hl .v { color: #38bdf8; }
+  .ro.ok .v { color: #4ade80; }
+  .ro.am .v { color: #fbbf24; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+
+  .hintbar { margin-top: 12px; background: #0a1424; border-left: 2px solid #38bdf8; border-radius: 0 8px 8px 0;
+             padding: 10px 12px; font-size: 12.5px; line-height: 1.85; color: #94a3b8; }
+  .hintbar b { color: #38bdf8; }
+  .hintbar.warn { border-left-color: #fbbf24; }
+  .hintbar.warn b { color: #fbbf24; }
+
+  table.tbl { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12.5px; }
+  table.tbl th { color: #64748b; font-weight: 500; text-align: left; padding: 6px 8px; border-bottom: 1px solid #1e293b; font-size: 11px; }
+  table.tbl td { color: #cbd5e1; padding: 6px 8px; border-bottom: 1px solid #16233b; }
+  table.tbl td.num { font-family: ui-monospace, Menlo, monospace; }
+  table.tbl td.num b { color: #38bdf8; }
+  .rec-empty { color: #475569 !important; text-align: center; padding: 14px 0 !important; }
+
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 800px) { .info-grid { grid-template-columns: 1fr; } }
+  .info-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .info-card h3 { color: #e2e8f0; font-size: 15px; margin-bottom: 10px; }
+  .info-card p, .info-card li { color: #94a3b8; font-size: 13px; line-height: 1.85; }
+  .info-card ul, .info-card ol { padding-left: 18px; }
+  .info-card strong { color: #38bdf8; }
+  .info-card code { background: #0b1220; border: 1px solid #1e293b; border-radius: 4px; padding: 1px 5px; font-size: 12px; color: #fbbf24; }
+  .task-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 16px; }
+  .task { background: linear-gradient(160deg, #0f172a, #131f36); border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .task h4 { font-size: 14px; color: #f8fafc; margin-bottom: 8px; display: flex; gap: 8px; align-items: baseline; }
+  .task h4 em { font-style: normal; font-size: 11px; color: #0ea5e9; background: rgba(14,165,233,.14); padding: 1px 7px; border-radius: 999px; }
+  .task p { color: #94a3b8; font-size: 12.5px; line-height: 1.8; }
+  .task p b { color: #fbbf24; }
+
+  .bigbox { background: #08111f; border: 1px solid #16233b; border-radius: 12px; padding: 14px; text-align: center; }
+  .bigbox .k { font-size: 12px; color: #64748b; }
+  .bigbox .v { font-family: ui-monospace, Menlo, monospace; font-size: 46px; font-weight: 700; color: #38bdf8; line-height: 1.2; }
+  .bigbox .v .u { font-size: 18px; color: #64748b; margin-left: 4px; }
+  .bigbox .st { font-size: 13px; color: #94a3b8; margin-top: 2px; min-height: 20px; }
+
+  .fullscreen-bar { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+  .fullscreen-bar button { padding: 4px 10px; border-radius: 6px; font-size: 11px; color: #94a3b8; }
+
+  .cv-title { font-size: 11px; color: #64748b; margin: 10px 0 4px; display: flex; justify-content: space-between; }
+  .cv-title b { color: #94a3b8; font-weight: 500; }
+
+  @media (max-width: 640px) {
+    .exp-wrap { padding: 0 10px 30px; }
+    .exp-wrap h2 { font-size: 19px; }
+    .bigbox .v { font-size: 34px; }
+    .ro .v { font-size: 19px; }
+  }
+</style>
+<script src="protect.js"></script>
+<script src="auth-check.js?build=20261204-sonar"></script>
+</head>
+<body>
+<header class="header">
+  <div class="logo">物理虚拟实验平台</div>
+  <nav class="nav">
+    <a href="experiments.html">实验目录</a>
+    <a href="index.html">首页</a>
+  </nav>
+</header>
+
+<div class="exp-wrap">
+  <h2>声呐 · 用一声"啾"把房间量一遍</h2>
+  <p class="sub">拍手那一套的盲区是 <b>3.4 m</b>——墙太近，回波和拍手粘成一声，分不开。声呐换了个办法：<b>不拍手，发一串 3 ms 的"啾"（频率从 1.6 kHz 一路扫到 5.0 kHz）</b>。<br>波形是我们自己定的，所以能在录音里<b>拿着样板去找它自己</b>（匹配滤波）——回波弱到只有直达声的几十分之一也认得出来；啾又短，<b>盲区一下压到 0.8 m</b>。回波晚到 <code>Δt</code>，墙就在 <code>d = v·Δt/2</code> 那么远。</p>
+
+  <div class="devbar">
+    <button id="btnMic" class="primary">▶ 打开麦克风</button>
+    <button id="btnScan" disabled>◎ 开始扫描</button>
+    <button id="btnShot" class="sm ghost" disabled>发一声</button>
+    <span class="status"><i class="dot" id="dot"></i><span id="micStatus">未开启</span></span>
+    <span class="mono" id="devInfo"></span>
+    <span style="flex:1"></span>
+    <label class="f">室温 <input type="number" id="inpT" value="20" min="-10" max="45" step="1"> ℃</label>
+  </div>
+  <div class="warnbox" id="warnBox"></div>
+
+  <div class="main-card" id="mainCard">
+    <div class="fullscreen-bar">
+      <button onclick="doFullscreen()">▣ 全屏（投影用）</button>
+    </div>
+
+    <div class="steps">
+      <span class="st now" id="st1"><i>1</i>开扬声器、别戴耳机</span>
+      <span class="st" id="st2"><i>2</i>对着墙扫</span>
+      <span class="st" id="st3"><i>3</i>数回波、量距离</span>
+    </div>
+
+    <div class="bigbox">
+      <div class="k">最近一面墙（这一次扫到的）</div>
+      <div class="v" id="dNow">--<span class="u">m</span></div>
+      <div class="st" id="dSt">打开麦克风，点"开始扫描"</div>
+    </div>
+
+    <div class="readouts">
+      <div class="ro hl"><div class="k">这次听到的回波</div><div class="v" id="nNow">--<small>个</small></div></div>
+      <div class="ro"><div class="k">最响的那面墙比直达声弱</div><div class="v" id="dbNow">--<small>dB</small></div></div>
+      <div class="ro am"><div class="k">盲区（算出来的）</div><div class="v" id="blindNow">0.77<small>m</small></div></div>
+      <div class="ro ok"><div class="k">扫了 / 有回波</div><div class="v" id="cntNow" style="font-size:17px">--</div></div>
+    </div>
+
+    <div class="cv-title"><b>A 型显示</b><span>横轴 = 距离（m），竖线越高 = 回波越响</span></div>
+    <canvas id="cvA" height="150"></canvas>
+
+    <div class="cv-title"><b>距离–时间图</b><span>每扫一次画一行；手慢慢转手机，看回波怎么跑</span></div>
+    <canvas id="cvFall" height="170"></canvas>
+
+    <div class="hintbar" id="hint">还没开麦克风。先<b>把手机扬声器打开、音量调到一半以上</b>（戴耳机就没有"直达声"了，页面会报"没听到自己发的那一声"）。</div>
+
+    <table class="tbl" id="tblRows">
+      <thead><tr><th style="width:64px">第几次</th><th style="width:70px">回波</th><th>距离（由近到远）</th><th style="width:90px">最响那面</th></tr></thead>
+      <tbody><tr><td colspan="4" class="rec-empty">还没有扫描记录。点"开始扫描"，手机就会每 0.25 s 发一声"啾"。</td></tr></tbody>
+    </table>
+    <div class="row">
+      <button id="btnClear" class="sm ghost">清空记录</button>
+      <span class="mono" style="font-size:11px;color:#64748b">房间里每堵墙都会给一个回波——这不是 bug，是声呐的本职工作：它只管"多远"，不管"是什么"。</span>
+    </div>
+  </div>
+
+  <div class="info-grid">
+    <div class="info-card">
+      <h3>怎么做（照着走 4 步）</h3>
+      <ol>
+        <li><b>开扬声器</b>，音量 50%~80%。<b>别戴耳机</b>：耳机一戴，扬声器到麦克风的那条"直达声"就没了，页面找不到时间零点</li>
+        <li>点"打开麦克风"→"开始扫描"。手机<b>平举，屏幕朝上</b>，先对着教室后墙</li>
+        <li>看 A 型显示：竖线在哪，墙就在哪。<b>用卷尺量一下同一面墙</b>，对一对</li>
+        <li>慢慢<b>转身 90°</b>，回波会从"3 m 一根"变成"1.2 m 一根"——距离–时间图上看得最清楚</li>
+      </ol>
+      <p style="margin-top:8px;color:#64748b">录音只在这台设备的浏览器内存里，<b>不保存、不上传</b>。</p>
+    </div>
+    <div class="info-card">
+      <h3>四个关键点</h3>
+      <p><strong>为什么是 2d 不是 d？</strong>声音跑过去还要跑回来，一共走了 <code>2d</code>，所以 <code>d = v·Δt/2</code>。和拍手测距同一个式子，只是"拍手"换成了"啾"。</p>
+      <p style="margin-top:8px"><strong>为什么用"啾"不用拍手？</strong>拍手是宽带的"啪"，我们只知道它"响了一下"，不知道它长什么样，只能用包络找峰；20 ms 内分不开 → 盲区 3.4 m。啾的波形是我们自己写的，可以<b>逐点比对</b>，弱回波也认得出，3 ms 的宽度把盲区压到 0.8 m。</p>
+      <p style="margin-top:8px"><strong>为什么水下用声呐、不用雷达？</strong>海水导电，电磁波进去几米就被吸收光了；声波在海水中能传几十上百公里。所以潜艇、鱼探、测深仪全用声。</p>
+      <p style="margin-top:8px"><strong>为什么手机发不出真正的超声？</strong>手机扬声器到 18~20 kHz 就衰得厉害，这一版用 1.6~5.0 kHz 的<b>可听声</b>。真正的声呐用 50~200 kHz 超声：分辨率高、不吵人，代价是衰减快、只能看近处。</p>
+    </div>
+  </div>
+
+  <div class="task-grid">
+    <div class="task">
+      <h4><em>任务 1</em>量一面墙，用卷尺对答案</h4>
+      <p>手机平举对着后墙，读 A 型显示上最靠左的那根竖线。再用卷尺量同一面墙。<b>差多少？</b>差 10 cm 以内，说明这套算法干活是靠谱的。差得多，先看是不是量错了墙（门框、柜子、同学的后背都会给回波）。</p>
+    </div>
+    <div class="task">
+      <h4><em>任务 2</em>慢慢转身，画一张"房间地图"</h4>
+      <p>从后墙开始，每转 30° 停 2 秒。把每回最靠左的距离记下来，画成一张俯视图——<b>你就用一声"啾"把教室量了一遍</b>。这正是鱼探仪和倒车雷达在做的事。</p>
+    </div>
+    <div class="task">
+      <h4><em>任务 3</em>软东西会"吃"声音</h4>
+      <p>对着墙扫一次，再把一件厚棉衣（或书包、窗帘）挂在手机和墙之间扫一次。<b>回波弱了多少 dB？</b>弱到某个程度，页面就不认它了——这就是"吸声"。音乐教室的墙为什么贴软包？</p>
+    </div>
+    <div class="task">
+      <h4><em>任务 4</em>算一算盲区和分辨率</h4>
+      <p>盲区 ≈ <code>v·T/2</code>（T = 0.003 s）→ 0.51 m，加上 1.5 ms 保护窗实际 0.77 m。分辨率 ≈ <code>v/(2B)</code>（B = 5.0−1.6 = 3.4 kHz）→ 5 cm。<b>想让盲区再小一半，T 该改成多少？</b>但 T 一短，回波能量就少，远处就测不到了——这就是工程上的取舍。</p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==== 常量 ==== */
+var PING = { durMs: 3, f0: 1600, f1: 5000 };   // 发出去的那串"啾"
+var V_DEFAULT = 343;
+
+/* ==== 算法（与 tools/sensor_lab/sonar_algo.js 逐字节相同） ==== */
+/* ==== SONAR ALGO BEGIN ==== */
+var SN_V = 343;                     // 声速 m/s（20 ℃ 空气）
+
+/** 线性调频「啾」：Hanning 包络，避免起止的"咔"声 */
+function snChirp(fs, durMs, f0, f1) {
+  var n = Math.max(8, Math.round(fs * durMs / 1000));
+  var x = new Float32Array(n), ph = 0;
+  for (var i = 0; i < n; i++) {
+    var u = n > 1 ? i / (n - 1) : 0;
+    var f = f0 + (f1 - f0) * u;
+    ph += 2 * Math.PI * f / fs;
+    x[i] = Math.sin(ph) * (0.5 - 0.5 * Math.cos(2 * Math.PI * u));
+  }
+  return x;
+}
+
+/** 盒式低通 + 抽取（48k → 12k 足够处理 5 kHz 的啾） */
+function snDecimate(x, f) {
+  var m = Math.floor(x.length / f), y = new Float32Array(m);
+  for (var i = 0; i < m; i++) {
+    var s = 0;
+    for (var k = 0; k < f; k++) s += x[i * f + k];
+    y[i] = s / f;
+  }
+  return y;
+}
+
+/**
+ * 归一化互相关 + 同步算出每个位置的局部能量
+ * @returns {c, e}：c 为相关系数（−1..1），e 为对应窗口的均方值（能量的度量）
+ */
+function snCorr(y, tpl) {
+  var n = y.length - tpl.length + 1;
+  if (n <= 0) return null;
+  var L = tpl.length, et = 0, i;
+  for (i = 0; i < L; i++) et += tpl[i] * tpl[i];
+  if (et <= 0) return null;
+  var c = new Float32Array(n), e = new Float32Array(n), acc = 0;
+  for (i = 0; i < L; i++) acc += y[i] * y[i];
+  for (var s = 0; s < n; s++) {
+    if (s > 0) acc += y[s + L - 1] * y[s + L - 1] - y[s - 1] * y[s - 1];
+    var ee = Math.max(acc, 0) / L;
+    e[s] = ee;
+    var sum = 0;
+    for (var j = 0; j < L; j++) sum += y[s + j] * tpl[j];
+    c[s] = ee > 1e-12 ? sum / Math.sqrt(acc * et) : 0;
+  }
+  return { c: c, e: e };
+}
+
+/** 取 |c| 的局部极大，按高度排序，峰间至少隔 minGap 个样本 */
+function snPeaks(c, minGap, thr) {
+  var out = [], i, k;
+  for (i = 1; i + 1 < c.length; i++) {
+    var a = Math.abs(c[i]);
+    if (a < thr) continue;
+    if (a >= Math.abs(c[i - 1]) && a >= Math.abs(c[i + 1])) out.push({ i: i, v: a });
+  }
+  out.sort(function (p, q) { return q.v - p.v; });
+  var keep = [];
+  for (i = 0; i < out.length; i++) {
+    var ok = true;
+    for (k = 0; k < keep.length; k++) {
+      if (Math.abs(out[i].i - keep[k].i) < minGap) { ok = false; break; }
+    }
+    if (ok) keep.push(out[i]);
+    if (keep.length >= 16) break;
+  }
+  keep.sort(function (p, q) { return p.i - q.i; });
+  return keep;
+}
+
+/**
+ * 分析一段录音，找回波
+ * @param y     录音（原始采样率 fs）
+ * @param fs    采样率
+ * @param opt   {durMs, f0, f1, fsd, v}
+ * @returns {ok, fsd, peaks:[{i,lag,dist,ncc,db}], direct, corr, energy, blind}
+ */
+function snAnalyse(y, fs, opt) {
+  opt = opt || {};
+  var durMs = opt.durMs || 3, f0 = opt.f0 || 1600, f1 = opt.f1 || 5000;
+  var fsd = opt.fsd || 12000, v = opt.v || SN_V;
+  var factor = Math.max(1, Math.round(fs / fsd));
+  var dec = snDecimate(y, factor);
+  fsd = fs / factor;
+  var tpl = snChirp(fsd, durMs, f0, f1);
+  var ce = snCorr(dec, tpl);
+  // 盲区只跟"啾有多长"和声速有关，跟找不找得到回波无关 —— 先算好，
+  // 否则某一声没扫到东西时，界面上的盲区会莫名其妙变成 0.00
+  var blindS = (durMs / 1000 + 0.0015) * fsd;
+  var out = { ok: false, fsd: fsd, peaks: [], direct: -1,
+              blind: v * (blindS / fsd) / 2, corr: null, energy: null, tpl: tpl };
+  if (!ce) return out;
+  var c = ce.c, en = ce.e;
+  out.corr = c; out.energy = en;
+
+  var minGap = Math.max(3, Math.round(0.0009 * fsd));      // 0.9 ms（≈0.15 m）内的峰算同一个
+  var raw = snPeaks(c, minGap, 0.32);
+
+  // 直达声：**最早**那个"够强"的峰——最短路径一定先到。
+  // 不能只取全场最大：手机扬声器和麦克风挨在一起，直达声常常被削波，
+  // 相关峰反而比墙的回波矮，一取最大就把零点挪到墙上了，全部距离会一起偏。
+  var bv = 0, i;
+  for (i = 0; i < raw.length; i++) if (raw[i].v > bv) bv = raw[i].v;
+  if (bv < 0.5) return out;                                // 连自己发的那一声都没听到
+  var need = Math.max(0.5, 0.72 * bv), best = -1;
+  for (i = 0; i < raw.length; i++) if (raw[i].v >= need) { best = raw[i].i; break; }
+  if (best < 0) return out;
+
+  // 底噪水位：全段能量的中位数（结实、不被个别大峰带偏）
+  var samp = [];
+  for (i = 0; i < en.length; i += 7) samp.push(en[i]);
+  samp.sort(function (a, b) { return a - b; });
+  var eFloor = Math.max(samp[samp.length >> 1] || 0, 1e-12);
+  out.floorDb = 10 * Math.log10(eFloor);
+  // 我发的那一声必须明显高过屋子里的底噪（+12 dB），否则这一段里根本没"我"的声音
+  if (en[best] < eFloor * 16) { out.direct = -1; return out; }
+  out.direct = best;
+
+  var eMax = Math.max(en[best], 1e-12);
+  // 两条闸门：既要高过底噪 6 dB（不是噪声凑出来的），也不能比直达声弱太多（34 dB 以外不可信）
+  var eGate = Math.max(eFloor * 4, eMax * 4e-4);
+
+  for (i = 0; i < raw.length; i++) {
+    var lag = raw[i].i - best;
+    if (lag < blindS) continue;                            // 直达声自身和盲区内的
+    if (en[raw[i].i] < eGate) continue;                    // 太安静：那是噪声凑出来的相关峰
+    out.peaks.push({
+      i: raw[i].i, lag: lag, dist: v * (lag / fsd) / 2,
+      ncc: raw[i].v,
+      db: 10 * Math.log10(Math.max(en[raw[i].i], 1e-12) / eMax)
+    });
+  }
+  out.peaks.sort(function (a, b) { return a.dist - b.dist; });
+  if (out.peaks.length > 8) out.peaks.length = 8;
+  out.ok = out.peaks.length > 0;
+  return out;
+}
+/* ==== SONAR ALGO END ==== */
+
+/* ==== 页面状态 ==== */
+var ctx = null, stream = null, proc = null, sink = null, micOn = false;
+var pingBuf = null, pingGain = null;
+var ring = null, ringLen = 0, ringPos = 0, total = 0;
+var scanMs = 250, timer = null, scanning = false;
+var pending = [], warmUntil = 0;
+var scans = [];          // 每次扫描一行 {n, peaks, ok}
+var rows = [];           // 只记有回波的那些，给表格用
+var shots = 0, hits = 0;
+var lastResult = null;   // 最近一次分析（可能是空的）
+var lastHit = null;      // 最近一次"真的看到回波"——A 型显示画它，免得一闪就没
+var missRun = 0;         // 连续几声连直达声都没听到（偶尔一声落空不算数）
+
+var el = function (id) { return document.getElementById(id); };
+
+function tC() {                       // 0 ℃ 不能被 || 吃成 20 ℃（冰水实验要用）
+  var v = parseFloat(el('inpT').value);
+  return isFinite(v) ? v : 20;
+}
+function vNow() { return 331.4 + 0.6 * tC(); }
+
+function showWarn(t) {
+  var w = el('warnBox');
+  if (!t) { w.style.display = 'none'; w.innerHTML = ''; return; }
+  w.style.display = 'block'; w.innerHTML = t;
+}
+function setHint(html, warn) {
+  var h = el('hint');
+  h.innerHTML = html;
+  h.className = 'hintbar' + (warn ? ' warn' : '');
+}
+
+/* ==== 麦克风 ==== */
+function openMic() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showWarn('这个浏览器不给用麦克风（需要 https 或 localhost）。换成 Chrome / Safari 再试。');
+    return;
+  }
+  // 回声消除必须关掉：它会把我们自己发出去的那声"啾"当成回声消掉，
+  // 那样连时间零点都没有了，整页数据全废。
+  var cons = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } };
+  navigator.mediaDevices.getUserMedia(cons).then(function (s) {
+    stream = s;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+    ctx.resume();
+    var src = ctx.createMediaStreamSource(stream);
+    proc = ctx.createScriptProcessor(4096, 1, 1);
+    ringLen = Math.ceil(ctx.sampleRate * 0.6);
+    ring = new Float32Array(ringLen);
+    proc.onaudioprocess = onBlock;
+    sink = ctx.createGain();
+    sink.gain.value = 0;                   // 0 增益也必须接出去，否则整个音频图不跑
+    src.connect(proc);
+    proc.connect(sink);
+    sink.connect(ctx.destination);
+
+    pingBuf = ctx.createBuffer(1, Math.round(ctx.sampleRate * PING.durMs / 1000), ctx.sampleRate);
+    var d = pingBuf.getChannelData(0);
+    var ch = snChirp(ctx.sampleRate, PING.durMs, PING.f0, PING.f1);
+    for (var i = 0; i < d.length; i++) d[i] = ch[i] * 0.9;
+    pingGain = ctx.createGain();
+    pingGain.gain.value = 0.85;
+    pingGain.connect(ctx.destination);
+
+    micOn = true;
+    el('btnMic').disabled = true;
+    el('btnMic').textContent = '✓ 麦克风已开';
+    el('btnScan').disabled = false;
+    el('btnShot').disabled = false;
+    el('dot').className = 'dot on';
+    el('micStatus').textContent = '麦克风已开';
+    el('devInfo').textContent = ctx.sampleRate + ' Hz · 啾 ' + PING.durMs + ' ms · ' +
+      PING.f0 + '→' + PING.f1 + ' Hz';
+    el('st1').className = 'st done';
+    el('st2').className = 'st now';
+    setHint('已经能听见自己了。<b>点"开始扫描"</b>，手机每 ' + scanMs + ' ms 发一声"啾"。', false);
+  }).catch(function (e) {
+    showWarn('麦克风没打开：' + (e && e.name ? e.name : e) + '。' +
+      '如果是权限问题，点地址栏左边的锁图标，把麦克风改成"允许"，刷新再试。');
+  });
+}
+
+function onBlock(e) {
+  var ch = e.inputBuffer.getChannelData(0);
+  for (var i = 0; i < ch.length; i++) {
+    ring[ringPos] = ch[i];
+    ringPos = (ringPos + 1) % ringLen;
+  }
+  total += ch.length;
+}
+
+/* ==== 发一声 ==== */
+function fire() {
+  if (!ctx || !pingBuf) return;
+  if (total < ctx.sampleRate * 0.15) return;         // 环形缓冲还没填够
+  var s = ctx.createBufferSource();
+  s.buffer = pingBuf;
+  s.connect(pingGain);
+  s.start();
+  shots++;
+  pending.push(total);
+}
+
+/* ==== 收：把这一段取出来分析 ==== */
+function pump() {
+  if (!ctx) return;
+  var fs = ctx.sampleRate;
+  var back = Math.round(0.02 * fs), span = Math.round(0.18 * fs);
+  while (pending.length && total - pending[0] >= Math.round(0.16 * fs)) {
+    var fireAt = pending.shift();
+    var start = fireAt - back;
+    if (start < 0 || total - start < span) continue;
+    var buf = new Float32Array(span), idx;
+    for (var i = 0; i < span; i++) {
+      idx = ((start + i) % ringLen + ringLen) % ringLen;
+      buf[i] = ring[idx];
+    }
+    var r = snAnalyse(buf, fs, { durMs: PING.durMs, f0: PING.f0, f1: PING.f1, v: vNow() });
+    accept(r);
+  }
+}
+
+function accept(r) {
+  lastResult = r;
+  if (r.ok) lastHit = r;
+  el('blindNow').innerHTML = r.blind.toFixed(2) + '<small>m</small>';
+  if (r.ok) hits++;
+  if (r.direct >= 0) missRun = 0; else missRun++;
+  scans.push({ ok: r.ok, peaks: r.peaks || [], blind: r.blind, direct: r.direct });
+  if (scans.length > 90) scans.shift();
+  if (r.ok) {
+    rows.push({ n: shots, peaks: r.peaks });
+    if (rows.length > 12) rows.shift();
+    el('dNow').innerHTML = r.peaks[0].dist.toFixed(2) + '<span class="u">m</span>';
+    el('dSt').textContent = r.peaks.length === 1
+      ? '这一面墙离你 ' + r.peaks[0].dist.toFixed(2) + ' m'
+      : '最近的墙 ' + r.peaks[0].dist.toFixed(2) + ' m，另外还有 ' + (r.peaks.length - 1) + ' 个回波';
+    el('nNow').innerHTML = r.peaks.length + '<small>个</small>';
+    el('dbNow').innerHTML = r.peaks[0].db.toFixed(0) + '<small>dB</small>';
+    el('st3').className = 'st done';
+  } else if (r.direct >= 0) {
+    el('nNow').innerHTML = '0<small>个</small>';
+    el('dSt').textContent = '这一声没回波（对着窗户、走廊尽头会这样）；上面的读数是刚才最近的一面墙';
+  } else {
+    el('dSt').textContent = missRun >= 3
+      ? '连着 ' + missRun + ' 声都没听到自己发的那一声——音量调大、别戴耳机'
+      : '这一声落空了，等下一声';
+  }
+  el('cntNow').textContent = shots + ' / ' + hits;
+  renderRows();
+  drawA();
+  drawFall();
+}
+
+/* ==== 表格 ==== */
+function renderRows() {
+  var tb = el('tblRows').getElementsByTagName('tbody')[0];
+  if (!rows.length) {
+    tb.innerHTML = '<tr><td colspan="4" class="rec-empty">还没有扫描记录。点"开始扫描"，手机就会每 ' +
+      scanMs + ' ms 发一声"啾"。</td></tr>';
+    return;
+  }
+  var html = '';
+  for (var i = rows.length - 1; i >= 0; i--) {
+    var r = rows[i];
+    var ds = [];
+    for (var k = 0; k < r.peaks.length; k++) ds.push(r.peaks[k].dist.toFixed(2));
+    html += '<tr><td class="num">第 ' + r.n + ' 声</td><td class="num">' + r.peaks.length +
+      '</td><td class="num"><b>' + ds.join('</b> · <b>') + '</b> m</td><td class="num">' +
+      r.peaks[0].db.toFixed(0) + ' dB</td></tr>';
+  }
+  tb.innerHTML = html;
+}
+
+/* ==== 画：A 型显示 ==== */
+function drawA() {
+  var cv = el('cvA'), dpr = window.devicePixelRatio || 1;
+  var w = cv.clientWidth, h = 150;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  var g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = '#05070d'; g.fillRect(0, 0, w, h);
+
+  var maxD = 8;
+  var r = lastHit || lastResult;
+  if (r && r.peaks && r.peaks.length) {
+    maxD = Math.max(4, Math.min(20, r.peaks[r.peaks.length - 1].dist + 1.2));
+  }
+  var padL = 34, padR = 12, padB = 22, padT = 14;
+  var x0 = padL, x1 = w - padR, y0 = padT, y1 = h - padB;
+  var X = function (d) { return x0 + (x1 - x0) * d / maxD; };
+
+  // 网格
+  g.strokeStyle = '#16233b'; g.lineWidth = 1;
+  var step = maxD <= 6 ? 1 : (maxD <= 12 ? 2 : 4);
+  for (var d = 0; d <= maxD + 0.001; d += step) {
+    g.beginPath(); g.moveTo(X(d), y0); g.lineTo(X(d), y1); g.stroke();
+    g.fillStyle = '#475569'; g.font = '10px ui-monospace, Menlo, monospace';
+    g.textAlign = 'center'; g.fillText(d + '', X(d), h - 8);
+  }
+  g.fillStyle = '#475569'; g.textAlign = 'left';
+  g.fillText('m', x1 + 1, h - 8);
+
+  // 盲区阴影
+  if (r && r.blind > 0) {
+    g.fillStyle = 'rgba(239,68,68,.10)';
+    g.fillRect(x0, y0, X(Math.min(r.blind, maxD)) - x0, y1 - y0);
+    g.fillStyle = 'rgba(239,68,68,.55)'; g.font = '10px sans-serif'; g.textAlign = 'left';
+    g.fillText('盲区 ' + r.blind.toFixed(1) + 'm', x0 + 3, y1 - 4);
+  }
+
+  // 直达声基线
+  if (r) {
+    g.strokeStyle = 'rgba(148,163,184,.25)'; g.setLineDash([4, 4]);
+    g.beginPath(); g.moveTo(x0, y1); g.lineTo(x1, y1); g.stroke();
+    g.setLineDash([]);
+  }
+
+  // 回波竖线
+  if (r && r.peaks) {
+    for (var i = 0; i < r.peaks.length; i++) {
+      var p = r.peaks[i], x = X(p.dist);
+      var frac = Math.max(0.12, Math.min(1, (p.db + 34) / 34));
+      var top = y1 - (y1 - y0) * frac;
+      var grd = g.createLinearGradient(0, top, 0, y1);
+      grd.addColorStop(0, 'rgba(56,189,248,.95)');
+      grd.addColorStop(1, 'rgba(56,189,248,.12)');
+      g.strokeStyle = grd; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(x, y1); g.lineTo(x, top); g.stroke();
+      g.fillStyle = p.db > -12 ? '#4ade80' : '#38bdf8';
+      g.beginPath(); g.arc(x, top, 3, 0, 6.284); g.fill();
+      g.fillStyle = '#cbd5e1'; g.font = '11px ui-monospace, Menlo, monospace'; g.textAlign = 'center';
+      g.fillText(p.dist.toFixed(2), x, top - 7);
+    }
+  }
+}
+
+/* ==== 画：距离–时间图 ==== */
+function drawFall() {
+  var cv = el('cvFall'), dpr = window.devicePixelRatio || 1;
+  var w = cv.clientWidth, h = 170;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  var g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = '#05070d'; g.fillRect(0, 0, w, h);
+
+  var maxD = 8;
+  for (var i = 0; i < scans.length; i++) {
+    var pk = scans[i].peaks;
+    for (var k = 0; k < pk.length; k++) maxD = Math.max(maxD, pk[k].dist + 0.6);
+  }
+  maxD = Math.min(20, Math.max(4, maxD));
+  var padL = 34, padR = 12, padB = 20, padT = 8;
+  var x0 = padL, x1 = w - padR, y0 = padT, y1 = h - padB;
+  var X = function (d) { return x0 + (x1 - x0) * d / maxD; };
+
+  g.strokeStyle = '#16233b';
+  var step = maxD <= 6 ? 1 : (maxD <= 12 ? 2 : 4);
+  for (var d = 0; d <= maxD + 0.001; d += step) {
+    g.beginPath(); g.moveTo(X(d), y0); g.lineTo(X(d), y1); g.stroke();
+    g.fillStyle = '#475569'; g.font = '10px ui-monospace, Menlo, monospace';
+    g.textAlign = 'center'; g.fillText(d + '', X(d), h - 6);
+  }
+
+  if (!scans.length) return;              // 没扫过：只留网格，别去读 scans[0]
+  var N = Math.min(scans.length, 60);
+  var rowH = (y1 - y0) / N;
+  for (var s = 0; s < N; s++) {
+    var sc = scans[scans.length - N + s];       // 越新越靠下
+    var y = y1 - rowH * (N - 1 - s) - rowH / 2;
+    for (var j = 0; j < sc.peaks.length; j++) {
+      var p = sc.peaks[j];
+      var frac = Math.max(0.10, Math.min(1, (p.db + 34) / 34));
+      g.fillStyle = 'rgba(56,189,248,' + (0.20 + 0.75 * frac).toFixed(2) + ')';
+      g.beginPath(); g.arc(X(p.dist), y, 1.6 + 2.2 * frac, 0, 6.284); g.fill();
+    }
+    if (sc.ok) {
+      g.fillStyle = 'rgba(56,189,248,.22)';
+      g.fillRect(X(sc.peaks[0].dist) - 0.5, y - rowH / 2, 1, rowH);
+    }
+  }
+  g.fillStyle = '#334155'; g.font = '10px sans-serif'; g.textAlign = 'left';
+  g.fillText('↑ 早', 2, y1 - 2);
+  g.fillText('晚 ↓', 2, y0 + 10);
+}
+
+/* ==== 扫描循环 ==== */
+function tick() {
+  if (!scanning) return;
+  if (total / (ctx ? ctx.sampleRate : 48000) < 0.8) return;    // 开麦后先让它听一会儿底噪
+  fire();
+  pump();
+}
+function startScan() {
+  if (!micOn) return;
+  scanning = true;
+  el('btnScan').textContent = '■ 停止';
+  el('btnScan').classList.remove('primary');
+  el('st2').className = 'st done';
+  setHint('<b>正在扫。</b>扬声器在发"啾"，每 ' + scanMs + ' ms 一声。对着墙读最靠左的竖线。', false);
+  timer = setInterval(tick, scanMs);
+}
+function stopScan() {
+  scanning = false;
+  if (timer) { clearInterval(timer); timer = null; }
+  el('btnScan').textContent = '◎ 开始扫描';
+  el('btnScan').classList.add('primary');
+}
+
+/* ==== 按钮 ==== */
+el('btnMic').addEventListener('click', openMic);
+el('btnScan').addEventListener('click', function () { scanning ? stopScan() : startScan(); });
+el('btnShot').addEventListener('click', function () { fire(); setTimeout(pump, 200); });
+el('btnClear').addEventListener('click', function () {
+  rows = []; scans = []; shots = 0; hits = 0; lastResult = null; lastHit = null;
+  el('nNow').innerHTML = '--<small>个</small>';
+  el('dNow').innerHTML = '--<span class="u">m</span>';
+  el('dbNow').innerHTML = '--<small>dB</small>';
+  el('cntNow').textContent = '--';
+  el('dSt').textContent = '记录已清空，接着扫';
+  renderRows(); drawA(); drawFall();
+});
+window.addEventListener('resize', function () { drawA(); drawFall(); });
+
+function doFullscreen() {
+  var c = el('mainCard');
+  if (!document.fullscreenElement) { c.requestFullscreen && c.requestFullscreen(); }
+  else { document.exitFullscreen && document.exitFullscreen(); }
+}
+
+// 给自动化测试用的钩子（真机上不显示）
+window.__sonar = {
+  get blind() { return lastResult ? lastResult.blind : 0; },
+  get scans() { return scans.length; },
+  get rows() { return rows.map(function (r) { return { n: r.n, peaks: r.peaks.map(function (p) { return { d: p.dist, db: p.db }; }) }; }); },
+  get hits() { return hits; },
+  get last() { return lastResult ? { ok: lastResult.ok, direct: lastResult.direct, peaks: lastResult.peaks } : null; },
+  get fs() { return ctx ? ctx.sampleRate : 0; },
+  fire: fire
+};
+
+renderRows(); drawA(); drawFall();
+</script>
+</body>
+</html>
