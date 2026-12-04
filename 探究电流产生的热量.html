@@ -246,6 +246,10 @@
                 <div class="chips" id="chipR2b"></div>
               </div>
               <div class="prow">
+                <span class="lb">加热时长（到点自动停）</span>
+                <div class="chips no-lock" id="chipLimit"></div>
+              </div>
+              <div class="prow">
                 <span class="lb">电源（3 节干电池）</span>
                 <span class="val">4.5 V</span>
               </div>
@@ -255,7 +259,7 @@
               </div>
               <div class="prow" style="margin-bottom:2px">
                 <span class="lb">通电时间</span>
-                <span class="val"><span id="timeVal">0.0</span> s</span>
+                <span class="val"><span id="timeVal">0.0</span> s<span id="limitVal"></span></span>
               </div>
             </div>
           </div>
@@ -356,6 +360,8 @@
     I: { L: 0, R: 0, P: 0 },
     P: { L: 0, R: 0, P: 0 },
     lastI: { L: 0, R: 0, P: 0 },
+    limit: 0,                     // 加热时长设定（秒）；0 = 不限，到点自动断开开关
+    hitLimit: false,              // 这一拍是否刚刚自动停止（用于面板提示与按钮文字）
     peak: { L: null, R: null },   // 断开开关那一刻的液面差：断电后再点记录时，用它保证 h 与 t 是同一时刻
     records: [],
     zoom: 1,
@@ -495,6 +501,8 @@
   function resetRun(clearWires) {
     S.closed = false;
     S.t = 0; S.Q.L = 0; S.Q.R = 0;
+    S.limit = S.limit || 0;       // 设定好的加热时长要留住，复位只清这一次的通电过程
+    S.hitLimit = false;
     S.lastI.L = 0; S.lastI.R = 0; S.lastI.P = 0;
     S.peak.L = null; S.peak.R = null;
     COMPS.sw.params.closed = false;
@@ -520,6 +528,99 @@
   function flash(msg) {
     S.toast = msg;
     S.toastT = 2.2;
+  }
+
+  /* ================= 加热倒计时 ================= */
+  // 到点自动停的做法和「手点断开开关」完全一样：固化液面峰值 → 断电冷却。
+  // 不另开一条停止路径，数据、曲线、记录时机才不会两套。
+  function stopHeat(msg) {
+    if (!S.closed) return;
+    S.closed = false;
+    COMPS.sw.params.closed = false;
+    var hp = heat();
+    S.peak.L = hp.L; S.peak.R = hp.R;
+    solve();
+    syncUI();
+    if (msg) flash(msg);
+  }
+  var LIMIT_STEPS = [0, 5, 10, 15, 20, 30];
+  function limitLabel(v) { return v > 0 ? v + 's' : '不限'; }
+  function setLimit(v) {
+    // 把时长改得比「已经加热的时间」还短时，必须先复位这一次的读数，
+    // 否则一合闸就会立刻到点停下，看着像坏了。
+    var needReset = v > 0 && S.t > 0 && S.t >= v - 0.001;
+    S.limit = v;
+    S.hitLimit = false;
+    if (needReset) resetRun(false);
+    syncUI();
+    if (needReset) flash('已改为加热 ' + v + ' 秒：本次读数已复位，重新合闸计时');
+    else if (v > 0) flash('已设定加热 ' + v + ' 秒：到点自动停止加热');
+    else flash('已取消加热时长设定');
+  }
+  function cycleLimit() {
+    var i = LIMIT_STEPS.indexOf(S.limit);
+    setLimit(LIMIT_STEPS[(i + 1) % LIMIT_STEPS.length]);
+  }
+  function buildLimitChips() {
+    var el = $('chipLimit');
+    if (!el) return;
+    el.innerHTML = '';
+    LIMIT_STEPS.forEach(function (v) {
+      var b = document.createElement('button');
+      b.textContent = limitLabel(v);
+      if (v === S.limit) b.className = 'on';
+      b.onclick = function () { setLimit(v); };
+      el.appendChild(b);
+    });
+  }
+  // 画布上的那枚按钮（画在秒表正下方）：点一下 不限 → 5 → 10 → 15 → 20 → 30 循环
+  var CHIP_LOCAL = { x: -122, y: 170, w: 244, h: 30 };
+  function timerChipRect() {
+    var a = D.toWorld(COMPS.j, CHIP_LOCAL.x, CHIP_LOCAL.y);
+    var b = D.toWorld(COMPS.j, CHIP_LOCAL.x + CHIP_LOCAL.w, CHIP_LOCAL.y + CHIP_LOCAL.h);
+    return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+  }
+  function hitTimerChip(p) {
+    var r = timerChipRect();
+    return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+  }
+  // 秒表本身由绘制库负责，这里把「真实通电时间」交给它，让表针跟物理同步
+  function drawTimerChip() {
+    var r = timerChipRect();
+    var on = S.limit > 0;
+    var remain = on ? Math.max(0, S.limit - S.t) : 0;
+    var running = on && S.closed && powered();
+    var done = false, heatT = S.t;
+    if (on && !S.closed && S.t >= S.limit - 0.001 && S.t > 0) done = true;
+
+    var bg, bd, fg, txt;
+    if (!on) { bg = '#f8fafc'; bd = '#c6d3df'; fg = '#64748b'; }
+    else if (done) { bg = '#fff7ed'; bd = '#f5b552'; fg = '#b45309'; }
+    else if (running) { bg = '#e6fffb'; bd = '#4fd1c5'; fg = '#0b6a5e'; }
+    else { bg = '#eef7ff'; bd = '#8ec9e8'; fg = '#0b6a95'; }
+
+    if (!on) txt = '⏱ 点此设定加热时长';
+    else if (done) txt = '⏱ 已加热 ' + fmt2(heatT) + 's · 到点自动停止';
+    else if (running) txt = '⏱ 加热 ' + S.limit + 's · 还剩 ' + remain.toFixed(1) + 's';
+    else txt = '⏱ 加热 ' + S.limit + 's · 到点自动停';
+
+    ctx.save();
+    ctx.beginPath();
+    D.roundRect(ctx, r.x, r.y, r.w, r.h, 9);
+    ctx.fillStyle = bg; ctx.fill();
+    ctx.strokeStyle = bd; ctx.lineWidth = 1.2; ctx.stroke();
+    // 进度条：贴着底边，一眼看出离到点还有多远
+    if (on && running) {
+      var pw = Math.max(0, Math.min(1, S.t / S.limit)) * (r.w - 4);
+      ctx.beginPath();
+      D.roundRect(ctx, r.x + 2, r.y + r.h - 4.5, Math.max(2, pw), 2.8, 1.4);
+      ctx.fillStyle = '#17a2b8'; ctx.fill();
+    }
+    ctx.font = 'bold 12px -apple-system,"PingFang SC",sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = fg;
+    ctx.fillText(txt, r.x + r.w / 2, r.y + r.h / 2 - (on && running ? 1.5 : 0));
+    ctx.restore();
   }
 
   /* ================= 数据 ================= */
@@ -579,10 +680,14 @@
     buildChips($('chipR1'), R_CHOICES, P.R1, 'Ω', function (v) { cycleTo('R1', v); });
     buildChips($('chipR2'), R_CHOICES, P.R2, 'Ω', function (v) { cycleTo('R2', v); });
     buildChips($('chipR2b'), [0].concat(R_CHOICES), P.R2b, 'Ω', function (v) { cycleTo('R2b', v); });
-    document.querySelectorAll('.chips button').forEach(function (b) { b.disabled = S.closed; });
+    document.querySelectorAll('.chips:not(.no-lock) button').forEach(function (b) { b.disabled = S.closed; });
 
     $('swState').textContent = S.closed ? '闭合（通电中）' : '断开';
     $('timeVal').textContent = S.t.toFixed(1);
+    buildLimitChips();
+    $('limitVal').textContent = S.limit > 0
+      ? '（设定 ' + S.limit + 's' + (S.closed ? '，还剩 ' + Math.max(0, S.limit - S.t).toFixed(1) + 's' : '') + '）'
+      : '';
 
     var h = heat();
     var rows = [
@@ -895,10 +1000,18 @@
   }
   function jouleRec() {
     var h = heat();
+    var on = powered();
     return {
       levels: [Math.min(1, h.L / H_MAX), Math.min(1, h.R / H_MAX)],
       heightMm: [h.L, h.R],
       overRange: [h.L > H_MAX, h.R > H_MAX],
+      // 秒表读的是真实通电时间：表针与液面共用同一个 S.t，不会各走一套
+      watch: {
+        elapsed: S.t,
+        paused: !S.closed && S.t > 0,
+        started: S.t > 0,
+        heating: on
+      },
       boxes: [
         { p: S.P.L, i: S.I.L, R: COMPS.j.params.R1 },
         { p: S.P.R, i: S.I.R, R: COMPS.j.params.R2, pPar: S.P.P, iPar: S.I.P }
@@ -915,6 +1028,7 @@
     D.drawComponent(ctx, COMPS.bat, null);
     D.drawComponent(ctx, COMPS.sw, { closed: S.closed });
     D.drawComponent(ctx, COMPS.j, jouleRec(), { t: S.anim });
+    drawTimerChip();
     drawHotTerminal();
     drawWarning();
     drawToast();
@@ -997,6 +1111,34 @@
       lastWireHit = -1;
       S.drag = { c: t.key, i: t.idx, x: p.x, y: p.y, path: [{ x: t.p.x, y: t.p.y }] };
       try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
+      return;
+    }
+    // 秒表按键（暂停 / 复位）与倒计时按钮都压在演示器上，要先吃掉，别让它再落到「换电阻丝」上
+    var wa = D.jouleWatchAction(COMPS.j, p.x, p.y);
+    if (wa) {
+      lastWireHit = -1;
+      if (wa === 'pause') {
+        if (S.closed) {
+          stopHeat('已暂停：停止加热');
+        } else if (S.t > 0) {
+          if (S.limit > 0 && S.t >= S.limit - 0.001) {
+            flash('本次已加热满 ' + S.limit + ' 秒，先点「复位」再开始新一轮');
+            return;
+          }
+          S.closed = true; COMPS.sw.params.closed = true;
+          S.peak.L = null; S.peak.R = null;      // 继续加热，峰值作废
+          solve(); syncUI();
+          flash('继续加热');
+        }
+      } else {
+        resetRun(false);
+        flash('本次读数已复位');
+      }
+      return;
+    }
+    if (hitTimerChip(p)) {
+      lastWireHit = -1;
+      cycleLimit();
       return;
     }
     if (hitSwitch(p)) {
@@ -1145,6 +1287,18 @@
       S.t += dt;
       S.Q.L += S.P.L * dt;
       S.Q.R += S.P.R * dt;
+      // 到点：先把时间钉在设定值上（读数是整齐的 10.0s），再走和手动断电同一条停止路径
+      if (S.limit > 0 && S.t >= S.limit) {
+        S.t = S.limit;
+        S.closed = false;
+        COMPS.sw.params.closed = false;
+        var hp0 = heat();
+        S.peak.L = hp0.L; S.peak.R = hp0.R;
+        solve();
+        cooling = true;
+        forceUI = true;
+        flash('已加热满 ' + S.limit + ' 秒，自动停止加热');
+      }
     } else if (S.Q.L > 0.0001 || S.Q.R > 0.0001) {
       // 开关一断开，电阻丝不再放热，被加热的空气慢慢冷却，两管液面回落、最后相平
       var curH = K_HEAT * Math.max(S.Q.L, S.Q.R);
