@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>声学示波器 · 用手机看声音的波形（触发的秘密）- 真机声学实验</title>
+<meta name="description" content="用手机或电脑麦克风当示波器：拍手、音叉、人声的波形实时画出来。可调时基与触发电平、能冻结定格，直接读出周期与频率。初中物理《声音的特性》——响度看振幅、音调看疏密、音色看形状。">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif; background: var(--bg-darker); }
+  .exp-wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px 40px; }
+  .exp-wrap h2 { color: #e2e8f0; font-size: 24px; margin-bottom: 4px; }
+  .exp-wrap .sub { color: #94a3b8; font-size: 14px; margin-bottom: 18px; line-height: 1.75; }
+  .exp-wrap .sub b { color: #38bdf8; }
+
+  .header { position: fixed !important; top: 0; left: 0; right: 0; transition: transform .35s cubic-bezier(.4,0,.2,1); will-change: transform; z-index: 50; }
+  .header.hidden { transform: translateY(-100%); }
+  body { padding-top: 56px; transition: padding-top .35s cubic-bezier(.4,0,.2,1); }
+  body.header-hidden { padding-top: 0; }
+  @media (max-width: 768px) { body { padding-top: 48px; } }
+
+  .devbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px;
+            background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 10px 12px; }
+  .devbar .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #64748b; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #94a3b8; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block; }
+  .dot.on { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+  .warnbox { display: none; margin-bottom: 14px; background: #3f2408; border: 1px solid #92500f; color: #fbbf24;
+             border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.7; }
+
+  button { font-family: inherit; font-size: 13px; padding: 9px 16px; border-radius: 9px; cursor: pointer;
+           border: 1px solid #334155; background: #1e293b; color: #e2e8f0; transition: .15s; }
+  button:hover:not(:disabled) { background: #273449; border-color: #475569; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: #0ea5e9; font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+  button.ghost { background: transparent; }
+  button.sm { padding: 6px 11px; font-size: 12px; }
+  button.big { padding: 13px 26px; font-size: 15px; }
+  button.on { background: #fbbf24; border-color: #fbbf24; color: #3f2408; font-weight: 700; }
+  select, input[type=number], input[type=text] {
+    background: #0b1220; border: 1px solid #334155; color: #e2e8f0; border-radius: 8px;
+    padding: 7px 9px; font-family: inherit; font-size: 13px; }
+  label.f { font-size: 12px; color: #94a3b8; display: inline-flex; align-items: center; gap: 6px; }
+  input[type=range] { width: 130px; accent-color: #38bdf8; }
+
+  .main-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 16px; }
+  canvas { display: block; width: 100%; border-radius: 10px; background: #05070d; }
+
+  .readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; margin-top: 12px; }
+  .ro { background: #111c33; border: 1px solid #1e293b; border-radius: 10px; padding: 9px 11px; }
+  .ro .k { font-size: 11px; color: #64748b; }
+  .ro .v { font-size: 22px; font-weight: 600; font-family: ui-monospace, Menlo, monospace; margin-top: 2px; line-height: 1.15; }
+  .ro .v small { font-size: 11px; color: #94a3b8; font-weight: 400; margin-left: 2px; }
+  .ro.hl .v { color: #38bdf8; }
+  .ro.ok .v { color: #4ade80; font-size: 16px; }
+  .ro.warn .v { color: #fbbf24; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+
+  .hintbar { margin-top: 12px; background: #0a1424; border-left: 2px solid #38bdf8; border-radius: 0 8px 8px 0;
+             padding: 10px 12px; font-size: 12.5px; line-height: 1.85; color: #94a3b8; }
+  .hintbar b { color: #38bdf8; }
+  .hintbar.warn { border-left-color: #fbbf24; }
+  .hintbar.warn b { color: #fbbf24; }
+
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 800px) { .info-grid { grid-template-columns: 1fr; } }
+  .info-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .info-card h3 { color: #e2e8f0; font-size: 15px; margin-bottom: 10px; }
+  .info-card p, .info-card li { color: #94a3b8; font-size: 13px; line-height: 1.85; }
+  .info-card ul, .info-card ol { padding-left: 18px; }
+  .info-card strong { color: #38bdf8; }
+  .info-card code { background: #0b1220; border: 1px solid #1e293b; border-radius: 4px; padding: 1px 5px; font-size: 12px; color: #fbbf24; }
+  .task-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 16px; }
+  .task { background: linear-gradient(160deg, #0f172a, #131f36); border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .task h4 { font-size: 14px; color: #f8fafc; margin-bottom: 8px; display: flex; gap: 8px; align-items: baseline; }
+  .task h4 em { font-style: normal; font-size: 11px; color: #0ea5e9; background: rgba(14,165,233,.14); padding: 1px 7px; border-radius: 999px; }
+  .task p { color: #94a3b8; font-size: 12.5px; line-height: 1.8; }
+  .task p b { color: #fbbf24; }
+
+  .fullscreen-bar { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+  .fullscreen-bar button { padding: 4px 10px; border-radius: 6px; font-size: 11px; color: #94a3b8; }
+
+  .video-section { max-width: 1040px; margin: 24px auto 40px; padding: 0 16px; }
+  .video-section .section-title { font-size: 20px; font-weight: bold; color: #f8fafc; margin-bottom: 16px; }
+  .video-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+  .video-card { background: #1e293b; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 18px 20px; }
+  .video-card h3 { margin: 0 0 12px; font-size: 15px; line-height: 1.5; color: #f8fafc; border-bottom: 1px solid rgba(255,255,255,.1); padding-bottom: 10px; display: flex; align-items: flex-start; gap: 8px; }
+  .video-card h3 .live-badge { font-size: 11px; background: rgba(239,68,68,.15); color: #ef4444; padding: 2px 8px; border-radius: 6px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+  .video-container { position: relative; width: 100%; padding-bottom: 56.25%; height: 0; border-radius: 12px; overflow: hidden; background: #000; }
+  .video-container iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+  .video-desc { font-size: 13px; color: #94a3b8; line-height: 1.7; margin-top: 10px; }
+  .video-desc b { color: #a5f3fc; }
+
+  @media (max-width: 640px) {
+    .exp-wrap { padding: 0 10px 30px; }
+    .exp-wrap h2 { font-size: 19px; }
+    .ro .v { font-size: 19px; }
+    button.big { padding: 12px 18px; font-size: 14px; }
+    input[type=range] { width: 96px; }
+  }
+</style>
+<script src="protect.js"></script>
+<script src="auth-check.js"></script>
+</head>
+<body>
+<header class="header">
+  <div class="logo">物理虚拟实验平台</div>
+  <nav class="nav">
+    <a href="experiments.html">实验目录</a>
+    <a href="index.html">首页</a>
+  </nav>
+</header>
+
+<div class="exp-wrap">
+  <h2>声学示波器 · 看声音的波形</h2>
+  <p class="sub">教材上那张"示波器里的声音波形"，现在就在你手里：拍一下手、吹一声口哨、喊一个"啊——"，<b>波形自己会画出来</b>。<br>而且你会遇到真示波器的那个老问题——波形老在屏幕上<b>乱跑</b>，得先学会"触发"。</p>
+
+  <div class="devbar">
+    <button id="btnMic" class="primary">▶ 打开麦克风</button>
+    <span class="status"><i class="dot" id="dot"></i><span id="micStatus">未开启</span></span>
+    <span class="mono" id="devInfo"></span>
+    <span style="flex:1"></span>
+    <button id="btnFreeze" class="sm ghost">❚❚ 定格</button>
+  </div>
+  <div class="warnbox" id="warnBox"></div>
+
+  <div class="main-card" id="mainCard">
+    <div class="fullscreen-bar">
+      <button onclick="doFullscreen()">▣ 全屏（投影用）</button>
+    </div>
+
+    <canvas id="cvScope" height="300"></canvas>
+
+    <div class="readouts">
+      <div class="ro hl"><div class="k">周期（波形一个来回）</div><div class="v" id="sT">--<small>ms</small></div></div>
+      <div class="ro"><div class="k">换算成频率（1/周期）</div><div class="v" id="sF">--<small>Hz</small></div></div>
+      <div class="ro"><div class="k">振幅（看响度）</div><div class="v" id="sV">--<small>%</small></div></div>
+      <div class="ro ok"><div class="k">波形稳定吗</div><div class="v" id="sLock">--</div></div>
+    </div>
+
+    <div class="row">
+      <label class="f">时基
+        <select id="timebase">
+          <option value="0.5">0.5 ms/格</option>
+          <option value="1">1 ms/格</option>
+          <option value="2" selected>2 ms/格</option>
+          <option value="5">5 ms/格</option>
+          <option value="10">10 ms/格</option>
+        </select>
+      </label>
+      <label class="f">触发电平 <input type="range" id="trig" min="2" max="80" value="25" step="1"><span id="trigVal" class="mono" style="width:34px">25%</span></label>
+      <button id="btnAuto" class="sm on">自动触发</button>
+      <button id="btnOne" class="sm">⚡ 抓拍刚才那一声</button>
+      <span style="flex:1"></span>
+      <label class="f">垂直 <select id="vgain">
+          <option value="1" selected>×1（自动）</option>
+          <option value="2">×2</option>
+          <option value="4">×4</option>
+          <option value="8">×8</option>
+        </select></label>
+    </div>
+
+    <div class="hintbar" id="scopeHint">还没开麦克风。<b>点左上角"打开麦克风"</b>，然后对着它拍一下手。</div>
+  </div>
+
+  <div class="info-grid">
+    <div class="info-card">
+      <h3>怎么做（照着走 4 步）</h3>
+      <ol>
+        <li><b>打开麦克风</b>，允许权限（手机请关掉静音开关）</li>
+        <li>先<b>拍一下手</b>：然后点<b>"⚡ 抓拍刚才那一声"</b>——那根尖锐的脉冲只持续几十毫秒，不抓根本留不住</li>
+        <li>再<b>吹一声口哨</b>（或敲一下音叉）：波形变成<b>一串均匀的波</b>，这才叫"乐音"</li>
+        <li>拉一下<b>时基</b>、转一下<b>触发电平</b>，让波形"站住"不动；再看"周期"读数变不变</li>
+      </ol>
+      <p style="margin-top:8px;color:#64748b">录音只在这台设备的浏览器内存里，<b>不保存、不上传</b>，刷新页面就没了。</p>
+    </div>
+    <div class="info-card">
+      <h3>三个读数怎么看</h3>
+      <p><strong>响度 → 看振幅。</strong>喊得越响，波形上下张得越开。<b>但手机麦克风有自动增益</b>，我们已经把它关掉了；如果换设备后振幅不听话，多半是系统的"音频增强"在捣鬼。</p>
+      <p style="margin-top:8px"><strong>音调 → 看疏密（周期）。</strong>波形挤得越密，周期越短，频率越高。周期和频率互为倒数：<code>f = 1/T</code>。1 ms 的周期对应 1000 Hz。</p>
+      <p style="margin-top:8px"><strong>时基太短，读不出周期。</strong>0.5 ms/格 只有 5 ms 的窗口，连 440 Hz 的两个完整周期（2.27 ms × 2）都装不下，"周期"就会显示 <code>--</code>。想看周期，把它调到 1 ms/格 以上。</p>
+      <p style="margin-top:8px"><strong>音色 → 看形状。</strong>音叉是干净的正弦，人声是"锯齿＋毛刺"，拍手是一根尖脉冲。同一个音高、不同乐器，形状就是不一样——<b>这就是音色</b>。</p>
+      <p style="margin-top:8px"><strong>为什么要"触发"？</strong>不触发时，每一帧都从随便哪一点开画，波形就在屏幕上乱跑。触发就是<b>等一个约定的起点</b>（比如"电压从下往上穿过 25%"），从那里开始画，波形才站得住。</p>
+    </div>
+  </div>
+
+  <h3 style="color:#e2e8f0;font-size:17px;margin:26px 0 0;">四个随堂任务（每个 5 分钟）</h3>
+  <div class="task-grid">
+    <div class="task">
+      <h4>任务一：拍手 vs 口哨 <em>乐音与噪声</em></h4>
+      <p>拍一下手，记下"振幅"和"周期"读数；再吹一声稳定的口哨，再记一次。<br><b>拍手为什么量不出周期？</b>因为它不是周期性的振动——<b>乐音有固定频率，噪声没有</b>。</p>
+    </div>
+    <div class="task">
+      <h4>任务二：把波形"站住" <em>触发</em></h4>
+      <p>把"自动触发"关掉，看波形怎么乱跑；再打开，一点点调触发电平。<br>思考：<b>触发电平设得比声音还高</b>（比如 70%），为什么波形反而不动了？</p>
+    </div>
+    <div class="task">
+      <h4>任务三：越唱越高 <em>音调</em></h4>
+      <p>对着麦克风从低音"啊"到高音"啊"，盯着"周期"读数：它一路变<b>小</b>。<br>时基调到 1 ms/格，数一数一个周期占几格，<b>自己算出频率</b>，再和读数对一下。</p>
+    </div>
+    <div class="task">
+      <h4>任务四：水瓶琴 <em>音调与结构</em></h4>
+      <p>拿三个一样的玻璃瓶，装不同高度的水，依次敲。<br>水越多，瓶子越"难"振动，频率越<b>低</b>——波形上就是<b>变疏</b>。<br>用同一根筷子敲，控制"用力一样"，这才叫控制变量。</p>
+    </div>
+  </div>
+</div>
+
+<div class="video-section">
+  <div class="section-title">🎬 实拍视频 · 看看真示波器上的声音</div>
+  <div class="video-grid">
+    <div class="video-card">
+      <h3>观察声音的波形：对着示波器喊一声，波形就变了<span class="live-badge">实拍</span></h3>
+      <div class="video-container">
+        <iframe src="//player.bilibili.com/player.html?bvid=BV1kV4y1e77z&page=1&autoplay=0&loop=1&danmaku=0&high_quality=1" scrolling="no" frameborder="no" framespacing="0" allowfullscreen="true"></iframe>
+      </div>
+      <div class="video-desc">实验室里的示波器要先接话筒、再调触发，才能把声音画稳。本页把这些步骤做成了按钮——<b>同一个原理，少了一台仪器</b>。</div>
+    </div>
+    <div class="video-card">
+      <h3>音乐的音频信号在示波器上原来是这样的<span class="live-badge">实拍</span></h3>
+      <div class="video-container">
+        <iframe src="//player.bilibili.com/player.html?bvid=BV1BJ411s7B9&page=1&autoplay=0&loop=1&danmaku=0&high_quality=1" scrolling="no" frameborder="no" framespacing="0" allowfullscreen="true"></iframe>
+      </div>
+      <div class="video-desc">音乐不是单一的正弦波，它是一堆频率叠在一起，所以波形<b>每个周期都不完全一样</b>。把本页时基调到 10 ms/格，你也能看到这种"复合形状"。</div>
+    </div>
+  </div>
+</div>
+
+<script src="supabase.js"></script>
+<script src="script.js?v=20261204"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  var ctx = null, stream = null, srcNode = null, analyser = null, micOn = false, settings = {};
+  var buf = null, hist = null, frozen = false, frozenBuf = null, autoTrig = true;
+  var disp = { T: 0, f: 0, vpp: 0, lock: false };
+  var raf = 0;
+
+  // ---------------- 画布 ----------------
+  var cv = $('cvScope'), g2 = null, W = 0, H = 300;
+  function layout() {
+    var w = cv.parentElement.clientWidth;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr);
+    cv.style.width = w + 'px'; cv.style.height = H + 'px';
+    g2 = cv.getContext('2d'); g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    W = w;
+    drawIdle();
+  }
+  window.addEventListener('resize', layout);
+
+  function drawIdle() {
+    if (!g2) return;
+    g2.clearRect(0, 0, W, H); g2.fillStyle = '#05070d'; g2.fillRect(0, 0, W, H);
+    drawGrid();
+    g2.fillStyle = '#334155'; g2.font = '13px sans-serif'; g2.textAlign = 'center';
+    g2.fillText('点"打开麦克风"，然后拍一下手', W / 2, H / 2 - 8);
+    g2.fillStyle = '#1e293b'; g2.font = '12px sans-serif';
+    g2.fillText('开了麦克风，这里就是一台示波器', W / 2, H / 2 + 16);
+  }
+
+  function drawGrid() {
+    var pad = 10, gw = W - pad * 2, gh = H - pad * 2;
+    g2.strokeStyle = '#0e1a2e'; g2.lineWidth = 1;
+    for (var i = 0; i <= 10; i++) {
+      var x = pad + gw * i / 10;
+      g2.beginPath(); g2.moveTo(x, pad); g2.lineTo(x, pad + gh); g2.stroke();
+    }
+    for (var j = 0; j <= 8; j++) {
+      var y = pad + gh * j / 8;
+      g2.beginPath(); g2.moveTo(pad, y); g2.lineTo(pad + gw, y); g2.stroke();
+    }
+    // 中线
+    g2.strokeStyle = '#16233b'; g2.setLineDash([4, 4]);
+    g2.beginPath(); g2.moveTo(pad, pad + gh / 2); g2.lineTo(pad + gw, pad + gh / 2); g2.stroke();
+    g2.setLineDash([]);
+    // 每格刻度
+    g2.fillStyle = '#334155'; g2.font = '10px ui-monospace,monospace'; g2.textAlign = 'right';
+    var tb = parseFloat($('timebase').value) || 2;
+    g2.fillText('每格 ' + tb + ' ms', W - 12, pad + 12);
+    g2.textAlign = 'left';
+    g2.fillText('每格 50% 幅度', 12, pad + 12);
+  }
+
+  // ---------------- 麦克风 ----------------
+  function ensureCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  function showWarn(html) { var b = $('warnBox'); b.innerHTML = html; b.style.display = html ? 'block' : 'none'; }
+  function hint(html, warn) { var b = $('scopeHint'); b.innerHTML = html; b.className = 'hintbar' + (warn ? ' warn' : ''); }
+
+  $('btnMic').addEventListener('click', async function () {
+    var btn = this; btn.disabled = true; btn.textContent = '正在打开…';
+    try {
+      if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+        throw new Error('麦克风只能在 https 或 localhost 下使用');
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        // 示波器最怕系统"帮忙"：AGC 一开，振幅就没有可比性；噪声抑制会把波形削平
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+      });
+      ensureCtx();
+      srcNode = ctx.createMediaStreamSource(stream);
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 8192;                 // 8192 / 48000 ≈ 170 ms，够画到 10 ms/格
+      analyser.smoothingTimeConstant = 0;
+      srcNode.connect(analyser);
+      // 沉底：不接 destination 时部分浏览器不持续渲染音频图
+      var mute = ctx.createGain(); mute.gain.value = 0;
+      srcNode.connect(mute); mute.connect(ctx.destination);
+      buf = new Float32Array(analyser.fftSize);
+      // 环形历史：留 8 个缓冲（≈1.4 s）。拍手只有几十毫秒，屏幕上那 20 ms 窗口很容易错过它，
+      // 所以必须先攒着，再"抓拍"回来。
+      hist = new Float32Array(analyser.fftSize * 8);
+      try { settings = stream.getAudioTracks()[0].getSettings() || {}; } catch (e) { settings = {}; }
+
+      micOn = true; frozen = false;
+      $('dot').className = 'dot on';
+      $('micStatus').textContent = '麦克风已开';
+      btn.textContent = '✓ 麦克风已开';
+      $('devInfo').textContent = ctx.sampleRate + ' Hz · ' + analyser.fftSize + ' 点 / ' +
+        (analyser.fftSize / ctx.sampleRate * 1000).toFixed(0) + ' ms 缓存';
+      if (settings.autoGainControl === true) {
+        showWarn('<b>⚠ 这台设备关不掉自动增益（AGC）。</b>声音大时系统会自动压小，<b>振幅就不能用来比较响度了</b>。' +
+                 '建议换 Chrome / Edge，或在系统设置里关掉麦克风的音频增强。');
+      } else { showWarn(''); }
+      hint('麦克风好了。<b>先拍一下手</b>——看那根尖脉冲；再吹一声口哨，看波形怎么变成一串均匀的波。');
+      loop();
+    } catch (e) {
+      var m = (e && (e.name || e.message)) || '未知错误';
+      showWarn('<b>打不开麦克风：' + m + '</b><br>' +
+        (/NotAllowed|Permission/.test(m) ? '浏览器或系统拒绝了权限。手机请在地址栏左侧点锁图标允许麦克风。'
+         : /NotFound|Devices/.test(m) ? '没找到麦克风设备。'
+         : '请确认用 https 访问，且浏览器允许使用麦克风。'));
+    }
+    btn.disabled = false;
+  });
+
+  // ---------------- 主循环 ----------------
+  function loop() {
+    cancelAnimationFrame(raf);
+    var tick = function () {
+      if (!micOn) return;
+      analyser.getFloatTimeDomainData(buf);
+      hist.copyWithin(0, buf.length);
+      hist.set(buf, hist.length - buf.length);
+      if (!frozen) render(hist, hist.length);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  }
+
+  function render(src, endAt) {
+    var fs = ctx.sampleRate;
+    var tb = parseFloat($('timebase').value) || 2;
+    var win = Math.min(src.length, Math.round(tb * 10 / 1000 * fs));   // 10 格
+    var trigPct = (parseFloat($('trig').value) || 25) / 100;
+    $('trigVal').textContent = (parseFloat($('trig').value) || 25) + '%';
+
+    // 峰值（带缓慢回落），用于自动触发与垂直缩放
+    var peak = 0;
+    for (var i = 0; i < src.length; i++) { var a = Math.abs(src[i]); if (a > peak) peak = a; }
+    var t0 = -1, lock = false;
+
+    if (autoTrig) {
+      var lvl = peak * trigPct;
+      if (lvl > 1e-5) {
+        // 从后往前找最后一个"由下向上穿过触发电平"的点：画面最新、又稳定
+        for (var k = endAt - win - 1; k > 0; k--) {
+          if (src[k - 1] < lvl && src[k] >= lvl) { t0 = k; lock = true; break; }
+        }
+      }
+    }
+    if (t0 < 0) { t0 = Math.max(0, endAt - win); lock = false; }
+
+    draw(src, t0, win, lock);
+    updateReadouts(src.subarray(t0, Math.min(src.length, t0 + win)), fs, lock ? 1 : (autoTrig ? 0 : -1));
+    // 调试钩子：排查"抓拍扑空"时用（控制台敲 __scope 就能看历史缓冲里最响多少）
+    window.__scope = { histPeak: peak, lock: lock, winMs: win / fs * 1000, autoTrig: autoTrig };
+  }
+
+  function updateReadouts(seg, fs, lockState) {
+    var vmax = -1, vmin = 1;
+    for (var j = 0; j < seg.length; j++) { if (seg[j] > vmax) vmax = seg[j]; if (seg[j] < vmin) vmin = seg[j]; }
+    var amp = Math.max(0, (vmax - vmin)) / 2 * 100;     // 振幅（满幅 = 100%）
+    if (amp > 100) amp = 100;
+    $('sV').innerHTML = amp.toFixed(0) + '<small>%</small>';
+
+    var per = measurePeriod(seg, fs, Math.max(vmax, -vmin));
+    if (per > 0) {
+      $('sT').innerHTML = (per * 1000).toFixed(2) + '<small>ms</small>';
+      $('sF').innerHTML = (1 / per).toFixed(1) + '<small>Hz</small>';
+    } else {
+      $('sT').innerHTML = '--<small>ms</small>';
+      $('sF').innerHTML = '--<small>Hz</small>';
+    }
+    var lockEl = $('sLock');
+    if (frozen) lockEl.textContent = '已定格';
+    else if (lockState === -1) lockEl.textContent = '未触发（会跑）';
+    else lockEl.textContent = lockState === 1 ? '稳定 ✓' : '电平太高';
+  }
+
+  /** 过零测周期：带迟滞 + 一致性检查。不成规律就不给数字（拍手、噪声本来就没有周期） */
+  function measurePeriod(seg, fs, amp) {
+    if (!seg.length || amp < 0.01) return 0;
+    var h = amp * 0.25, cross = [], armed = true;
+    for (var i = 1; i < seg.length; i++) {
+      if (armed && seg[i - 1] < -h && seg[i] >= -h) { cross.push(i); armed = false; }
+      if (!armed && seg[i] > h) armed = true;
+    }
+    if (cross.length < 3) return 0;              // 至少要 2 个完整间隔
+    var ints = [], sum = 0;
+    for (var k = 1; k < cross.length; k++) { var d = cross[k] - cross[k - 1]; ints.push(d); sum += d; }
+    var mean = sum / ints.length;
+    if (mean < 2) return 0;                      // 比 2 个采样点还短，是噪声在乱穿
+    var sq = 0;
+    for (var m = 0; m < ints.length; m++) sq += (ints[m] - mean) * (ints[m] - mean);
+    var rsd = Math.sqrt(sq / ints.length) / mean;
+    if (rsd > 0.15) return 0;                    // 间隔忽长忽短 ⇒ 不是周期性振动
+    return mean / fs;
+  }
+
+  function draw(src, t0, win, lock) {
+    g2.clearRect(0, 0, W, H); g2.fillStyle = '#05070d'; g2.fillRect(0, 0, W, H);
+    drawGrid();
+
+    var pad = 10, gw = W - pad * 2, gh = H - pad * 2;
+    var cy = pad + gh / 2;
+    var gain = parseFloat($('vgain').value) || 1;
+    var amp = (gh / 2) * 0.92;
+
+    // 波形
+    g2.strokeStyle = lock || frozen ? '#38bdf8' : '#a78bfa';
+    g2.lineWidth = 1.6;
+    g2.beginPath();
+    for (var x = 0; x < win; x++) {
+      var idx = t0 + x;
+      if (idx >= src.length) break;
+      var v = src[idx] * gain;
+      if (v > 1) v = 1; if (v < -1) v = -1;
+      var px = pad + gw * x / (win - 1);
+      var py = cy - v * amp;
+      if (x === 0) g2.moveTo(px, py); else g2.lineTo(px, py);
+    }
+    g2.stroke();
+
+    // 触发电平线 + 触发点标记
+    if (autoTrig) {
+      var tp = (parseFloat($('trig').value) || 25) / 100;
+      var yLvl = cy - amp * tp;
+      g2.strokeStyle = 'rgba(251,191,36,.5)'; g2.setLineDash([5, 4]); g2.lineWidth = 1;
+      g2.beginPath(); g2.moveTo(pad, yLvl); g2.lineTo(pad + gw, yLvl); g2.stroke();
+      g2.setLineDash([]);
+      g2.fillStyle = 'rgba(251,191,36,.85)'; g2.font = '10px ui-monospace,monospace'; g2.textAlign = 'left';
+      g2.fillText('触发电平', pad + 4, yLvl - 4);
+      if (lock) {
+        g2.fillStyle = '#fbbf24';
+        g2.beginPath(); g2.moveTo(pad - 2, cy - amp * tp);
+        g2.lineTo(pad + 8, cy - amp * tp - 5); g2.lineTo(pad + 8, cy - amp * tp + 5);
+        g2.closePath(); g2.fill();
+      }
+    }
+
+    if (!lock && autoTrig) {
+      g2.fillStyle = '#fbbf24'; g2.font = '11px sans-serif'; g2.textAlign = 'center';
+      g2.fillText('没有等到触发点：把触发电平调低一点，或把声音弄响一点', W / 2, H - 8);
+    }
+    if (frozen) {
+      g2.fillStyle = '#4ade80'; g2.font = 'bold 11px sans-serif'; g2.textAlign = 'right';
+      g2.fillText('已定格', W - 12, H - 8);
+    }
+  }
+
+  // ---------------- 控件 ----------------
+  $('timebase').addEventListener('change', function () { if (frozen) { frozen = false; $('btnFreeze').textContent = '❚❚ 定格'; $('btnFreeze').classList.remove('on'); } });
+  $('trig').addEventListener('input', function () { $('trigVal').textContent = this.value + '%'; if (frozen) { frozen = false; $('btnFreeze').textContent = '❚❚ 定格'; $('btnFreeze').classList.remove('on'); } });
+  $('vgain').addEventListener('change', function () {});
+
+  $('btnAuto').addEventListener('click', function () {
+    autoTrig = !autoTrig;
+    this.classList.toggle('on', autoTrig);
+    this.textContent = autoTrig ? '自动触发' : '不触发';
+    if (frozen) { frozen = false; $('btnFreeze').textContent = '❚❚ 定格'; $('btnFreeze').classList.remove('on'); }
+    if (!autoTrig) hint('现在<b>没有触发</b>了：每一帧都从随便哪一点开画——看，波形开始跑了吧？这就是示波器为什么必须有触发。', true);
+  });
+
+  $('btnFreeze').addEventListener('click', function () {
+    if (!micOn) { alert('先打开麦克风。'); return; }
+    frozen = !frozen;
+    if (!frozen) { frozenBuf = null; }
+    this.textContent = frozen ? '▶ 继续' : '❚❚ 定格';
+    this.classList.toggle('on', frozen);
+    $('sLock').textContent = frozen ? '已定格' : (autoTrig ? '稳定 ✓' : '未触发（会跑）');
+    if (frozen) hint('已<b>定格</b>：画面停在刚才那一帧，可以慢慢读周期、数格子。点"继续"回实时。');
+    else hint('回到实时。<b>再拍一下手</b>试试别的时基。');
+  });
+
+  $('btnOne').addEventListener('click', function () {
+    if (!micOn) { alert('先打开麦克风。'); return; }
+    var fs = ctx.sampleRate;
+    // 在 1.4 s 的历史里找最响的那一下
+    var pk = 0, ipk = 0;
+    for (var i = 0; i < hist.length; i++) { var a = Math.abs(hist[i]); if (a > pk) { pk = a; ipk = i; } }
+    if (pk < 0.02) { hint('这 1.4 秒里没听到明显的动静。<b>对着麦克风拍一下手</b>再点这个按钮。', true); return; }
+    var tb = parseFloat($('timebase').value) || 2;
+    var win = Math.round(tb * 10 / 1000 * fs);
+    var widened = false;
+    if (win < Math.round(0.05 * fs)) {           // 一声拍手带混响约 50 ms，装不下就放宽时基
+      tb = 5; $('timebase').value = '5';
+      win = Math.round(tb * 10 / 1000 * fs);
+      widened = true;
+    }
+    var t0 = Math.max(0, Math.min(ipk - Math.round(win * 0.4), hist.length - win));
+    frozenBuf = new Float32Array(win);
+    frozenBuf.set(hist.subarray(t0, t0 + win));
+    frozen = true;
+    $('btnFreeze').textContent = '▶ 继续';
+    $('btnFreeze').classList.add('on');
+    draw(frozenBuf, 0, win, true);
+    updateReadouts(frozenBuf, fs, 1);
+    hint('抓到刚才那一声了' + (widened ? '（它只有几十毫秒，<b>时基已自动放宽到 5 ms/格</b>才装得下）' : '') +
+      '。看它的形状：<b>一根尖脉冲</b>——拍手没有稳定的周期，所以周期读数给不出数字。', false);
+  });
+
+  // ---------------- 全屏 & 导航栏 ----------------
+  window.doFullscreen = function () {
+    var el = $('mainCard');
+    if (!document.fullscreenElement) { (el.requestFullscreen || el.webkitRequestFullscreen).call(el); }
+    else { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
+  };
+  document.addEventListener('fullscreenchange', function () { setTimeout(layout, 220); });
+
+  (function () {
+    var header = document.querySelector('.header'), hideTimer = null;
+    if (!header) return;
+    function show() { clearTimeout(hideTimer); header.classList.remove('hidden'); document.body.classList.remove('header-hidden'); }
+    function hide() { hideTimer = setTimeout(function () { header.classList.add('hidden'); document.body.classList.add('header-hidden'); }, 800); }
+    window.addEventListener('mousemove', function (e) {
+      if (e.clientY <= 60) show();
+      else if (e.clientY > header.offsetHeight + 20 && !header.classList.contains('hidden')) hide();
+    });
+    window.addEventListener('scroll', function () { if (window.scrollY > 120) header.classList.add('hidden'); else show(); });
+    hideTimer = setTimeout(hide, 2400);
+  })();
+
+  layout();
+})();
+</script>
+</body>
+</html>
