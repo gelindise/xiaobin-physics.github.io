@@ -7,6 +7,7 @@
   // 维护约定：experiments.html / free-trial.html 里凡是 openLab（免费）的页面，这里必须有；
   //          反过来，凡是这里有的，列表里也应该是 openLab。
   var FREE_EXPERIMENTS = [
+    "声音测量仪表盘.html",       // 声学（真机声级计 + 主频仪，引流旗舰）
     "回声测距立体模型.html",     // 声学
     "弦上的驻波立体模型.html",   // 声学（3D 吉他实验台）
     "平面镜成像立体模型.html",   // 光学
