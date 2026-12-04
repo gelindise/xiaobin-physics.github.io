@@ -76,6 +76,25 @@ const rnd = () => Math.random() * 2 - 1;
 }
 
 
+// ⑦ 三次拍手：0.50 / 1.20 / 2.00 s（声学秒表的已知答案：间隔 700 ms、800 ms）
+{
+  const dur = 3.0, n = Math.round(FS * dur), x = new Float32Array(n);
+  const clapLen = Math.round(0.012 * FS);
+  const clap = new Float32Array(clapLen);
+  let lp = 0;
+  for (let i = 0; i < clapLen; i++) {                     // 一声拍手：短促噪声 + 汉宁包络
+    const w = Math.pow(Math.sin(Math.PI * i / clapLen), 2);
+    lp = lp * 0.6 + rnd() * 0.4;
+    clap[i] = (rnd() - lp) * w * 1.5;
+  }
+  [0.50, 1.20, 2.00].forEach((t) => {
+    const s0 = Math.round(t * FS);
+    for (let i = 0; i < clapLen; i++) if (s0 + i < n) x[s0 + i] += clap[i];
+  });
+  for (let i = 0; i < n; i++) x[i] += 0.0012 * rnd();
+  writeWav(path.join(OUT, 'claps_3.wav'), x);
+}
+
 // ④ 多反射面：侧墙 4.5 m + 后墙 7.1 m（都要在 3.4 m 盲区之外，才检得出来）
 {
   const dur = 4.0, n = Math.round(FS * dur), x = new Float32Array(n);

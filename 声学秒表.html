@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>声学秒表 · 拍一下开始、再拍一下停 - 真机声学实验</title>
+<meta name="description" content="用手机麦克风当秒表：拍一下手开始、再拍一下停，读数是毫秒级。还能连续记录「N 次拍手」之间的每一段间隔。初中物理《时间的测量》——机器比人准得多：人的反应约 200 ms，这里读 1 ms。">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif; background: var(--bg-darker); }
+  .exp-wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px 40px; }
+  .exp-wrap h2 { color: #e2e8f0; font-size: 24px; margin-bottom: 4px; }
+  .exp-wrap .sub { color: #94a3b8; font-size: 14px; margin-bottom: 18px; line-height: 1.75; }
+  .exp-wrap .sub b { color: #38bdf8; }
+
+  .header { position: fixed !important; top: 0; left: 0; right: 0; transition: transform .35s cubic-bezier(.4,0,.2,1); will-change: transform; z-index: 50; }
+  .header.hidden { transform: translateY(-100%); }
+  body { padding-top: 56px; transition: padding-top .35s cubic-bezier(.4,0,.2,1); }
+  body.header-hidden { padding-top: 0; }
+  @media (max-width: 768px) { body { padding-top: 48px; } }
+
+  .devbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px;
+            background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 10px 12px; }
+  .devbar .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #64748b; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #94a3b8; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block; }
+  .dot.on { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+  .warnbox { display: none; margin-bottom: 14px; background: #3f2408; border: 1px solid #92500f; color: #fbbf24;
+             border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.7; }
+
+  button { font-family: inherit; font-size: 13px; padding: 9px 16px; border-radius: 9px; cursor: pointer;
+           border: 1px solid #334155; background: #1e293b; color: #e2e8f0; transition: .15s; }
+  button:hover:not(:disabled) { background: #273449; border-color: #475569; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: #0ea5e9; font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+  button.ghost { background: transparent; }
+  button.sm { padding: 6px 11px; font-size: 12px; }
+  button.on { background: #fbbf24; border-color: #fbbf24; color: #3f2408; font-weight: 700; }
+  select { background: #0b1220; border: 1px solid #334155; color: #e2e8f0; border-radius: 8px;
+    padding: 7px 9px; font-family: inherit; font-size: 13px; }
+  label.f { font-size: 12px; color: #94a3b8; display: inline-flex; align-items: center; gap: 6px; }
+
+  .main-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 16px; }
+  canvas { display: block; width: 100%; border-radius: 10px; background: #05070d; }
+
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tabs button { flex: 0 0 auto; }
+  .tabs button.sel { background: #0ea5e9; border-color: #0ea5e9; color: #04121f; font-weight: 700; }
+
+  .bigbox { background: #08111f; border: 1px solid #16233b; border-radius: 12px; padding: 14px; text-align: center; }
+  .bigbox .k { font-size: 12px; color: #64748b; }
+  .bigbox .v { font-family: ui-monospace, Menlo, monospace; font-size: 56px; font-weight: 700; color: #38bdf8; line-height: 1.15; }
+  .bigbox .v .u { font-size: 20px; color: #64748b; margin-left: 4px; }
+  .bigbox .st { font-size: 13px; color: #94a3b8; margin-top: 4px; min-height: 20px; }
+  .bigbox .st b { color: #4ade80; }
+
+  .readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; margin-top: 12px; }
+  .ro { background: #111c33; border: 1px solid #1e293b; border-radius: 10px; padding: 9px 11px; }
+  .ro .k { font-size: 11px; color: #64748b; }
+  .ro .v { font-size: 22px; font-weight: 600; font-family: ui-monospace, Menlo, monospace; margin-top: 2px; line-height: 1.15; }
+  .ro .v small { font-size: 11px; color: #94a3b8; font-weight: 400; margin-left: 2px; }
+  .ro.hl .v { color: #38bdf8; }
+  .ro.ok .v { color: #4ade80; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+
+  .hintbar { margin-top: 12px; background: #0a1424; border-left: 2px solid #38bdf8; border-radius: 0 8px 8px 0;
+             padding: 10px 12px; font-size: 12.5px; line-height: 1.85; color: #94a3b8; }
+  .hintbar b { color: #38bdf8; }
+  .hintbar.warn { border-left-color: #fbbf24; }
+  .hintbar.warn b { color: #fbbf24; }
+
+  table.tbl { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
+  table.tbl th { color: #64748b; font-weight: 500; text-align: left; padding: 6px 8px; border-bottom: 1px solid #1e293b; font-size: 11px; }
+  table.tbl td { color: #cbd5e1; padding: 6px 8px; border-bottom: 1px solid #16233b; }
+  table.tbl td.num { font-family: ui-monospace, Menlo, monospace; }
+  table.tbl td.num b { color: #38bdf8; }
+  .rec-empty { color: #475569 !important; text-align: center; padding: 14px 0 !important; }
+  .tblwrap { max-height: 230px; overflow-y: auto; }
+
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 800px) { .info-grid { grid-template-columns: 1fr; } }
+  .info-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .info-card h3 { color: #e2e8f0; font-size: 15px; margin-bottom: 10px; }
+  .info-card p, .info-card li { color: #94a3b8; font-size: 13px; line-height: 1.85; }
+  .info-card ul, .info-card ol { padding-left: 18px; }
+  .info-card strong { color: #38bdf8; }
+  .info-card code { background: #0b1220; border: 1px solid #1e293b; border-radius: 4px; padding: 1px 5px; font-size: 12px; color: #fbbf24; }
+  .task-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 16px; }
+  .task { background: linear-gradient(160deg, #0f172a, #131f36); border: 1px solid #1e293b; border-radius: 14px; padding: 16px; }
+  .task h4 { font-size: 14px; color: #f8fafc; margin-bottom: 8px; display: flex; gap: 8px; align-items: baseline; }
+  .task h4 em { font-style: normal; font-size: 11px; color: #0ea5e9; background: rgba(14,165,233,.14); padding: 1px 7px; border-radius: 999px; }
+  .task p { color: #94a3b8; font-size: 12.5px; line-height: 1.8; }
+  .task p b { color: #fbbf24; }
+
+  .react { background: linear-gradient(150deg, #101b2e, #16243c); border: 1px solid #1e293b; border-radius: 14px; padding: 18px; margin-top: 16px; text-align: center; }
+  .react h3 { color: #e2e8f0; font-size: 16px; margin-bottom: 6px; }
+  .react p { color: #94a3b8; font-size: 13px; line-height: 1.8; }
+  .react .rbig { font-family: ui-monospace, Menlo, monospace; font-size: 40px; font-weight: 700; color: #fbbf24; margin: 10px 0; }
+  .react button.tap { padding: 20px 40px; font-size: 17px; border-radius: 12px; }
+
+  .fullscreen-bar { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+  .fullscreen-bar button { padding: 4px 10px; border-radius: 6px; font-size: 11px; color: #94a3b8; }
+
+  @media (max-width: 640px) {
+    .exp-wrap { padding: 0 10px 30px; }
+    .exp-wrap h2 { font-size: 19px; }
+    .bigbox .v { font-size: 42px; }
+    .ro .v { font-size: 19px; }
+  }
+</style>
+<script src="protect.js"></script>
+<script src="auth-check.js"></script>
+</head>
+<body>
+<header class="header">
+  <div class="logo">物理虚拟实验平台</div>
+  <nav class="nav">
+    <a href="experiments.html">实验目录</a>
+    <a href="index.html">首页</a>
+  </nav>
+</header>
+
+<div class="exp-wrap">
+  <h2>声学秒表 · 拍一下开始，再拍一下停</h2>
+  <p class="sub">不用碰手机：<b>拍一下手开始计时，再拍一下停</b>。读数精确到毫秒——比你掐秒表的手快得多。<br>还能连着拍：第二声、第三声……每一段间隔都会记下来，<b>"咚、咚、咚"越敲越密</b>这件事，一张表就说清了。</p>
+
+  <div class="devbar">
+    <button id="btnMic" class="primary">▶ 打开麦克风</button>
+    <span class="status"><i class="dot" id="dot"></i><span id="micStatus">未开启</span></span>
+    <span class="mono" id="devInfo"></span>
+    <span style="flex:1"></span>
+    <label class="f">最小间隔
+      <select id="selGap">
+        <option value="60">60 ms</option>
+        <option value="120" selected>120 ms</option>
+        <option value="250">250 ms</option>
+      </select>
+    </label>
+    <label class="f">灵敏度
+      <select id="selGate">
+        <option value="0.003">高（安静教室）</option>
+        <option value="0.006" selected>中</option>
+        <option value="0.02">低（人声嘈杂）</option>
+      </select>
+    </label>
+  </div>
+  <div class="warnbox" id="warnBox"></div>
+
+  <div class="main-card" id="mainCard">
+    <div class="fullscreen-bar">
+      <button onclick="doFullscreen()">▣ 全屏（投影用）</button>
+    </div>
+
+    <div class="tabs">
+      <button id="tabA" class="sel">① 单次计时（拍一下·再拍一下）</button>
+      <button id="tabB">② 连续触发（连拍 N 次）</button>
+    </div>
+
+    <!-- 单次 -->
+    <div id="panelA">
+      <div class="bigbox">
+        <div class="k">已经过了多久</div>
+        <div class="v" id="bigT">0.000<span class="u">s</span></div>
+        <div class="st" id="stA">点「开始」，然后拍手</div>
+      </div>
+      <div class="row">
+        <button id="btnArm" class="primary">▶ 开始（等第一声）</button>
+        <button id="btnResetA" class="sm ghost">清零</button>
+        <span style="flex:1"></span>
+        <span class="mono" style="font-size:11px;color:#64748b">上一次：<span id="lastIv">--</span></span>
+      </div>
+    </div>
+
+    <!-- 连续 -->
+    <div id="panelB" style="display:none">
+      <div class="readouts">
+        <div class="ro hl"><div class="k">触发次数</div><div class="v" id="nCount">0<small>次</small></div></div>
+        <div class="ro ok"><div class="k">最近一次间隔</div><div class="v" id="nLast">--<small>ms</small></div></div>
+        <div class="ro"><div class="k">平均间隔</div><div class="v" id="nAvg">--<small>ms</small></div></div>
+        <div class="ro"><div class="k">计时分辨率</div><div class="v" id="nRes" style="font-size:15px">--</div></div>
+      </div>
+      <div class="row">
+        <button id="btnResetB" class="sm ghost">清空记录</button>
+        <span class="mono" style="font-size:11px;color:#64748b">按"时刻"排：从打开麦克风那一刻算起</span>
+      </div>
+      <div class="tblwrap">
+        <table class="tbl" id="tblIv">
+          <thead><tr><th style="width:58px">第几声</th><th style="width:110px">时刻 s</th><th style="width:120px">与上一声间隔</th><th>备注</th></tr></thead>
+          <tbody><tr><td colspan="4" class="rec-empty">还没有触发。拍一下手试试。</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <canvas id="cvEnv" height="140" style="margin-top:12px"></canvas>
+
+    <div class="hintbar" id="hint">还没开麦克风。<b>点左上角"打开麦克风"</b>，然后拍一下手。</div>
+  </div>
+
+  <div class="info-grid">
+    <div class="info-card">
+      <h3>怎么做（照着走 3 步）</h3>
+      <ol>
+        <li><b>打开麦克风</b>，允许权限（手机请关掉静音开关）</li>
+        <li><b>单次计时</b>：点「开始」→ 拍一下手（开始计时）→ 再拍一下（停）。看那个大数字</li>
+        <li><b>连续触发</b>：切到第 ② 页，连拍 5 下，看"间隔"那一列——这是后面测<strong>声速、自由落体、弹跳球</strong>要用的同一个工具</li>
+      </ol>
+      <p style="margin-top:8px;color:#64748b">录音只在这台设备的浏览器内存里，<b>不保存、不上传</b>，刷新页面就没了。</p>
+    </div>
+    <div class="info-card">
+      <h3>三个"为什么"</h3>
+      <p><strong>为什么一次拍手会被算成三下？</strong>拍手不是一个光滑的"啪"，它内部有好几个尖峰（手掌各处先后合上），加上房间回声，几十毫秒里能来好几下。所以必须设一个<strong>最小间隔</strong>当"去抖"：这段时间内的第二、第三下都算同一声。<strong>把它调到 60 ms 试试</strong>，一次拍手就会变成两三次。</p>
+      <p style="margin-top:8px"><strong>为什么说机器比人准？</strong>麦克风每 1 秒采 48000 个数，一个数只隔 <code>0.021 ms</code>；人在看到/听到信号后按下按钮，平均要 <strong>200 ms 以上</strong>。下面那个"反应大挑战"能让你亲手量一遍自己的反应时间。</p>
+      <p style="margin-top:8px"><strong>为什么是"上升沿"？</strong>拍手的拖尾会在门限之上停留很久。如果只要"超过门限"就算一声，去抖时间一到，它就会对着还没散尽的拖尾凭空再报一声。<b>必须"往上冲"才算新的一声</b>，这就是波形图上那些红三角挑的都是"起跳点"的原因。</p>
+    </div>
+  </div>
+
+  <h3 style="color:#e2e8f0;font-size:17px;margin:26px 0 0;">四个随堂任务（每个 5 分钟）</h3>
+  <div class="task-grid">
+    <div class="task">
+      <h4>任务一：你喊"开始"我来拍 <em>反应与误差</em></h4>
+      <p>两个同学：一个喊"开——"，同时拍手；另一个听到就拍。<br>连测 5 次，看"间隔"那一列的<b>波动有多大</b>——这就是人做计时的误差，通常 100~200 ms。</p>
+    </div>
+    <div class="task">
+      <h4>任务二：一次拍手算几下 <em>去抖</em></h4>
+      <p>先把最小间隔设为 <b>250 ms</b> 拍 10 下，记下次数；再改成 <b>60 ms</b> 重拍 10 下。<br>次数为什么变多了？<b>同一个声音，边界定在哪里，结果就不一样。</b></p>
+    </div>
+    <div class="task">
+      <h4>任务三：让间隔越来越短 <em>节奏</em></h4>
+      <p>先慢慢拍（间隔 1 s 左右），再越拍越快。<br>盯着"间隔"那一列：数字一路变小。<b>把这张表换成时间轴，就是一段节奏。</b></p>
+    </div>
+    <div class="task">
+      <h4>任务四：它会用在哪里 <em>为后面铺路</em></h4>
+      <p>拍一下手、球落地响一下 —— 两声响之间隔 <b>Δt</b>。<br>只要知道 <b>h</b>，就能从 <code>h = g·t²/2</code> 反算出 <b>g</b>；拍手听回声，就能从 <code>s = v·Δt/2</code> 算出距离。<b>本站的测 g、测声速、弹跳球，都是这台秒表搭出来的。</b></p>
+    </div>
+  </div>
+
+  <div class="react">
+    <h3>⚡ 反应大挑战：机器 1 ms，你呢？</h3>
+    <p>点「开始」，等到"嘀"一声立刻点「我听到了」。三局取最好。</p>
+    <div class="rbig" id="rVal">-- ms</div>
+    <p id="rNote" style="min-height:22px">人的反应一般 200 ms 上下；这台秒表的分辨率是 1 ms（采样 0.021 ms）。</p>
+    <button id="btnReact" class="tap primary">开始</button>
+  </div>
+</div>
+
+<script src="supabase.js"></script>
+<script src="script.js?v=20261204"></script>
+<script>
+/* ==== SENSOR_ONSET_BEGIN ==== */
+function makeOnsetDetector(cfg) {
+  cfg = cfg || {};
+  var o = {
+    minGapMs: cfg.minGapMs || 120,     // 去抖：两次触发的最小间隔
+    gate: cfg.gate || 0.006,           // 绝对门限（约 −44 dBFS）
+    floorK: cfg.floorK || 6,           // 相对门限：底噪的 6 倍
+    riseMs: cfg.riseMs || 80,          // 一次起振最多观察 80 ms
+    fallRatio: cfg.fallRatio || 0.6,
+    riseK: cfg.riseK || 1.25,          // 比 4 ms 平均包络还高 25% 才算"往上冲"
+    attackRatio: cfg.attackRatio || 0.3,
+    total: 0,                          // 已处理的采样点数（时间基准）
+    count: 0                           // 累计触发次数
+  };
+  var env = 0, envPrev = 0, envSlow = 0, floor = 0.0005, rel = Math.exp(-1 / (48000 * 0.02));
+  var inRise = false, riseStart = 0, peak = 0;
+  var riseBuf = new Float32Array(16384), riseN = 0;
+  var lastOnset = -1e12, fs = 48000, relReady = false;
+
+  return {
+    cfg: o,
+    /** 喂一个数据块，返回这一块里检测到的起振（可能 0 个或多个） */
+    push: function (block, sampleRate) {
+      if (sampleRate && !relReady) { fs = sampleRate; rel = Math.exp(-1 / (fs * 0.02)); relReady = true; }
+      var out = [];
+      var gap = Math.round(o.minGapMs / 1000 * fs);
+      var riseMax = Math.round(o.riseMs / 1000 * fs);
+      var minRise = Math.round(0.003 * fs);
+      var thr = 0;
+      for (var i = 0; i < block.length; i++) {
+        var a = block[i] < 0 ? -block[i] : block[i];
+        envPrev = env;
+        env = a > env ? a : env * rel;
+        envSlow += (env - envSlow) * 0.005;     // ≈4 ms 平均，用来判"是在往上冲还是在拖尾"
+        o.total++;
+        thr = Math.max(o.gate, floor * o.floorK);
+        if (!inRise) {
+          // 底噪 = 包络的"最低水位"：跌下去立刻跟，抬起来极慢（0.005/秒）。
+          // 早先写成"均值跟踪"的后果很惨：一声拍手就能把门限顶上 0.3，
+          // 之后连持续音自己的 5% 波动都会穿过门限，被当成一声声新的拍手。
+          floor = env < floor ? env : floor + 0.005 / fs;
+          // 两种情形才算"又来了一声"：
+          //   a) 从门限以下穿上来（安静 → 有声，第一声拍手就是这样）
+          //   b) 本来就还在响，但包络往上冲了（回波叠在拍手的拖尾上就是这种）
+          // 拖尾一直在门限之上、又是往下走的，两条都不满足 —— 不会凭空多出一声。
+          var crossed = env > thr && envPrev <= thr;
+          var surging = env > thr && env > envSlow * o.riseK;
+          if ((crossed || surging) && o.total - lastOnset > gap) {
+            inRise = true; riseStart = o.total - 1; riseN = 0; peak = env;
+          } else {
+            continue;
+          }
+        }
+        if (riseN < riseBuf.length) riseBuf[riseN++] = env;
+        if (env > peak) peak = env;
+        var rising = o.total - riseStart;
+        if ((env < peak * o.fallRatio && rising > minRise) || rising > riseMax) {
+          var k = 0;
+          for (k = 0; k < riseN; k++) if (riseBuf[k] >= peak * o.attackRatio) break;
+          var at = riseStart + k;
+          out.push({ sample: at, t: at / fs, level: peak });
+          o.count++;
+          lastOnset = at;
+          inRise = false;
+        }
+      }
+      return out;
+    },
+    /** 当前时间（秒，以本检测器开始吃数据的那一刻为零点） */
+    now: function () { return o.total / fs; },
+    reset: function () {
+      o.total = 0; o.count = 0; env = 0; envPrev = 0; envSlow = 0; floor = 0.0005;
+      inRise = false; peak = 0; riseN = 0; lastOnset = -1e12;
+    }
+  };
+}
+/* ==== SENSOR_ONSET_END ==== */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  var ctx = null, stream = null, srcNode = null, sp = null, micOn = false, settings = {};
+  var det = null, mode = 'single';
+  var onsets = [];              // {t, level}
+  var armed = false, running = false, t0 = 0, tEnd = 0, lastIv = null;
+  var lastBlockNow = 0, lastBlockWall = 0;
+
+  // 包络环（只给画图用）：每 1024 个采样切成 8 段，各取峰值 → 375 点/秒
+  var SUB = 8, ENV_HZ = 375, ENV_LEN = 1500, WIN_S = 2.0;
+  var envBuf = new Float32Array(ENV_LEN), envPos = 0, envTotal = 0;
+
+  // ---------------- 画布 ----------------
+  var cv = $('cvEnv'), g2 = null, W = 0, H = 140;
+  function layout() {
+    var w = cv.parentElement.clientWidth - 28;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr);
+    cv.style.width = w + 'px'; cv.style.height = H + 'px';
+    g2 = cv.getContext('2d'); g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    W = w; draw();
+  }
+  window.addEventListener('resize', layout);
+
+  function draw() {
+    if (!g2) return;
+    g2.clearRect(0, 0, W, H); g2.fillStyle = '#05070d'; g2.fillRect(0, 0, W, H);
+    var winPts = Math.round(ENV_HZ * WIN_S);          // 显示最近 2 秒
+    var padT = 8, padB = 16, gh = H - padT - padB;
+
+    // 门限线
+    var gate = det ? det.cfg.gate : 0.006, top = 0.05;
+    for (var q = 0; q < winPts; q++) {
+      var vv = envBuf[(envPos - winPts + q + ENV_LEN * 2) % ENV_LEN] || 0;
+      if (vv > top) top = vv;
+    }
+    g2.strokeStyle = 'rgba(251,191,36,.45)'; g2.setLineDash([4, 4]); g2.lineWidth = 1;
+    var gy = padT + gh - gate / top * gh;
+    g2.beginPath(); g2.moveTo(0, gy); g2.lineTo(W, gy); g2.stroke(); g2.setLineDash([]);
+    g2.fillStyle = 'rgba(251,191,36,.75)'; g2.font = '10px sans-serif'; g2.textAlign = 'left';
+    g2.fillText('门限', 4, gy - 4);
+
+    // 包络
+    g2.fillStyle = 'rgba(56,189,248,.22)';
+    g2.strokeStyle = '#38bdf8'; g2.lineWidth = 1.2;
+    g2.beginPath(); g2.moveTo(0, padT + gh);
+    for (var i = 0; i < winPts; i++) {
+      var v = envBuf[(envPos - winPts + i + ENV_LEN * 2) % ENV_LEN] || 0;
+      var x = i / (winPts - 1) * W, y = padT + gh - Math.min(1, v / top) * gh;
+      g2.lineTo(x, y);
+    }
+    g2.lineTo(W, padT + gh); g2.closePath(); g2.fill();
+    g2.beginPath();
+    for (var j = 0; j < winPts; j++) {
+      var v2 = envBuf[(envPos - winPts + j + ENV_LEN * 2) % ENV_LEN] || 0;
+      var x2 = j / (winPts - 1) * W, y2 = padT + gh - Math.min(1, v2 / top) * gh;
+      j ? g2.lineTo(x2, y2) : g2.moveTo(x2, y2);
+    }
+    g2.stroke();
+
+    // 触发标记：把 onset 的时刻换算成"距离现在多少点"
+    var nowT = envTotal / ENV_HZ;
+    g2.font = 'bold 10px ui-monospace,monospace'; g2.textAlign = 'center';
+    for (var k = 0; k < onsets.length; k++) {
+      var dt = nowT - onsets[k].t;
+      if (dt < 0 || dt > WIN_S) continue;
+      var xx = W - dt / WIN_S * W;
+      g2.fillStyle = '#f87171';
+      g2.beginPath(); g2.moveTo(xx, padT + 2); g2.lineTo(xx - 4, padT - 4); g2.lineTo(xx + 4, padT - 4); g2.closePath(); g2.fill();
+      g2.fillStyle = '#f87171'; g2.fillRect(xx - 0.5, padT, 1, gh);
+      g2.fillStyle = '#94a3b8';
+      g2.fillText(String(k + 1), xx, H - 4);
+    }
+    g2.fillStyle = '#475569'; g2.font = '10px ui-monospace,monospace'; g2.textAlign = 'right';
+    g2.fillText('最近 ' + WIN_S + ' 秒 · 红三角 = 被记下的一声', W - 6, H - 4);
+  }
+
+  // ---------------- 麦克风 ----------------
+  function ensureCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  function showWarn(html) { var b = $('warnBox'); b.innerHTML = html; b.style.display = html ? 'block' : 'none'; }
+  function hint(html, warn) { var b = $('hint'); b.innerHTML = html; b.className = 'hintbar' + (warn ? ' warn' : ''); }
+
+  $('btnMic').addEventListener('click', async function () {
+    var btn = this; btn.disabled = true; btn.textContent = '正在打开…';
+    try {
+      if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+        throw new Error('麦克风只能在 https 或 localhost 下使用');
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+      });
+      ensureCtx();
+      srcNode = ctx.createMediaStreamSource(stream);
+      det = makeOnsetDetector({ minGapMs: parseFloat($('selGap').value), gate: parseFloat($('selGate').value) });
+      // ScriptProcessor 是老 API，但它给的是"真实的采样块"，
+      // 时间按采样点计数 —— 这正是毫秒级计时要的东西（analyser 轮询会被帧率吃掉精度）
+      sp = ctx.createScriptProcessor(1024, 1, 1);
+      sp.onaudioprocess = onBlock;
+      srcNode.connect(sp);
+      var mute = ctx.createGain(); mute.gain.value = 0;
+      sp.connect(mute); mute.connect(ctx.destination);
+      try { settings = stream.getAudioTracks()[0].getSettings() || {}; } catch (e) { settings = {}; }
+
+      micOn = true;
+      $('dot').className = 'dot on';
+      $('micStatus').textContent = '麦克风已开';
+      btn.textContent = '✓ 麦克风已开';
+      $('devInfo').textContent = ctx.sampleRate + ' Hz · 分辨 ' + (1000 / ctx.sampleRate).toFixed(3) + ' ms/采样';
+      $('nRes').innerHTML = '1<small>ms</small>';
+      if (settings.autoGainControl === true) {
+        showWarn('<b>⚠ 这台设备关不掉自动增益（AGC）。</b>声音小时系统会自动放大，轻响两下的"响度差"就不准了；时刻不受影响。');
+      } else { showWarn(''); }
+      hint('麦克风好了。<b>点「开始」，然后拍一下手</b>——计时从你拍手那一刻算起，不是从点按钮那一刻。');
+      tickDisplay();
+    } catch (e) {
+      var m = (e && (e.name || e.message)) || '未知错误';
+      showWarn('<b>打不开麦克风：' + m + '</b><br>' +
+        (/NotAllowed|Permission/.test(m) ? '浏览器或系统拒绝了权限。手机请在地址栏左侧点锁图标允许麦克风。'
+         : /NotFound|Devices/.test(m) ? '没找到麦克风设备。'
+         : '请确认用 https 访问，且浏览器允许使用麦克风。'));
+    }
+    btn.disabled = false;
+  });
+
+  function onBlock(e) {
+    var ch = e.inputBuffer.getChannelData(0);
+    var got = det.push(ch, ctx.sampleRate);
+    // 画图用的包络（每 128 个采样取一个峰值）
+    var per = Math.floor(ch.length / SUB);
+    for (var s = 0; s < SUB; s++) {
+      var mx = 0;
+      for (var i = s * per; i < (s + 1) * per && i < ch.length; i++) {
+        var a = ch[i] < 0 ? -ch[i] : ch[i];
+        if (a > mx) mx = a;
+      }
+      envBuf[envPos] = mx; envPos = (envPos + 1) % ENV_LEN; envTotal++;
+    }
+    lastBlockNow = det.now(); lastBlockWall = performance.now();
+    for (var k = 0; k < got.length; k++) handleOnset(got[k]);
+  }
+
+  function handleOnset(o) {
+    if (mode === 'single') {
+      if (!armed) return;
+      onsets.push(o);                 // 记下来只为在波形图上打红三角，不进行数表
+      if (!running) {
+        t0 = o.t; running = true;
+        $('stA').innerHTML = '<b>计时中…</b>再拍一下停';
+      } else {
+        tEnd = o.t; running = false; armed = false;
+        lastIv = (tEnd - t0);
+        $('bigT').innerHTML = lastIv.toFixed(3) + '<span class="u">s</span>';
+        $('stA').innerHTML = '停了。<b>' + (lastIv * 1000).toFixed(1) + ' ms</b>　再点「开始」测下一次';
+        hint('量到了 <b>' + (lastIv * 1000).toFixed(1) + ' ms</b>。多测几次：同一个人拍，每次都会差几十毫秒——<b>这就是"人做的计时"的误差</b>。');
+        $('lastIv').textContent = (lastIv * 1000).toFixed(1) + ' ms';
+      }
+    } else {
+      onsets.push(o);
+      renderTable();
+      var n = onsets.length;
+      $('nCount').innerHTML = n + '<small>次</small>';
+      if (n >= 2) {
+        var iv = (onsets[n - 1].t - onsets[n - 2].t) * 1000;
+        $('nLast').innerHTML = iv.toFixed(0) + '<small>ms</small>';
+        var sum = 0;
+        for (var i = 1; i < n; i++) sum += onsets[i].t - onsets[i - 1].t;
+        $('nAvg').innerHTML = (sum / (n - 1) * 1000).toFixed(0) + '<small>ms</small>';
+      }
+    }
+    window.__sw = snapshot();
+  }
+
+  function snapshot() {
+    return {
+      mode: mode, micOn: micOn, armed: armed, running: running,
+      count: onsets.length, lastIv: lastIv,
+      gap: det ? det.cfg.minGapMs : null, gate: det ? det.cfg.gate : null,
+      now: det ? det.now() : 0, detCount: det ? det.cfg.count : 0,
+      envTotal: envTotal, t0: t0, times: onsets.map(function (o) { return o.t; })
+    };
+  }
+
+  // 运行中的大数字：用"上次采样块的时刻 + 墙钟插值"补平滑，
+  // 真正停在拍手那一刻靠的是 onset.t（采样级），不是墙钟
+  function tickDisplay() {
+    window.__sw = snapshot();          // 调试/验收钩子：每帧刷新，读到的一定是当前状态
+    if (micOn && mode === 'single' && running) {
+      var nowS = lastBlockNow + (performance.now() - lastBlockWall) / 1000;
+      $('bigT').innerHTML = Math.max(0, nowS - t0).toFixed(3) + '<span class="u">s</span>';
+    }
+    draw();
+    requestAnimationFrame(tickDisplay);
+  }
+
+  function renderTable() {
+    var tb = $('tblIv').querySelector('tbody');
+    if (!onsets.length) {
+      tb.innerHTML = '<tr><td colspan="4" class="rec-empty">还没有触发。拍一下手试试。</td></tr>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < onsets.length; i++) {
+      var iv = i === 0 ? '—' : ((onsets[i].t - onsets[i - 1].t) * 1000).toFixed(1) + ' ms';
+      var note = i === 0 ? '第一声' : (i >= 2 ? '相对上一声' : '从第一声到这里');
+      html += '<tr><td class="num">' + (i + 1) + '</td><td class="num"><b>' + onsets[i].t.toFixed(3) + '</b></td>' +
+              '<td class="num">' + iv + '</td><td style="color:#64748b">' + note + '</td></tr>';
+    }
+    tb.innerHTML = html;
+    var wrap = document.querySelector('.tblwrap');
+    if (wrap) wrap.scrollTop = wrap.scrollHeight;
+  }
+
+  // ---------------- 控件 ----------------
+  function setMode(m) {
+    mode = m;
+    $('tabA').classList.toggle('sel', m === 'single');
+    $('tabB').classList.toggle('sel', m === 'multi');
+    $('panelA').style.display = m === 'single' ? '' : 'none';
+    $('panelB').style.display = m === 'multi' ? '' : 'none';
+    onsets = []; renderTable();
+    if (micOn) hint(m === 'single'
+      ? '单次计时：点「开始」，<b>拍一下开始、再拍一下停</b>。计时从拍手那一刻算，不是从点按钮那一刻。'
+      : '连续触发：<b>连拍几下</b>，每一段的间隔都会记进表里。<b>越拍越快</b>，看"与上一声间隔"那一列变小。');
+    window.__sw = snapshot();
+  }
+  $('tabA').addEventListener('click', function () { setMode('single'); });
+  $('tabB').addEventListener('click', function () { setMode('multi'); });
+
+  $('btnArm').addEventListener('click', function () {
+    if (!micOn) { alert('先打开麦克风。'); return; }
+    armed = true; running = false; t0 = 0; tEnd = 0;
+    $('bigT').innerHTML = '0.000<span class="u">s</span>';
+    $('stA').innerHTML = '<b>在等第一声…</b>现在拍一下手就开始计时';
+    hint('已经进入"等第一声"状态。<b>拍手的那一瞬间开始计时</b>，再拍一下就停。');
+    window.__sw = snapshot();
+  });
+  $('btnResetA').addEventListener('click', function () {
+    armed = false; running = false; t0 = 0; tEnd = 0; onsets = [];
+    $('bigT').innerHTML = '0.000<span class="u">s</span>';
+    $('stA').textContent = '点「开始」，然后拍手';
+  });
+  $('btnResetB').addEventListener('click', function () {
+    onsets = []; renderTable();
+    $('nCount').innerHTML = '0<small>次</small>';
+    $('nLast').innerHTML = '--<small>ms</small>';
+    $('nAvg').innerHTML = '--<small>ms</small>';
+  });
+
+  $('selGap').addEventListener('change', function () {
+    if (det) det.cfg.minGapMs = parseFloat(this.value);
+    hint('最小间隔改成 <b>' + this.value + ' ms</b>。' +
+      (parseFloat(this.value) < 100 ? '现在一次拍手内部的几个尖峰也可能各算一声——这正是"去抖"存在的理由。' : '一声拍手只会算一次。'));
+  });
+  $('selGate').addEventListener('change', function () {
+    if (det) det.cfg.gate = parseFloat(this.value);
+  });
+
+  // ---------------- 反应大挑战 ----------------
+  var reactState = 0, beepAt = 0, reactBest = null, reactN = 0;
+  $('btnReact').addEventListener('click', function () {
+    ensureCtx();
+    if (reactState === 0) {
+      reactState = 1;
+      $('rVal').textContent = '…';
+      $('rNote').textContent = '等着，别提前点。';
+      this.textContent = '等着…';
+      var btn = this;
+      var wait = 1200 + Math.random() * 1600;
+      setTimeout(function () {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = 880; o.type = 'sine';
+        g.gain.setValueAtTime(0.0001, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.14);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(); o.stop(ctx.currentTime + 0.16);
+        beepAt = performance.now();
+        reactState = 2;
+        btn.textContent = '我听到了！';
+      }, wait);
+    } else if (reactState === 2) {
+      reactState = 0;
+      var ms = performance.now() - beepAt;
+      reactN++;
+      if (reactBest === null || ms < reactBest) reactBest = ms;
+      $('rVal').textContent = ms.toFixed(0) + ' ms';
+      $('rNote').innerHTML = '这是你的第 ' + reactN + ' 次，最好成绩 <b style="color:#4ade80">' + reactBest.toFixed(0) + ' ms</b>。' +
+        '再想想：机器读 1 ms，你读 ' + reactBest.toFixed(0) + ' ms —— <b>差了 ' + Math.round(reactBest) + ' 倍</b>。';
+      this.textContent = '再来一次';
+    }
+  });
+
+  // ---------------- 全屏 & 导航栏 ----------------
+  window.doFullscreen = function () {
+    var el = $('mainCard');
+    if (!document.fullscreenElement) { (el.requestFullscreen || el.webkitRequestFullscreen).call(el); }
+    else { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
+  };
+  document.addEventListener('fullscreenchange', function () { setTimeout(layout, 220); });
+
+  (function () {
+    var header = document.querySelector('.header'), hideTimer = null;
+    if (!header) return;
+    function show() { clearTimeout(hideTimer); header.classList.remove('hidden'); document.body.classList.remove('header-hidden'); }
+    function hide() { hideTimer = setTimeout(function () { header.classList.add('hidden'); document.body.classList.add('header-hidden'); }, 800); }
+    window.addEventListener('mousemove', function (e) {
+      if (e.clientY <= 60) show();
+      else if (e.clientY > header.offsetHeight + 20 && !header.classList.contains('hidden')) hide();
+    });
+    window.addEventListener('scroll', function () { if (window.scrollY > 120) header.classList.add('hidden'); else show(); });
+    hideTimer = setTimeout(hide, 2400);
+  })();
+
+  window.__sw = snapshot();
+  layout();
+})();
+</script>
+</body>
+</html>
