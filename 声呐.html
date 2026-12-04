@@ -173,7 +173,7 @@
     <div class="hintbar" id="hint">还没开麦克风。先<b>把手机扬声器打开、音量调到一半以上</b>（戴耳机就没有"直达声"了，页面会报"没听到自己发的那一声"）。</div>
 
     <table class="tbl" id="tblRows">
-      <thead><tr><th style="width:64px">第几次</th><th style="width:70px">回波</th><th>距离（由近到远）</th><th style="width:90px">最响那面</th></tr></thead>
+      <thead><tr><th style="width:82px">第几次</th><th style="width:70px">回波</th><th>距离（由近到远）</th><th style="width:90px">最响那面</th></tr></thead>
       <tbody><tr><td colspan="4" class="rec-empty">还没有扫描记录。点"开始扫描"，手机就会每 0.25 s 发一声"啾"。</td></tr></tbody>
     </table>
     <div class="row">
@@ -328,15 +328,37 @@ function snAnalyse(y, fs, opt) {
   var minGap = Math.max(3, Math.round(0.0009 * fsd));      // 0.9 ms（≈0.15 m）内的峰算同一个
   var raw = snPeaks(c, minGap, 0.32);
 
-  // 直达声：**最早**那个"够强"的峰——最短路径一定先到。
-  // 不能只取全场最大：手机扬声器和麦克风挨在一起，直达声常常被削波，
-  // 相关峰反而比墙的回波矮，一取最大就把零点挪到墙上了，全部距离会一起偏。
-  var bv = 0, i;
+  // 时间零点 = 窗口前段里**能量最大**的那个强峰。
+  //
+  // 为什么不用"全场最大的相关峰"：手机扬声器和麦克风挨在一起，直达声常常被削波，
+  //   削波会让相关峰变矮，反而比墙的回波还矮 —— 一取最大就把零点挪到墙上，全体距离一起偏。
+  //   但削波不影响"能量"：再削，直达声也还是这一段里最响的。
+  // 为什么不用"最早那个强峰"：一旦前端没框住直达声，最早的强峰就变成 1.2 m 的墙，
+  //   3.0 m 的墙会被算成 1.8 m（返工实测踩到过这个假读数）。
+  // 所以再加一条：零点必须落在窗口前 170 ms 以内，否则这一窗作废（没框住"自己"）。
+  var bv = 0, i, best = -1, bE = 0;
+  var maxI = Math.round((opt.maxDirectMs || 170) / 1000 * fsd);
   for (i = 0; i < raw.length; i++) if (raw[i].v > bv) bv = raw[i].v;
-  if (bv < 0.5) return out;                                // 连自己发的那一声都没听到
-  var need = Math.max(0.5, 0.72 * bv), best = -1;
-  for (i = 0; i < raw.length; i++) if (raw[i].v >= need) { best = raw[i].i; break; }
+  if (bv < 0.5) return out;                                // 连个强峰都没有
+  for (i = 0; i < raw.length; i++) {
+    if (raw[i].v < 0.5) continue;
+    if (raw[i].i > maxI) continue;
+    if (en[raw[i].i] > bE) { bE = en[raw[i].i]; best = raw[i].i; }
+  }
   if (best < 0) return out;
+
+  // 最后一道关：直达声必须**明显**比别的峰响（≥8 dB）。
+  // 手机扬声器和麦克风只隔 2 cm，直达声通常比墙的回波响 15~30 dB；
+  // 如果只高出 6 dB，那多半是这一窗根本没框住直达声，最强的那个"峰"已经是某面墙了 ——
+  // 这时宁可不报，也不能把 3.0 m 的墙报成 1.8 m（那正是踩过的坑）。
+  // 只跟"盲区外面"的峰比：盲区里的回波（比如 0.3 m 的桌面）本来就该被滤掉，
+  // 拿它来质疑时间零点是没有道理的（它比直达声只弱 6 dB，很正常）。
+  var eOther = 0;
+  for (i = 0; i < raw.length; i++) {
+    if (Math.abs(raw[i].i - best) < blindS) continue;
+    if (en[raw[i].i] > eOther) eOther = en[raw[i].i];
+  }
+  if (eOther > 0 && en[best] < eOther * 6.3) { out.direct = -1; return out; }
 
   // 底噪水位：全段能量的中位数（结实、不被个别大峰带偏）
   var samp = [];
@@ -470,16 +492,22 @@ function fire() {
   s.connect(pingGain);
   s.start();
   shots++;
-  pending.push(total);
+  pending.push({ at: total, n: shots });   // 把"第几声"一起带上，别等分析完再读 shots
+  
+  // 自己排一次"收"：单次模式没有扫描循环在推，且窗口拉到 220 ms 后
+  // 早先那个 setTimeout(pump,200) 会扑空 —— 那样"发一声"永远没有读数。
+  setTimeout(pump, 280);
 }
 
 /* ==== 收：把这一段取出来分析 ==== */
 function pump() {
   if (!ctx) return;
   var fs = ctx.sampleRate;
-  var back = Math.round(0.02 * fs), span = Math.round(0.18 * fs);
-  while (pending.length && total - pending[0] >= Math.round(0.16 * fs)) {
-    var fireAt = pending.shift();
+  // 窗口往前多留 40 ms、往后放到 240 ms：手机"我把声音发出去"到"麦克风真正收到"之间
+  // 有几十到一百多毫秒的延迟，窗口太窄会整个框空（页面上表现为"连着好几声都没听到"）。
+  var back = Math.round(0.04 * fs), span = Math.round(0.26 * fs);
+  while (pending.length && total - pending[0].at >= Math.round(0.24 * fs)) {
+    var task = pending.shift(), fireAt = task.at;
     var start = fireAt - back;
     if (start < 0 || total - start < span) continue;
     var buf = new Float32Array(span), idx;
@@ -488,11 +516,11 @@ function pump() {
       buf[i] = ring[idx];
     }
     var r = snAnalyse(buf, fs, { durMs: PING.durMs, f0: PING.f0, f1: PING.f1, v: vNow() });
-    accept(r);
+    accept(r, task.n);
   }
 }
 
-function accept(r) {
+function accept(r, n) {
   lastResult = r;
   if (r.ok) lastHit = r;
   el('blindNow').innerHTML = r.blind.toFixed(2) + '<small>m</small>';
@@ -501,7 +529,7 @@ function accept(r) {
   scans.push({ ok: r.ok, peaks: r.peaks || [], blind: r.blind, direct: r.direct });
   if (scans.length > 90) scans.shift();
   if (r.ok) {
-    rows.push({ n: shots, peaks: r.peaks });
+    rows.push({ n: n || shots, peaks: r.peaks });
     if (rows.length > 12) rows.shift();
     el('dNow').innerHTML = r.peaks[0].dist.toFixed(2) + '<span class="u">m</span>';
     el('dSt').textContent = r.peaks.length === 1
@@ -510,9 +538,12 @@ function accept(r) {
     el('nNow').innerHTML = r.peaks.length + '<small>个</small>';
     el('dbNow').innerHTML = r.peaks[0].db.toFixed(0) + '<small>dB</small>';
     el('st3').className = 'st done';
+  } else if (lastHit) {
+    // 已经有过读数了：这一声落空就让它落空，**一个数都不动**。
+    // 否则"大读数 1.20 m、回波 0 个"这种自相矛盾的画面每秒闪一次，学生以为页面坏了。
   } else if (r.direct >= 0) {
     el('nNow').innerHTML = '0<small>个</small>';
-    el('dSt').textContent = '这一声没回波（对着窗户、走廊尽头会这样）；上面的读数是刚才最近的一面墙';
+    el('dSt').textContent = '听到了自己发的啾，可这个方向上没有回波（对着窗户、走廊尽头会这样）';
   } else {
     el('dSt').textContent = missRun >= 3
       ? '连着 ' + missRun + ' 声都没听到自己发的那一声——音量调大、别戴耳机'
@@ -684,7 +715,7 @@ function stopScan() {
 /* ==== 按钮 ==== */
 el('btnMic').addEventListener('click', openMic);
 el('btnScan').addEventListener('click', function () { scanning ? stopScan() : startScan(); });
-el('btnShot').addEventListener('click', function () { fire(); setTimeout(pump, 200); });
+el('btnShot').addEventListener('click', function () { fire(); });
 el('btnClear').addEventListener('click', function () {
   rows = []; scans = []; shots = 0; hits = 0; lastResult = null; lastHit = null;
   el('nNow').innerHTML = '--<small>个</small>';

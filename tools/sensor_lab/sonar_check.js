@@ -77,6 +77,21 @@ console.log('\n=== E. 只有噪声：不许无中生有 ===');
   check(!r.ok && r.peaks.length === 0, '纯噪声不该报出回波');
 }
 
+console.log('\n=== H. 直达声不够突出时，宁可不报 ===');
+{
+  // 只有两面墙的回波、没有直达声 —— 这正是"3.0 m 被报成 1.8 m"的现场
+  const n = Math.round(0.2 * FS), x = new Float32Array(n);
+  const ch = snChirp(FS, DUR, F0, F1);
+  [[1.2, -12], [3.0, -18]].forEach(([d, db]) => {
+    const at = Math.round(0.04 * FS) + Math.round(2 * d / 343 * FS), g = Math.pow(10, db / 20);
+    for (let i = 0; i < ch.length; i++) if (at + i < n) x[at + i] += ch[i] * g;
+  });
+  for (let i = 0; i < n; i++) x[i] += 0.0008 * rnd();
+  const r = snAnalyse(x, FS, { durMs: DUR, f0: F0, f1: F1 });
+  console.log('   ok=' + r.ok + ' peaks=' + r.peaks.length);
+  check(!r.ok, '没有直达声时不该报出任何距离（否则会把 3.0 报成 1.8）');
+}
+
 console.log('\n=== F. 起止窗（Hann）确实压掉了"咔"声 ===');
 {
   const ch = snChirp(12000, DUR, F0, F1);

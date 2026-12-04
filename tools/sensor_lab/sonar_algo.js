@@ -119,15 +119,37 @@ function snAnalyse(y, fs, opt) {
   var minGap = Math.max(3, Math.round(0.0009 * fsd));      // 0.9 ms（≈0.15 m）内的峰算同一个
   var raw = snPeaks(c, minGap, 0.32);
 
-  // 直达声：**最早**那个"够强"的峰——最短路径一定先到。
-  // 不能只取全场最大：手机扬声器和麦克风挨在一起，直达声常常被削波，
-  // 相关峰反而比墙的回波矮，一取最大就把零点挪到墙上了，全部距离会一起偏。
-  var bv = 0, i;
+  // 时间零点 = 窗口前段里**能量最大**的那个强峰。
+  //
+  // 为什么不用"全场最大的相关峰"：手机扬声器和麦克风挨在一起，直达声常常被削波，
+  //   削波会让相关峰变矮，反而比墙的回波还矮 —— 一取最大就把零点挪到墙上，全体距离一起偏。
+  //   但削波不影响"能量"：再削，直达声也还是这一段里最响的。
+  // 为什么不用"最早那个强峰"：一旦前端没框住直达声，最早的强峰就变成 1.2 m 的墙，
+  //   3.0 m 的墙会被算成 1.8 m（返工实测踩到过这个假读数）。
+  // 所以再加一条：零点必须落在窗口前 170 ms 以内，否则这一窗作废（没框住"自己"）。
+  var bv = 0, i, best = -1, bE = 0;
+  var maxI = Math.round((opt.maxDirectMs || 170) / 1000 * fsd);
   for (i = 0; i < raw.length; i++) if (raw[i].v > bv) bv = raw[i].v;
-  if (bv < 0.5) return out;                                // 连自己发的那一声都没听到
-  var need = Math.max(0.5, 0.72 * bv), best = -1;
-  for (i = 0; i < raw.length; i++) if (raw[i].v >= need) { best = raw[i].i; break; }
+  if (bv < 0.5) return out;                                // 连个强峰都没有
+  for (i = 0; i < raw.length; i++) {
+    if (raw[i].v < 0.5) continue;
+    if (raw[i].i > maxI) continue;
+    if (en[raw[i].i] > bE) { bE = en[raw[i].i]; best = raw[i].i; }
+  }
   if (best < 0) return out;
+
+  // 最后一道关：直达声必须**明显**比别的峰响（≥8 dB）。
+  // 手机扬声器和麦克风只隔 2 cm，直达声通常比墙的回波响 15~30 dB；
+  // 如果只高出 6 dB，那多半是这一窗根本没框住直达声，最强的那个"峰"已经是某面墙了 ——
+  // 这时宁可不报，也不能把 3.0 m 的墙报成 1.8 m（那正是踩过的坑）。
+  // 只跟"盲区外面"的峰比：盲区里的回波（比如 0.3 m 的桌面）本来就该被滤掉，
+  // 拿它来质疑时间零点是没有道理的（它比直达声只弱 6 dB，很正常）。
+  var eOther = 0;
+  for (i = 0; i < raw.length; i++) {
+    if (Math.abs(raw[i].i - best) < blindS) continue;
+    if (en[raw[i].i] > eOther) eOther = en[raw[i].i];
+  }
+  if (eOther > 0 && en[best] < eOther * 6.3) { out.direct = -1; return out; }
 
   // 底噪水位：全段能量的中位数（结实、不被个别大峰带偏）
   var samp = [];

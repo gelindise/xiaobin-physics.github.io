@@ -132,11 +132,14 @@ const blockOf = (src, b, e) => { const i = src.indexOf(b), j = src.indexOf(e); r
 
   // 连续扫描，等某一次正好框住啾
   await hit('#btnScan');
+  // 多收几行：单看一行抓不到"个别窗口框歪了"的错（那种错是偶发的），
+  // 攒到 6 行、最多等 25 秒，逐行一起查。
   let got = null;
-  for (let i = 0; i < 60 && !got; i++) {
+  for (let i = 0; i < 100; i++) {
     await sleep(250);
     const st = await page.evaluate(() => ({ hits: window.__sonar.hits, rows: window.__sonar.rows, scans: window.__sonar.scans }));
     if (st.rows.length) got = st;
+    if (st.rows.length >= 6) break;
   }
   await hit('#btnScan');   // 停下
   check(!!got, '15 秒内没扫到任何回波（假麦克风的啾每 2 s 才出现一次，多半是分析窗没框住）');
@@ -149,6 +152,19 @@ const blockOf = (src, b, e) => { const i = src.indexOf(b), j = src.indexOf(e); r
     check(ds[1] !== undefined && Math.abs(ds[1] - 3.0) < 0.15, '第二个回波应 ≈3.00 m，实际 ' + (ds[1] && ds[1].toFixed(2)));
     check(r.peaks[0] && r.peaks[1] && r.peaks[0].db > r.peaks[1].db, '近的墙应该更响（−12 dB 强于 −18 dB）');
   }
+
+  // 每一行都得干净：0.60 s 的循环里只该有 1.20 与 3.00 两面墙。
+  // 曾经出现过 1.80 m 的假读数（前端没框住直达声，零点挪到了 1.2 m 的墙上，3.0−1.2=1.8），
+  // 只看"最后一行"是抓不到的 —— 必须逐行查。
+  const allRows = got ? got.rows : [];
+  let badRows = 0, badEx = '';
+  allRows.forEach((r) => {
+    const ds = r.peaks.map((p) => p.d);
+    const okRow = ds.every((d) => Math.abs(d - 1.2) < 0.15 || Math.abs(d - 3.0) < 0.15);
+    if (!okRow) { badRows++; badEx = ds.map((d) => d.toFixed(2)).join('/'); }
+  });
+  console.log(`   逐行检查 ${allRows.length} 行，异常 ${badRows} 行` + (badRows ? '（如 ' + badEx + '）' : ''));
+  check(badRows === 0, '有 ' + badRows + ' 行出现了假墙（如 ' + badEx + '）——多半是把墙当成时间零点');
 
   const blind = await page.evaluate(() => window.__sonar.blind);
   console.log('   盲区 ' + blind.toFixed(2) + ' m');

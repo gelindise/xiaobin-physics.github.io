@@ -238,6 +238,22 @@ const rnd = () => Math.random() * 2 - 1;
   writeWav(path.join(OUT, 'sonar_room.wav'), x);
 }
 
+// ⑩ 声呐·演示版：啾每 0.25 s 就出现一次（和页面的扫描节拍同步），
+//    用来截图/演示 —— 每一发"发一声"都能框住直达声 + 两面墙
+{
+  const A = require('./sonar_algo.js');
+  const dur = 0.25, n = Math.round(FS * dur), x = new Float32Array(n);
+  const ch = A.snChirp(FS, 3, 1600, 5000);
+  const at = Math.round(0.05 * FS);
+  for (let i = 0; i < ch.length; i++) x[at + i] += ch[i] * 0.55;
+  [[1.2, -12], [3.0, -18]].forEach(([d, db]) => {
+    const lag = Math.round(2 * d / 343 * FS), g = Math.pow(10, db / 20) * 0.55;
+    for (let i = 0; i < ch.length; i++) if (at + lag + i < n) x[at + lag + i] += ch[i] * g;
+  });
+  for (let i = 0; i < n; i++) x[i] += 0.0008 * rnd();
+  writeWav(path.join(OUT, 'sonar_quick.wav'), x);
+}
+
 console.log('已生成：');
 require('fs').readdirSync(OUT).filter(f => f.endsWith('.wav')).sort().forEach(f => {
   const p = path.join(OUT, f);
