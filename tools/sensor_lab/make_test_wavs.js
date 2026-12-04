@@ -6,6 +6,8 @@
  *   tone440.wav   纯 440 Hz（对应音叉/A4）        → 主频仪应读 440.0 Hz
  *   voice120.wav  基频 120 Hz、3 次谐波最响（人声） → YIN 应读 120，FFT 峰会跳到 360
  *   clap10m.wav   拍手 + 10 m 处回波（Δt=58.3 ms）  → 回声测距应读 10.0 m
+ *   clap_room.wav      拍手 + 侧墙 4.5 m + 后墙 7.1 m（多反射面：要能列出两个峰）
+ *   clap_corridor.wav  拍手 + 平行墙 4 m 的 1× 2× 3× 4× 往返（要能识别等差数列）
  */
 const fs = require('fs');
 const path = require('path');
@@ -73,8 +75,68 @@ const rnd = () => Math.random() * 2 - 1;
   writeWav(path.join(OUT, 'clap10m.wav'), x);
 }
 
+
+// ④ 多反射面：侧墙 4.5 m + 后墙 7.1 m（都要在 3.4 m 盲区之外，才检得出来）
+{
+  const dur = 4.0, n = Math.round(FS * dur), x = new Float32Array(n);
+  const clapLen = Math.round(0.015 * FS), clap = new Float32Array(clapLen);
+  let lp = 0;
+  for (let i = 0; i < clapLen; i++) {
+    const w = Math.pow(Math.sin(Math.PI * i / clapLen), 2);
+    lp = lp * 0.55 + rnd() * 0.45;
+    clap[i] = (rnd() - lp) * w * 1.2;
+  }
+  const start = Math.round(0.25 * FS);
+  for (let i = 0; i < clapLen; i++) x[start + i] += clap[i];
+  // 强度按球面扩散：以 10 m 回波 -18 dB 为基准，db = -18 + 20lg(10/d)
+  [[4.5, -18 + 20 * Math.log10(10 / 4.5)], [7.1, -18 + 20 * Math.log10(10 / 7.1)]]
+    .forEach(([d, db]) => {
+      const delay = Math.round(2 * d / 343 * FS), g = Math.pow(10, db / 20);
+      for (let i = 0; i < clapLen; i++) {
+        if (start + delay + i >= n) break;
+        x[start + delay + i] += clap[i] * g;
+      }
+    });
+  for (let i = 0; i < n; i++) x[i] += 0.0015 * rnd();
+  writeWav(path.join(OUT, 'clap_room.wav'), x);
+}
+
+// ⑤ 走廊：平行墙相距 4 m，拍一次手听得到 1×2×3×4× 往返（每次往返多损失 3 dB）
+{
+  const dur = 4.0, n = Math.round(FS * dur), x = new Float32Array(n);
+  const clapLen = Math.round(0.015 * FS), clap = new Float32Array(clapLen);
+  let lp = 0;
+  for (let i = 0; i < clapLen; i++) {
+    const w = Math.pow(Math.sin(Math.PI * i / clapLen), 2);
+    lp = lp * 0.55 + rnd() * 0.45;
+    clap[i] = (rnd() - lp) * w * 1.2;
+  }
+  const start = Math.round(0.25 * FS);
+  for (let i = 0; i < clapLen; i++) x[start + i] += clap[i];
+  const W = 4;                                   // 平行墙间距
+  for (let k = 1; k <= 4; k++) {
+    const d = W * k;                             // 第 k 次往回的等效声程（单程）
+    const db = -18 + 20 * Math.log10(10 / d) - 3 * (k - 1);
+    const delay = Math.round(2 * d / 343 * FS), g = Math.pow(10, db / 20);
+    for (let i = 0; i < clapLen; i++) {
+      if (start + delay + i >= n) break;
+      x[start + delay + i] += clap[i] * g;
+    }
+  }
+  // 一点混响尾巴：真实走廊拍手不是干净的一声
+  let tail = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i - start;
+    if (t < 0 || t > 0.6 * FS) continue;
+    tail = tail * 0.7 + rnd() * 0.3;
+    x[i] += tail * 0.02 * Math.exp(-t / (0.12 * FS));
+  }
+  for (let i = 0; i < n; i++) x[i] += 0.0015 * rnd();
+  writeWav(path.join(OUT, 'clap_corridor.wav'), x);
+}
+
 console.log('已生成：');
-['tone440.wav', 'voice120.wav', 'clap10m.wav'].forEach(f => {
+['tone440.wav', 'voice120.wav', 'clap10m.wav', 'clap_room.wav', 'clap_corridor.wav'].forEach(f => {
   const p = path.join(OUT, f);
   console.log('  ' + p + '  ' + (fs.statSync(p).size / 1024).toFixed(0) + ' KB');
 });
