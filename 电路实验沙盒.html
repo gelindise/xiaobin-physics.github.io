@@ -2454,13 +2454,24 @@ var jouleWatch = new WeakMap();
 function jouleWatchOf(c){
   var w = jouleWatch.get(c);
   if (!w) {
-    w = { elapsed: 0, paused: false, started: false, heating: false };
+    w = { elapsed: 0, paused: false, started: false, heating: false,
+          limit: 0, done: false, peakMm: 0 };
     jouleWatch.set(c, w);
   }
   return w;
 }
 function toggleJouleWatch(c){
   var w = jouleWatchOf(c);
+  // 已经到点停下的这一轮，再按「暂停」没有可暂停的东西：按它的意思处理成
+  // 「重新起一轮」—— 时间从 0 走、液面从当前余热继续（和复位键分工不同）。
+  if (w.done){
+    w.done = false;
+    w.elapsed = 0;
+    w.paused = false;
+    syncJouleThermal(0);
+    drawFrame();
+    return false;
+  }
   w.paused = !w.paused;
   // 暂停只冻结，不清零、不降温；再按一次从原来的时间与液面继续。
   syncJouleThermal(0);
@@ -2475,10 +2486,89 @@ function resetJouleWatch(c){
   var w = jouleWatchOf(c);
   w.elapsed = 0;
   w.started = false;
+  w.done = false;              // 设定好的加热时长保留，下次合闸照旧到点停
+  w.peakMm = 0;
   jouleThermal.set(c, C.jouleNewThermal());
   syncJouleThermal(0);
   drawFrame();
   return true;
+}
+// ── 加热时长设定（到点自动停止加热）──────────────────────────────
+// 秒表只记「走到了多久」，这台仪器还得能「定一个到点就停的时长」：
+// 设 10 s，合闸后液面爬到第 10 秒就自己停住，学生不用掐着手机看表。
+// 语义取「这台演示器自己的加热被关掉」——功率按 0 进热模型，液面按一阶模型
+// 回落，电路其余部分照常（相当于给这台仪器串了一个限时开关）；不伪造整条
+// 支路断电，因为沙盒里这条支路上还挂着什么，程序并不知道。
+var JOULE_LIMIT_STEPS = [0, 5, 10, 15, 20, 30];
+function cycleJouleLimit(c){
+  var w = jouleWatchOf(c);
+  var i = JOULE_LIMIT_STEPS.indexOf(w.limit || 0);
+  if (i < 0) i = 0;
+  w.limit = JOULE_LIMIT_STEPS[(i + 1) % JOULE_LIMIT_STEPS.length];
+  // 新设定比已经加热的时间还短：这一轮根本走不到，直接按「新一轮」处理。
+  if (w.limit > 0 && w.elapsed >= w.limit - 1e-6){ w.elapsed = 0; w.done = false; }
+  if (w.limit === 0) w.done = false;   // 取消设定 = 不再到点停
+  syncJouleThermal(0);
+  drawFrame();
+  return w.limit;
+}
+// chip 画在【名称标签下方】那一条空白里：标签实际落在 local y≈190–222，
+// 放在 202 会正好被「J1」压住（实测截图），所以让到 236 起。
+var JOULE_CHIP = { x: -122, y: 236, w: 244, h: 28 };
+function jouleChipRect(c){
+  var a = D.toWorld(c, JOULE_CHIP.x, JOULE_CHIP.y);
+  var b = D.toWorld(c, JOULE_CHIP.x + JOULE_CHIP.w, JOULE_CHIP.y + JOULE_CHIP.h);
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
+           w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+}
+function jouleLimitAt(p){
+  if (!p || !scene || !scene.comps) return null;
+  var best = null, bestD = Infinity;
+  scene.comps.forEach(function(c){
+    if (c.type !== 'joule') return;
+    var r = jouleChipRect(c);
+    if (p.x < r.x || p.x > r.x + r.w || p.y < r.y || p.y > r.y + r.h) return;
+    var d = Math.hypot(p.x - (r.x + r.w / 2), p.y - (r.y + r.h / 2));
+    if (d < bestD){ bestD = d; best = c; }
+  });
+  return best;
+}
+function drawJouleLimitChip(c){
+  var w = jouleWatchOf(c);
+  var r = jouleChipRect(c);
+  var on = (w.limit || 0) > 0;
+  var left = on ? Math.max(0, w.limit - w.elapsed) : 0;
+  var running = on && !w.done && !w.paused && w.heating;
+  var text, fg, bg, bd;
+  if (!on){
+    text = '加热时长：不限 · 点此设定';
+    fg = '#5a6472'; bg = 'rgba(255,255,255,.85)'; bd = 'rgba(120,132,150,.55)';
+  } else if (w.done){
+    text = '已加热 ' + w.limit + 's · Δh ' + (w.peakMm || 0) + 'mm';
+    fg = '#8a5b12'; bg = 'rgba(255,244,224,.95)'; bd = 'rgba(214,150,60,.85)';
+  } else if (running){
+    text = '限时 ' + w.limit + 's · 还剩 ' + left.toFixed(1) + 's';
+    fg = '#0d7a4a'; bg = 'rgba(232,250,240,.95)'; bd = 'rgba(40,170,110,.85)';
+  } else {
+    text = '限时 ' + w.limit + 's · 待通电';
+    fg = '#3d4a5c'; bg = 'rgba(255,255,255,.9)'; bd = 'rgba(120,132,150,.65)';
+  }
+  ctx.save();
+  D.roundRect(ctx, r.x, r.y, r.w, r.h, 8);
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.lineWidth = 1.4; ctx.strokeStyle = bd; ctx.stroke();
+  // 倒计时进度条：贴着 chip 底边走，一眼看出「还剩多少」
+  if (on && !w.done){
+    var frac = w.limit > 0 ? Math.max(0, Math.min(1, left / w.limit)) : 0;
+    var barW = (r.w - 8) * frac;
+    ctx.fillStyle = running ? 'rgba(40,170,110,.55)' : 'rgba(150,160,175,.45)';
+    ctx.fillRect(r.x + 4, r.y + r.h - 4.5, barW, 2.6);
+  }
+  ctx.fillStyle = fg;
+  ctx.font = 'bold ' + Math.max(11, Math.round(r.h * 0.42)) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, r.x + r.w / 2, r.y + r.h / 2 - 1.5);
+  ctx.restore();
 }
 function jouleWatchAt(p){
   if (!p || !results || !results.components) return null;
@@ -2500,18 +2590,35 @@ function syncJouleThermal(dt){
     var st = jouleThermal.get(c);
     if (!st) { st = C.jouleNewThermal(); jouleThermal.set(c, st); }
     var w = jouleWatchOf(c);
-    var heating = !!(r.powers && (r.powers[0] > 1e-7 || r.powers[1] > 1e-7));
+    // 到点的那一帧已经在下面钉住，这里先把上一帧留下的「已到点」状态算进去：
+    // 功率一律按 0 送进热模型 —— 液面从这一刻起按一阶模型回落。
+    var powers = w.done ? [0, 0] : (r.powers || [0, 0]);
+    var heating = !!(powers[0] > 1e-7 || powers[1] > 1e-7);
     if (heating && !w.paused) w.started = true;
     // 通电且未暂停才累计。暂停期间传进来的真实 dt 直接丢掉，这就是
     // 「时间暂停、停止加热、不冷却」在状态上的唯一实现。
     if (!w.paused && heating && dt > 0) w.elapsed += dt;
+    // 累计完再看有没有跨过设定值：先累加、后判定，秒表才能正好停在 10.0 s，
+    // 而不是 10.0 加一帧。
+    if (w.limit > 0 && !w.done && w.elapsed >= w.limit - 1e-6){
+      w.elapsed = w.limit;
+      w.done = true;
+      // 到点这一瞬的读数要留住：停热后液面按 8.9 s 的时间常数回落，学生
+      // 晚两秒抬头看标签，抄到的就不是「通电 10 s 时」的高度差了。
+      C.jouleApplyThermal(r, st);
+      if (r.heightMm){
+        w.peakMm = Math.round(Math.max(r.heightMm[0] || 0, r.heightMm[1] || 0));
+      }
+      powers = [0, 0];
+      heating = false;
+    }
     w.heating = heating && !w.paused;
     C.jouleApplyThermal(r, st);              // 即使暂停，也要把这刻的液面写回新 rec
     r.watch = { elapsed: w.elapsed, paused: w.paused,
                 started: w.started, heating: w.heating };
     if (w.paused) return;                    // 液面、温度、热量全部原地冻结
     var t0 = st.temp[0], t1 = st.temp[1];
-    C.jouleStepThermal(st, r.powers, dt);
+    C.jouleStepThermal(st, powers, dt);
     C.jouleApplyThermal(r, st);
     var changing = Math.abs(st.temp[0] - t0) + Math.abs(st.temp[1] - t1) > 1e-8;
     var stillWarm = st.temp[0] > C.JOULE_THERMAL.T0 + 1e-4 ||
@@ -2637,6 +2744,17 @@ function drawJouleLayer(){
   });
 }
 
+// 加热时长设定条：压在标签之后单独一层画，位置在仪器名称下面那条空白里。
+// 放在 joule 层（导线之下）的话，一条从上往下走的线正好从 chip 上穿过去。
+function drawJouleLimitChips(){
+  if (!results) return;
+  scene.comps.forEach(function(c){
+    if (c.type !== 'joule') return;
+    if (!results.components[c.id]) return;
+    drawJouleLimitChip(c);
+  });
+}
+
 // 变阻器绕线【内部】的粒子层（见 circuit-draw 的 drawRheostatFlow）。
 // 为什么单独一层、而且要画在导线【之后】：
 //   · 变阻器的本体（密绕六十多圈的丝、瓷管、两块立板）在静态缓存层里，
@@ -2718,6 +2836,7 @@ function drawFrame(){
     drawBurnFxLayer();                      // 烧断那一下的爆闪与火花（只活 1.4 秒）
     drawSmokeLayer();                       // 烧坏的东西在冒烟（唯一「坏了还在动」的事）
     drawTags(ctx);                          // 标签在最上层，不被导线划掉
+    drawJouleLimitChips();                  // 演示器的「加热时长」设定条（跟着仪器走）
     drawZeroWarn(ctx);                      // 未调零的电表：红叹号（压在所有东西之上）
     // 软导线悬空端的插头：真实导线拔下来，手里那一头是个金属插头。
     // 光秃秃一根线头，「拔下来了」这件事在画面上根本读不出来。
@@ -6846,6 +6965,16 @@ canvas.addEventListener('pointerdown', function(e){
   if (jw){
     if (jw.action === 'reset') resetJouleWatch(jw.comp);
     else toggleJouleWatch(jw.comp);
+    e.preventDefault();
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    else e.stopPropagation();
+    return;
+  }
+  // 加热时长 chip：点一下换一档（不限 → 5 → 10 → 15 → 20 → 30 → 不限）。
+  // 和秒表按键同理，必须先于编辑器吃掉，否则会变成拖动整台仪器。
+  var jc = jouleLimitAt(lp);
+  if (jc){
+    cycleJouleLimit(jc);
     e.preventDefault();
     if (e.stopImmediatePropagation) e.stopImmediatePropagation();
     else e.stopPropagation();
