@@ -4749,6 +4749,14 @@ var popFaultKey = '';      // 上一次渲染时元件的 fault —— 变了才
 // 关掉浮层 / 换一个元件时清空 —— 拖到某个角落是「为了这一件让路」，
 // 换一件还停在那儿，就会挡住另一块地方，学生还得再拖一次。
 var popManual = null;
+// 正在操作面板里的控件时，把浮层的当前坐标【钉住】。
+// 用户 2026-12-04：点元件后拖「大小」滑条，元件会频繁跳动；把面板拖到别处
+// 再拖滑条就没事 —— 差别就在这条自动贴边逻辑上：gap 是按元件的【当前倍率】
+// 算的（见 placePop 的 hb * a.k），滑条一动、元件变大，面板就跟着往右挪，
+// 于是滑条本身从手指底下滑走：指针不动的同一瞬间，读到的却是另一个位置，
+// 倍率被改回去，面板又挪回来 —— 一帧之内来回弹，看上去就是元件在抖。
+// 表头拖动走的是 popManual（拖过一次就固定），所以那条路上从来没有这个毛病。
+var popHold = null;
 // 把浮层夹回视口内。宽高【现量】：窄屏上 CSS 把 .pop 收成了
 // min(286px, 100vw - 16px)，写死 286 会让右边界算错，浮层贴着边越出去。
 function clampPopPos(left, top){
@@ -4768,7 +4776,18 @@ function popAnchor(c){
   var k = rect.width / W;
   return { x: rect.left + c.x * k, y: rect.top + c.y * k, k: k };
 }
-function placePop(c){
+// keepIfClear：只在【交互收尾】时传。松手那一下，「能不挪就不挪」——
+// 现在这个位置只要还在视口里、又没有压住元件本体，就留在原地；只有元件
+// 确实长到了面板底下，才落一次位。小幅调倍率（100%→110%）因此完全不动。
+function placePop(c, keepIfClear){
+  // 手指还按在面板里的控件上 ⇒ 这一刻的位置就是位置，一像素都不许动。
+  // 面板一动，滑条就从指针底下滑走了（见 popHold 那段注释）。
+  if (popHold) {
+    popEl.style.visibility = '';
+    popEl.style.left = Math.round(popHold.left) + 'px';
+    popEl.style.top = Math.round(popHold.top) + 'px';
+    return;
+  }
   // 用户拖动过 ⇒ 就停在他放下的地方，不再自动贴着元件（用户 2026-10-20 第 1 点：
   // 「有时候参数面板会挡住其他电路元件」）。只做一件事：夹回视口内 ——
   // 窗口变小 / 竖屏时，一个手动放在右下的面板会整块跑到屏幕外。
@@ -4788,6 +4807,18 @@ function placePop(c){
     return;
   }
   popEl.style.visibility = '';
+  if (keepIfClear) {
+    var cur = popEl.getBoundingClientRect();
+    var hbk = (editor && editor.bodyHalf) ? editor.bodyHalf(c) : [70, 70];
+    var hx = hbk[0] * a.k, hy = hbk[1] * a.k;
+    // 横向或纵向任意一个方向让开了就算「没压住」—— 面板压在元件正上 / 正下
+    // 本来就不挡读数，只有横着跨在它身上才碍事。
+    var clear = (cur.right <= a.x - hx || cur.left >= a.x + hx ||
+                 cur.bottom <= a.y - hy || cur.top >= a.y + hy);
+    var inView = cur.left >= 6 && cur.right <= window.innerWidth - 6 &&
+                 cur.top >= 6 && cur.bottom <= window.innerHeight - 6;
+    if (clear && inView) return;
+  }
   var h = popEl.offsetHeight || 240;
   // 宽度必须【量】出来，不能用常量：窄屏上 CSS 把 .pop 收成了
   // min(286px, 100vw - 16px)，写死 286 的话「翻到左边」的判据算错，
@@ -4925,6 +4956,7 @@ function renderPop(){
 function openPop(id){
   var c = editor.byId(id);
   if (!c) return;
+  popHold = null;                     // 换了一件元件，上一件的钉死位置作废
   // 换一件元件才把「手动位置」清掉、重新贴着它长出来；点的是同一件
   // （比如调完参数又点了它一下）就别动 —— 学生刚拖开的位置不能被抢回去。
   if (popId !== id) popManual = null;
@@ -4977,6 +5009,25 @@ window.addEventListener('scroll', function(){ if (popId) syncPop(); }, { passive
 // 画布上）时事件还归它 —— 不捕获的话，拖快一点浮层就停在半路。
 var popHead = document.getElementById('popHead');
 var popDrag = null;
+// 面板【里面】的控件被按住 ⇒ 钉住浮层。表头除外：拖表头是「把面板搬家」，
+// 走 popManual 那条路，混进来会让面板跟不动手指。
+popEl.addEventListener('pointerdown', function(ev){
+  if (ev.button != null && ev.button !== 0) return;
+  if (ev.target && ev.target.closest && ev.target.closest('#popHead')) return;
+  var r = popEl.getBoundingClientRect();
+  popHold = { left: r.left, top: r.top };
+}, true);
+// 松开就解钉，并按【新尺寸】重新贴一次边（该让开的让开、该翻边的翻边）。
+// 一次落位，不是一路跟着抖。
+function endPopHold(){
+  if (!popHold) return;
+  popHold = null;
+  var c = popId ? editor.byId(popId) : null;
+  if (c) placePop(c, true);
+}
+window.addEventListener('pointerup', endPopHold, true);
+window.addEventListener('pointercancel', endPopHold, true);
+
 popHead.addEventListener('pointerdown', function(ev){
   if (ev.button != null && ev.button !== 0) return;         // 只认左键 / 单指
   // ✕ 那颗按钮不拖：不然「想关掉」会变成「拖了一下」
