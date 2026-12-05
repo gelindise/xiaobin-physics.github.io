@@ -311,6 +311,13 @@
       var ht = (D && D.HALF != null) ? D.HALF : 70;
       return [{ x: -ht, y: 0 }, { x: ht, y: 0 }];
     }
+    // 磁场对通电导线的作用：两根柱在实物上都钉在木板右侧（x = 92、y = −6/30），
+    // 照抄的话整只符号会往右下掉、主回路那一横在它这里断开 —— 和电阻箱、
+    // 量热瓶、恒温箱踩的是同一个坑，必须拉回轴线（±HALF, y = 0）。
+    if (type === 'ampforce') {
+      var ha = (D && D.HALF != null) ? D.HALF : 70;
+      return [{ x: -ha, y: 0 }, { x: ha, y: 0 }];
+    }
     return (D && D.TERMINALS[type]) || [];
   }
   // 电位器符号：滑片箭头的杆顶（局部 y）= b 的接点。取 −34 和变阻器的
@@ -458,6 +465,9 @@
       // 这个框管的是走线避让和标注定位，必须和 drawSymbol 里画的那个矩形
       // 逐个数一致 —— 不一致就会出现「标注压在矩形上」或「导线从矩形角穿过」。
       case 'rheoboard': return { x0: -60, y0: -16, x1: 60, y1: 16 };
+      // 磁场对通电导线的作用：矩形（±56 × ±13）+ 上下两道磁极线（y = ±20）
+      // + 极面旁的 N/S。框要把磁极线罩住，否则导线会从磁极上穿过去。
+      case 'ampforce': return { x0: -60, y0: -28, x1: 60, y1: 28 };
       // 敏感电阻：和定值电阻【同一个矩形】（±56 × ±13）再加一点线宽 ——
       // 它在电路上就是一只电阻，教材上也这么画；六档的区别在矩形里那个小记号。
       case 'sensor': return { x0: -60, y0: -16, x1: 60, y1: 16 };
@@ -1409,6 +1419,14 @@
                : (core && core.calorimeterTemp ? core.calorimeterTemp(0) : 20);
         return num(kR) + ' Ω · ' + num(kT) + ' ℃';
       }
+      // 磁场对通电导线的作用：铭牌写【阻值 + 此刻的安培力】。
+      // 只印阻值的话，它和一只定值电阻没有区别；而这台仪器的输出就是那个力，
+      // 电路图上正好能把「电流变了 ⇒ 力变了」直接在图上读出来。
+      case 'ampforce': {
+        var aR = (rec && rec.R != null) ? +rec.R : (core && core.ampforceR ? core.ampforceR(c) : 1);
+        var aF = (rec && rec.f != null) ? +rec.f : null;
+        return num(aR) + ' Ω' + (aF == null ? '' : ' · F = ' + num(aF * 1000) + ' mN');
+      }
       case 'joule': {
         var jR = [0, 1].map(function (i) {
           if (rec && rec.boxes && rec.boxes[i]) return +rec.boxes[i].R;
@@ -2059,6 +2077,37 @@
         [-5, 0, 5].forEach(function (ty) {           // 三道刻度
           ctx.beginPath(); ctx.moveTo(kx - 3.4, ty); ctx.lineTo(kx - 1, ty); ctx.stroke();
         });
+        break;
+      }
+      // 磁场对通电导线的作用：一段导体（矩形）+ 上下两道磁极线 + 极面的 N/S。
+      // 这个符号要回答的问题只有一句「这段导体是在磁场里的」——
+      // 画成纯矩形的话，它在图上和一只定值电阻一模一样，学生看不出这一段
+      // 是「通电导线 + 磁场」，也就想不到去查它的受力方向。
+      // 🔴 N/S 的上下位置跟着【磁极设置】走（poles='SN' 时 N 在下面）：
+      //    电路图和实物对不上时，学生对调完磁极会以为图没变。
+      case 'ampforce': {
+        var ampNS = (c.params && c.params.poles === 'SN') ? 'SN' : 'NS';
+        lead(ctx, T[0], -56); lead(ctx, T[1], 56);
+        ctx.beginPath();
+        D.roundRect(ctx, -56, -13, 112, 26, 2);
+        ctx.stroke();
+        // 两道磁极：比符号线粗一点，像两块极板
+        ctx.save();
+        ctx.lineWidth = 4.2;
+        ctx.beginPath(); ctx.moveTo(-40, -20); ctx.lineTo(40, -20);
+        ctx.moveTo(-40, 20); ctx.lineTo(40, 20);
+        ctx.stroke();
+        // 极面记号：默认 N 在上
+        ctx.fillStyle = COLOR.wire;
+        ctx.font = 'bold 13px Georgia,"Times New Roman",serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        var topNS = ampNS === 'SN' ? 'S' : 'N';
+        var botNS = ampNS === 'SN' ? 'N' : 'S';
+        var flipText = (c.rot || 0) % 360 === 180;   // 支路反向时字仍须正读
+        if (flipText) { ctx.translate(0, 0); ctx.rotate(Math.PI); }
+        ctx.fillText(topNS, 50, -20);
+        ctx.fillText(botNS, 50, 20);
+        ctx.restore();
         break;
       }
       case 'joule': {

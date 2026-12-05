@@ -1950,6 +1950,86 @@ test('T27 量热瓶温度随时间积分：稳态不变、过程渐进、断电�
   truthy(Math.abs(rec.heatJ - 54) < 1e-9, 'T27 累计电热 = P·t = 54J：' + rec.heatJ);
 });
 
+// T28 磁场对通电导线的作用：F = BIL，方向跟电流与磁场【两个符号的乘积】走
+// ------------------------------------------------------------
+// 用户 2026-12-05：把图17.4-1 那台演示器加进器材库。
+// 这一组锁住三件事（这三条就是课本要学生自己归纳出来的结论）：
+//   ① 力的大小 = B·I·L（三档磁场、两个电流值、一条零电流）；
+//   ② 电流反向 ⇒ 力反向；磁极对调 ⇒ 力反向；两者同时反向 ⇒ 力【不变】；
+//   ③ 力不进电路：换磁极、换磁场档，R/I/U 一个都不许动。
+// ②里那条「两个都反 ⇒ 力不变」是这一组最要紧的一条：它证明方向不是靠
+// 「第几个 if 先命中」定的，而是两个符号相乘出来的。
+test('T28 安培力：大小 = BIL，方向由电流×磁场符号定，且不扰动电路', function () {
+  var L = C.AMP_DEMO.L;
+  truthy(Math.abs(L - 0.1) < 1e-12, 'T28 棒长必须是 0.10m：' + L);
+  truthy(C.AMP_DEMO.B.weak < C.AMP_DEMO.B.mid && C.AMP_DEMO.B.mid < C.AMP_DEMO.B.strong,
+    'T28 三档磁场必须严格递增（弱<中<强）');
+  var B = C.AMP_DEMO.B;
+
+  function circuit(poles, Bk, R, rev) {
+    var comps = [
+      { id: 'E', type: 'battery', params: { emf: 3, rInt: 0.5 } },
+      { id: 'AF', type: 'ampforce', params: { R: R, B: Bk, poles: poles } }
+    ];
+    var wires = rev
+      ? [{ a: { compId: 'E', termIdx: 1 }, b: { compId: 'AF', termIdx: 0 }, via: [], auto: false },
+         { a: { compId: 'E', termIdx: 0 }, b: { compId: 'AF', termIdx: 1 }, via: [], auto: false }]
+      : [{ a: { compId: 'E', termIdx: 0 }, b: { compId: 'AF', termIdx: 0 }, via: [], auto: false },
+         { a: { compId: 'E', termIdx: 1 }, b: { compId: 'AF', termIdx: 1 }, via: [], auto: false }];
+    return C.solve(comps, wires).components.AF;
+  }
+
+  // ① 大小：3V / 0.5V内阻 / 1Ω 棒 → I = 2A，F = B×2×0.1
+  var ns = circuit('NS', 'mid', 1, false);
+  truthy(Math.abs(ns.i - 2) < 1e-9, 'T28 电流应为 2A：' + ns.i);
+  truthy(Math.abs(ns.f - B.mid * 2 * L) < 1e-12, 'T28 F 必须等于 B·I·L：' + ns.f);
+  truthy(Math.abs(ns.f - 0.04) < 1e-12, 'T28 0.2T × 2A × 0.1m = 40mN');
+
+  // 三档磁场：力与 B 成正比（I 不变，因为磁场不进电路）
+  ['weak', 'mid', 'strong'].forEach(function (k) {
+    var r = circuit('NS', k, 1, false);
+    truthy(Math.abs(r.f - B[k] * 2 * L) < 1e-12, 'T28 ' + k + ' 档的力必须按 B 线性：' + r.f);
+    truthy(Math.abs(r.i - 2) < 1e-9, 'T28 换磁场档电流不许变：' + r.i);
+  });
+  var strong = circuit('NS', 'strong', 1, false);
+  truthy(Math.abs(strong.f / ns.f - (B.strong / B.mid)) < 1e-12, 'T28 强弱比 = 磁场比（4:1 → 2:1）');
+
+  // 电流变小 ⇒ 力按比例变小（棒阻值从 1Ω 到 5Ω，内阻 0.5Ω 一起算）
+  var half = circuit('NS', 'mid', 5, false);
+  var iHalf = 3 / 5.5, ratio = iHalf / 2;
+  truthy(Math.abs(Math.abs(half.i) - iHalf) < 1e-9, 'T28 5Ω 棒电流 = 3/5.5 A：' + half.i);
+  truthy(Math.abs(half.f / ns.f - ratio) < 1e-9, 'T28 力必须严格按电流比例缩：' + (half.f / ns.f));
+
+  // ② 方向：两个符号的乘积
+  truthy(ns.fdir === 1, 'T28 正接 + N 在上 → 力 +1：' + ns.fdir);
+  var sn = circuit('SN', 'mid', 1, false);
+  truthy(sn.fdir === -1, 'T28 磁极对调 → 力 −1：' + sn.fdir);
+  truthy(Math.abs(sn.f - ns.f) < 1e-12, 'T28 对调磁极不改力的大小：' + sn.f);
+  var rev = circuit('NS', 'mid', 1, true);
+  truthy(rev.fdir === -1, 'T28 电流反向 → 力 −1：' + rev.fdir);
+  truthy(Math.abs(rev.f - ns.f) < 1e-12, 'T28 反向不改力的大小：' + rev.f);
+  var both = circuit('SN', 'mid', 1, true);
+  truthy(both.fdir === 1, 'T28 电流与磁极【同时】反向 → 力方向不变：' + both.fdir);
+  truthy(Math.abs(both.f - ns.f) < 1e-12, 'T28 两个同时反向力大小也不变：' + both.f);
+
+  // ③ 力不进电路：磁极 / 磁场档不影响 R、U
+  truthy(Math.abs(sn.R - ns.R) < 1e-12 && Math.abs(sn.v - ns.v) < 1e-12,
+    'T28 换磁极不许动 R / U：' + sn.R + ' / ' + sn.v);
+  truthy(Math.abs(strong.v - ns.v) < 1e-12, 'T28 换磁场档不许动 U：' + strong.v);
+
+  // ④ 零电流 ⇒ 不受力、无方向：直接喂 iSigned = 0
+  var comp = { type: 'ampforce', params: { R: 1, B: 'mid', poles: 'NS' } };
+  var bare = function (p2) { return { type: 'ampforce', params: p2 }; };
+  truthy(C.ampforceForce(comp, 0) === 0, 'T28 零电流力为 0');
+  truthy(C.ampforceDir(comp, 0) === 0, 'T28 零电流无方向（不能显示一个箭头）');
+  // ⑤ 参数兜底：非法值不许 NaN、不许抛
+  truthy(C.ampforceB(bare({})) === B.mid, 'T28 磁场缺省 = 中档');
+  truthy(C.ampforceB(bare({ B: 'xx' })) === B.mid, 'T28 非法磁场档回落中档');
+  truthy(C.ampforcePoles(bare({})) === 'NS', 'T28 磁极缺省 N 在上');
+  truthy(C.ampforceR(bare({ R: 0 })) > 0, 'T28 0Ω 棒必须兜底成正阻值（不能短路）');
+  truthy(isFinite(C.ampforceForce(bare({}), -2)), 'T28 非法参数下力仍是有限数');
+});
+
 // ============================================================
 // 汇总
 // ============================================================

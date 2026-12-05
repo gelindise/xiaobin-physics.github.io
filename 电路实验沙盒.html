@@ -1049,8 +1049,8 @@
        2026-10-16 这批：core 24 / draw 38 / editor 29 / params 6 / schematic 18。
        （上一批是 core 23 / draw 37 / editor 28 / params 5 / schematic 17，
          这一轮五个文件都动了：世界加宽 + 电表放大 + 读数牌搬家 + 单刀双掷开关。） -->
-<script src="circuit-core.js?build=63"></script>
-<script src="circuit-draw.js?build=85"></script>
+<script src="circuit-core.js?build=64"></script>
+<script src="circuit-draw.js?build=86"></script>
 <!-- ════════════════════════════════════════════════════════════════════
      【教材版本皮肤 · 已从线上撤下】2026-10-12
      人教版元件外观（circuit-skin*.js 共 5 个文件）暂不在线上启用，学生看到的
@@ -1066,13 +1066,13 @@
 <!-- <script src="circuit-skin-renjiao-img2-data.js?build=2"></script> -->
 <!-- <script src="circuit-skin-renjiao-img3-data.js?build=1"></script> -->
 <!-- <script src="circuit-skin-renjiao.js?build=6"></script> -->
-<script src="circuit-editor.js?build=54"></script>
+<script src="circuit-editor.js?build=55"></script>
 <!-- 参数面板规格 + 读数显示格式。从本页内联抽出，与 3D 版沙盒（电路实验沙盒3D）
      共用同一份真值：面板规格、小数位、极性显示规则改一处两边都变。 -->
-<script src="circuit-params.js?build=34"></script>
+<script src="circuit-params.js?build=35"></script>
 <!-- 电路图（实物图 → 标准符号）。独立成第四块内核：沙盒和欧姆定律页共用同一份，
      免得各写一套符号，两边的图画法迟早不一样。三个老内核一行没动，build 号不升。 -->
-<script src="circuit-schematic.js?build=43"></script>
+<script src="circuit-schematic.js?build=44"></script>
 <!-- 电路图画布（拖符号画标准电路图 + 当场仿真）。它复用 circuit-schematic 的
      itemOf / drawSymbol，所以画出来的符号和「由实物图转换」那张【一模一样】。 -->
 <script src="circuit-schlab.js?build=5"></script>
@@ -1953,6 +1953,9 @@ var DROP = {battery:40, power:46, ammeter:80, voltmeter:80, galvanometer:80,
             joule:190,
             // 量热瓶：瓶底 +139（温度计往上伸到 −139）—— 读数框落在 149。
             calorimeter:149,
+            // 磁场对通电导线的作用：木板下沿 +56 —— 读数框落在 66，
+            // 正好在木板外面一点，不压住板面木纹和那排木螺钉。
+            ampforce:66,
             // 恒温箱：箱底 +82（箱盖上的柱子往上探到 −107）—— 读数框落在 92，
             // 正好在箱子外面一点。给默认的 24 的话，标签会直接压在面板的
             // 温度数码屏上，而那正是这件器材唯一的读数。
@@ -2090,6 +2093,24 @@ function readoutLines(c, r){
     var cw = r && r.calWatch;
     lines.push('通电 ' + num1(cw ? cw.on : 0) + 's' + (cw && cw.paused ? '（暂停）' : ''));
     lines.push('R = ' + Math.round((r && r.R) || 0) + 'Ω  I = ' + num1(Math.abs((r && r.i) || 0)) + 'A');
+  } else if (c.type === 'ampforce') {
+    // 磁场对通电导线的作用：画布上只留这件器材的【输出】——棒受多大力、往哪边。
+    // 用中文起头（不写 `F = …`）：PARAM_LINE 会把「字母 = 数值」那种参数行整行
+    // 滤掉，而「受力 60.0 mN 向右」正是学生要抄进表格的那一句。
+    // 「没有电流」必须单独说一句：箭头不见了不等于「有力但是零」，
+    // 学生要分清「没通电 ⇒ 不受力」和「磁场弱 ⇒ 力小」这两件不同的事。
+    if (r.isolated) {
+      lines.push('未接入电路');
+    } else if (!(Math.abs(r.i || 0) > 1e-9)) {
+      lines.push('没有电流 · 不受力');
+    } else {
+      lines.push('受力 ' + num1((r.f || 0) * 1000) + ' mN' +
+                 (r.fdir > 0 ? ' 向右' : ' 向左'));
+    }
+    // 第二行：磁场朝向 + 强弱。学生对调磁极后，第一个要确认的就是「现在哪一极在上」；
+    // 只靠颜色（红/蓝）不够 —— 色弱的学生看不出红蓝，字必须写出来。
+    lines.push('磁场 ' + (r.ampPoles === 'SN' ? 'S 上 N 下' : 'N 上 S 下') +
+               ' · ' + (r.ampBLabel || '中'));
   } else if (c.type === 'galvanometer') {
     // 灵敏电流计：两端元件，没有「量程柱没接」这一说（r.wired 恒 true）。
     // 🔴 读数【带符号】：中心零的表，正负就是指针偏向哪一边 —— 向左偏就是负值，
@@ -2447,6 +2468,10 @@ var jouleThermal = new WeakMap();
 // 和 U 形管那台不同，它没有秒表，但「通电时间」必须记下来 —— 那正是学生
 // 要记录的 t（研究通电时间对电热的影响）。
 var calThermal = new WeakMap();
+// 磁场对通电导线的作用：导体棒沿导轨的位置与速度，按元件对象记。
+// 撤销 / 读档换成新对象时自然回到正中（那正是「新做一 setup」该有的样子）；
+// 删掉元件也不留垃圾。
+var ampMotion = new WeakMap();
 // 演示器秒表状态：按元件对象记，撤销 / 读档换成新对象后从 0 开始。
 // elapsed 只累加「真的在通电且没有暂停」的时间，所以它就是产热时间，
 // 不是挂钟时间；暂停期间无论停多久，秒表和液面都不会自己往前走。
@@ -2691,6 +2716,60 @@ function resetCalThermal(id){
   return true;
 }
 
+// ── 磁场对通电导线的作用：导体棒沿导轨滑动 ─────────────────────────
+// 棒的位移由【真实的力】驱动，不是「一通电就匀速往右跑」：
+//   目标速度 v* = k·F，实际速度按一阶惯性逼近 v*，到导轨尽头就停住。
+// 为什么不直接按 a = F/m 积分：那要先给出一根棒的质量，而这是教学器材，
+// 没有可信的质量数 —— 编一个只为了让画面好看的质量，比不做更糟。
+// 一阶惯性在课堂上表达的正是「力越大，跑得越快」，这一点没撒谎。
+// 🔴 反过来，如果做成「通电就匀速走到底」，那么换磁铁档、调电流，画面
+//    一模一样 ——「磁场越强 / 电流越大，力越大」这半边结论就【看不出】。
+var AMP_INERTIA = 0.35;    // 速度跟随时间常数 s：起步不生硬，也不拖沓
+var AMP_VMAX = 190;        // px/s 上限：0.24N（满量程）对应的速度
+function syncAmpMotion(dt){
+  if (!results || !results.components) return false;
+  var moving = false;
+  scene.comps.forEach(function(c){
+    if (c.type !== 'ampforce') return;
+    var r = results.components[c.id];
+    if (!r) return;
+    var A = D.AMP;
+    var st = ampMotion.get(c);
+    if (!st) { st = { s: 0, v: 0 }; ampMotion.set(c, st); }
+    // 目标速度：0.24N 满量程映到 AMP_VMAX。3V + 1Ω（0.06N）时约 47px/s，
+    // 60px 的行程跑 1.3s 左右 —— 学生看得清它从哪一头滑到哪一头，
+    // 又不至于慢到以为「卡住了」。
+    var vStar = (r.fdir || 0) * Math.min(AMP_VMAX, 760 * Math.abs(r.f || 0));
+    if (dt > 0) {
+      var k = 1 - Math.exp(-dt / AMP_INERTIA);   // 帧率无关：60Hz / 30Hz 同一段轨迹
+      st.v += (vStar - st.v) * k;
+      st.s += st.v * dt;
+      // 导轨尽头是【硬的】：棒滑到 ±TRAVEL 就停住，速度清零。
+      // 不许让它滑出磁极 —— 滑出去就不在磁场里了，那时它本来就不该再受力。
+      if (st.s > A.TRAVEL) { st.s = A.TRAVEL; st.v = 0; }
+      if (st.s < -A.TRAVEL) { st.s = -A.TRAVEL; st.v = 0; }
+    }
+    // 画布只认 comp.__ampS（非枚举，存档 / 撤销快照看不见）；
+    // 读数与自检认 r.ampS，两边永远是同一个数。
+    c.__ampS = st.s;
+    r.ampS = st.s;
+    r.ampAtEnd = Math.abs(st.s) >= A.TRAVEL - 0.01;
+    if (Math.abs(st.v) > 0.5) moving = true;
+  });
+  return moving;
+}
+// 复位一根棒：回导轨正中、速度归零。电学量一个都不动 ——
+// 这是「把器材摆回起始位置」，不是「断电」。
+function resetAmpMotion(id){
+  var c = editor.byId(id);
+  if (!c || c.type !== 'ampforce') return false;
+  ampMotion.set(c, { s: 0, v: 0 });
+  c.__ampS = 0;
+  syncAmpMotion(0);        // dt=0：只把位置写回绘制层与读数，不推进位移
+  render();
+  return true;
+}
+
 // 推进一帧。返回「画面上有没有东西在动」—— 调用方靠它决定要不要重绘。
 // ⚠️ 这一步和「电子流动 / 电流方向」两个开关【无关】：那两个开关管的是
 //    导线上的粒子（一种示意图），而飞轮在转、铃在响是器材本身的状态。
@@ -2703,6 +2782,8 @@ function stepMotion(dt){
   if (syncJouleThermal(dt)) moving = true;
   // 量热瓶同理：瓶里还比室温高、或者还在通电，就继续请求下一帧。
   if (syncCalThermal(dt)) moving = true;
+  // 导体棒还在导轨上滑（或正在加速）→ 必须继续请求下一帧。
+  if (syncAmpMotion(dt)) moving = true;
   scene.comps.forEach(function(c){
     var r = results.components[c.id];
     if (!r) return;
@@ -2726,9 +2807,9 @@ function stepMotion(dt){
 function drawMotion(){
   if (!results || !results.components) return;
   scene.comps.forEach(function(c){
-    // U 形管在 drawJouleLayer 里先画，导线仍按真实接法压在本体之上；
+    // U 形管、磁场演示器在 drawJouleLayer 里先画，导线仍按真实接法压在本体之上；
     // 电动机和电铃保持原来的前景动画层。
-    if (!D.isAnimated(c.type) || c.type === 'joule') return;
+    if (!D.isAnimated(c.type) || c.type === 'joule' || c.type === 'ampforce') return;
     D.drawComponent(ctx, c, results.components[c.id], { spin: spinOf(c.id), t: animT });
   });
 }
@@ -2738,8 +2819,18 @@ function drawMotion(){
 function drawJouleLayer(){
   if (!results || !results.components) return;
   scene.comps.forEach(function(c){
-    if (c.type !== 'joule') return;
-    D.drawComponent(ctx, c, results.components[c.id], { t: animT });
+    if (c.type === 'joule') {
+      D.drawComponent(ctx, c, results.components[c.id], { t: animT });
+      return;
+    }
+    // 磁场对通电导线的作用：和 U 形管同一个层序 —— 它是【动态本体】（导体棒在
+    // 导轨上滑），但导线必须压在它上面：导线是从木板上跨过去接到右端那两根柱
+    // 上的，压在木板【下面】的话，看起来就像「线断在板子边上」。
+    // 两根柱子随后由 drawTerminals 补回最上层（它是交互点，不能被线压掉）。
+    // 🔴 别把它挪进 drawMotion：那一层在导线之后，整块木板会把线盖掉。
+    if (c.type === 'ampforce' && results.components[c.id]) {
+      D.drawComponent(ctx, c, results.components[c.id], {});
+    }
   });
 }
 
@@ -4869,6 +4960,15 @@ function popReadInner(c){
     tLine = '<br>灯丝温度 ' + Math.round(r.tempC) + ' ℃（恒定）';
   // 量热瓶：温度是【输出】，通电时间是【自变量】，累计电热是【要归纳的那个量】。
   // 三个都印在同一行 —— 学生记表时「t、T」成对抄，Q 顺带就看出跟 t 成正比。
+  // 磁场对通电导线的作用：力是这件器材的【输出】，和量热瓶的温度同一个地位。
+  // 浮层里那一行 I/U/R/P 只说明「棒里有多少电流」，说不清「这么多电流换来
+  // 多大的力」—— 后者才是这台仪器的全部意义。
+  if (c.type === 'ampforce' && r.f != null) {
+    tLine += '<br>受力 F ' + num1((r.f || 0) * 1000) + ' mN　' +
+      (r.fdir > 0 ? '方向 向右 →' : (r.fdir < 0 ? '方向 ← 向左' : '方向 —（无电流）')) +
+      '<br>磁场 ' + (r.ampPoles === 'SN' ? 'S 上 N 下' : 'N 上 S 下') +
+      ' · ' + (r.ampBLabel || '中') + '（' + num1(r.ampB || 0) + ' T）';
+  }
   if (c.type === 'calorimeter' && typeof r.temp === 'number') {
     var cwv = r.calWatch || { on: 0, heating: false };
     // 分两行：「温度 + 通电时间」是学生要成对抄进表格的那两个数，状态跟着
@@ -4912,6 +5012,14 @@ function popActsHTML(c){
       '<button type="button" data-act="short">短路</button>' +
       '<button type="button" data-act="open">断路</button></div>';
   }
+  // 磁场对通电导线的作用：棒滑到导轨尽头就停在那儿。做第二轮实验
+  //（换磁极 / 换磁场档 / 调电流）时它必须能回到中间 —— 否则「往哪边动」
+  // 这个结论会被上一轮残留的位置污染：棒已经贴在右端，再通反向电流，
+  // 它也只是原地不动（到头了），学生会以为「反向电流不产生力」。
+  if (c.type === 'ampforce') {
+    return '<div class="popActs">' +
+      '<button type="button" data-act="ampreset">复位（导体棒回中间）</button></div>';
+  }
   // 量热瓶：温度与通电时间是会【攒住】的量，做第二轮实验前必须能清零。
   if (c.type === 'calorimeter') {
     return '<div class="popActs">' +
@@ -4939,6 +5047,7 @@ function renderPop(){
     btn.addEventListener('click', function(){
       var act = btn.dataset.act;
       if (act === 'fix') repairComp(c.id);
+      else if (act === 'ampreset') resetAmpMotion(c.id);
       else if (act === 'caltempreset') resetCalThermal(c.id);
       else if (act === 'caltoggle') toggleCalPause(c.id);
       else if (act === 'remove' || act === 'burn' || act === 'short' || act === 'open') {
@@ -5727,6 +5836,8 @@ var LG_VIEW = {
   // 量热瓶：瓶身 ±56、瓶底 +139，温度计管顶 −139。又高又瘦。
   // 和共享层 CircuitDraw.ICON_VIEW.calorimeter 同一组数。
   calorimeter: { x0: -68, y0: -166, x1: 68, y1: 146 },
+  // 和共享层 CircuitDraw.ICON_VIEW.ampforce 同一组数（板 ±108 / −50~56）。
+  ampforce: { x0: -116, y0: -66, x1: 116, y1: 64 },
   // 三件新器材的取景框。少了它们，只要电路里出现二极管/电动机/电铃，
   // 图例这一栏就会读 undefined 的 x1 直接抛异常 —— 整个电路图浮层打不开，
   // 而报错信息指向的是一行取景框算术，跟「我加了个二极管」八竿子打不着。
@@ -5919,7 +6030,11 @@ var PAL = ['battery','power','switch','spdt','resistor',
            'joule',
            // 量热瓶紧挨着它：课本上这是【两个】演示实验（图18.4-1 量热瓶、
            // 图18.4-2/3 U 形管），并排放着正好对照「看温度计」和「看液面」。
-           'calorimeter'];
+           'calorimeter',
+           // 磁场对通电导线的作用放在【最末】：它是这一页唯一一件「用磁场
+           // 让棒动起来」的器材，和前面那些「用电让表偏、让灯亮」的不是一类。
+           // 挨着量热瓶放也不合适 —— 那一件是热学，混进去更难找。
+           'ampforce'];
 // 🔴 两个容器，别混：
 //   bar    = 顶栏那一行【功能按钮】（撤销 / 修复 / 清空 / 预设 / 电路图 / 画笔 / 全屏…）
 //   palBox = 左侧【电路元件盒】里的 17 件器材（图示卡）
@@ -8261,6 +8376,19 @@ window.__openZoom = function(id){
 };
 window.__closeZoom = function(){ closeZoom(); };
 window.__resetCalThermal = function(id){ return resetCalThermal(id); };
+// 磁场对通电导线的作用：位置 / 速度 / 力 / 方向，一条里全给。
+// 断言要判「棒真的动了、往哪边动、力多大」，只判「有没有调用绘制」
+// 的话，把 syncAmpMotion 里的积分删掉照样全绿。
+window.__ampState = function(id){
+  var c = editor.byId(id);
+  var r = results && results.components && results.components[id];
+  if (!c || !r) return null;
+  var st = ampMotion.get(c) || { s: 0, v: 0 };
+  return { s: st.s, v: st.v, travel: D.AMP.TRAVEL,
+           f: r.f || 0, fdir: r.fdir || 0, i: r.i || 0, R: r.R,
+           poles: r.ampPoles, B: r.ampB, atEnd: !!r.ampAtEnd };
+};
+window.__resetAmp = function(id){ return resetAmpMotion(id); };
 window.__toggleCalPause = function(id){ return toggleCalPause(id); };
 window.__calState = function(id){
   var c = editor.byId(id);
@@ -8507,7 +8635,7 @@ window.__driveAnim = function(seconds, dt){
   drawFrame();
   return { frames: n, moving: moved, animT: animT };
 };
-window.__resetAnim = function(){ animT = 0; spinAng = {}; jouleThermal = new WeakMap(); jouleWatch = new WeakMap(); calThermal = new WeakMap(); syncJouleThermal(0); syncCalThermal(0); drawFrame(); };
+window.__resetAnim = function(){ animT = 0; spinAng = {}; jouleThermal = new WeakMap(); jouleWatch = new WeakMap(); calThermal = new WeakMap(); ampMotion = new WeakMap(); syncJouleThermal(0); syncCalThermal(0); syncAmpMotion(0); drawFrame(); };
 window.__jouleWatch = function(id){
   var c = editor && editor.byId(id);
   if (!c || c.type !== 'joule') return null;

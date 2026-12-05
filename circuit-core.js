@@ -177,6 +177,31 @@
       // 「换一段不同阻值的丝」—— 那正是课本要比较的那个量。
       defaults: { R: 10 },
     },
+    // ── 磁场对通电导线的作用（人教版 图17.4-1）──────────────────
+    // 一块木板上并排两根导轨，一根导体棒横跨在两根导轨上，蹄形磁铁跨在棒上：
+    // 两极板一上一下，棒正好在两极之间的缝里。通电后棒沿导轨动 —— 这就是
+    // 「磁场对通电导线有力的作用」，也是电动机的原理图。
+    //
+    // 电学上它【只是一段导体】：两端子，一条 R 支路（棒自身的电阻，0.5~10Ω，
+    // 串滑动变阻器就是为了把电流调到看得见）。磁场不参与电路求解 ——
+    // 磁场给的是【力】，而力不改电流（棒在导轨上滑，接触电阻当 0 处理，
+    // 这一页也不做电磁感应，别在这里偷偷加一个反电动势）。
+    //
+    // 🔴 力 F = B·I·L 由 ampforceForce() 算，方向由 ampforceDir() 定：
+    //      · 电流反向 ⇒ 力反向
+    //      · 磁极对调 ⇒ 力反向
+    //      · 两者同时反向 ⇒ 力不变（这正是课本要学生自己发现的那条结论：
+    //        「通电导线受力方向跟电流方向和磁场方向都有关」）
+    //    方向只由这两个符号的【乘积】决定，不要写三个 if 各判一次 ——
+    //    三处各写一份，改一处就会出现「电流反向、力没反」的鬼现象。
+    ampforce: {
+      label: '磁场对通电导线的作用演示器', terminals: 2, termNames: ['a', 'b'],
+      // R = 导体棒的电阻（参数面板给滑条）；B = 磁场强弱档位；poles = 磁极朝向
+      // （'NS' = N 在上S 在下，'SN' = 对调）。
+      // 🔴 没有「L」这个键：棒长 10cm 是器材本身定死的，学生要变的是电流、
+      //    磁场、时间，不是把棒锯短。L 放在 AMP_DEMO.L 里当常量。
+      defaults: { R: 1, B: 'mid', poles: 'NS' },
+    },
     // ── 导体板（探究电阻的影响因素）────────────────────────
     // 一块贴在小木板上的金属条，两个接线柱。它把「电阻的大小与材料、长度、
     // 横截面积有关」这句话变成三个能拧的旋钮：材料（换 ρ）、长度 L、
@@ -975,6 +1000,63 @@
   }
 
   // ============================================================
+  // 磁场对通电导线的作用（见 TYPES.ampforce，人教版 图17.4-1）
+  // ------------------------------------------------------------
+  // F = B·I·L。三个量在课堂上的地位完全不同：
+  //   · L：器材定死（棒长 10cm）—— 学生不动它，所以它是常量，不是滑条；
+  //   · B：蹄形磁铁的强弱档（弱/中/强）—— 换磁铁是课堂上最容易做的一步；
+  //   · I：电路自己算出来的（串了滑动变阻器就能调）。
+  // 三档 B 取 0.1 / 0.2 / 0.4 T：真实蹄形磁铁两极间的磁感应强度正好是这个
+  // 量级（0.05~0.5T），不是为了让动画好看编的数。
+  //
+  // 🔴 这一节只算【力】，不参与电路求解：磁场不给电路加任何电压/电阻。
+  //    棒在导轨上滑动，接触电阻当 0（本页不做电磁感应，见 TYPES 那段注释）。
+  // ============================================================
+  var AMP_DEMO = {
+    L: 0.10,                       // 棒在两极间的有效长度 m（10cm 的棒）
+    B: { weak: 0.1, mid: 0.2, strong: 0.4 },   // 三档磁感应强度 T
+    B_LABEL: { weak: '弱', mid: '中', strong: '强' },
+    POLES_LABEL: { NS: 'N 在上 · S 在下', SN: 'S 在上 · N 在下' },
+  };
+  // 磁场强弱：'weak'/'mid'/'strong' → 特斯拉。给不出合法值时按「中」。
+  function ampforceB(comp) {
+    var k = (paramsOf(comp) || {}).B;
+    return AMP_DEMO.B[k] != null ? AMP_DEMO.B[k] : AMP_DEMO.B.mid;
+  }
+  function ampforceBLabel(comp) {
+    var k = (paramsOf(comp) || {}).B;
+    return AMP_DEMO.B_LABEL[k] || AMP_DEMO.B_LABEL.mid;
+  }
+  // 磁极朝向：'NS'（默认，N 在上）或 'SN'（对调后 S 在上）。
+  function ampforcePoles(comp) {
+    return (paramsOf(comp) || {}).poles === 'SN' ? 'SN' : 'NS';
+  }
+  function ampforceR(comp) {
+    var v = num(paramsOf(comp).R, 1);
+    return v > 0 ? v : 1;
+  }
+  // 安培力大小（N）。iSigned 是【带符号】的电流：正 = 从端子 0 流向端子 1。
+  // 力的大小只跟电流大小有关，符号交给 ampforceDir()。
+  function ampforceForce(comp, iSigned) {
+    return ampforceB(comp) * Math.abs(num(iSigned, 0)) * AMP_DEMO.L;
+  }
+  // 受力方向：+1 = 沿 +x（画布右侧），−1 = 沿 −x。
+  // 左手定则在这个装置里可以压成一维：磁场由 N 极指向 S 极（竖直），
+  // 电流沿棒（水平方向的分量），两者的叉乘只留下「沿导轨」这一个方向。
+  // 于是「电流反 ⇒ 力反」「磁极反 ⇒ 力反」「两个都反 ⇒ 力不变」这三条
+  // 结论，正好等于两个符号【相乘】—— 一个式子就把课本要学生发现的三条
+  // 全说完了。iSigned = 0（没通电）时给 0，别让仪表显示箭头。
+  function ampforceDir(comp, iSigned) {
+    var i = num(iSigned, 0);
+    if (!(Math.abs(i) > 1e-12)) return 0;
+    var sI = i > 0 ? 1 : -1;
+    // 'NS'：N 在上、S 在下，磁场向下。按本装置的画法（棒斜跨、电流从 a 到 b
+    // 为「向里/向右」的正向），电流为正时受力指向 +x。
+    var sB = ampforcePoles(comp) === 'NS' ? 1 : -1;
+    return sI * sB;
+  }
+
+  // ============================================================
   // 敏感电阻（见 TYPES.sensor）
   // ------------------------------------------------------------
   // 一件器材、六种探头。下面每个函数就是【一种探头的器件模型】，数字全部
@@ -1522,6 +1604,13 @@
       // 量热瓶：瓶里那段电阻丝就是一条普通 R 支路（阻值可调）。
       case 'calorimeter':
         addR(N(0), N(1), calorimeterR(comp));
+        break;
+
+      // 磁场对通电导线的作用演示器：两个端子之间就是那根导体棒（一条 R 支路）。
+      // 磁场、磁极只影响画面上棒往哪边动，不进入矩阵 —— 这里写错成「受控源」
+      // 的话，学生一换磁极就会发现电流也跟着变了，而这台仪器不该有这种耦合。
+      case 'ampforce':
+        addR(N(0), N(1), ampforceR(comp));
         break;
 
       // 导体板：R = ρ·L/S（见 plateR）。它和定值电阻在电路上完全同构，
@@ -2763,6 +2852,29 @@
           //    刚接进电路时，瓶里还是室温。
           rec.temp = CAL_T0;
           rec.tempSteady = calorimeterTemp(rec.p);   // 通电足够久会停在哪（供提示/自检）
+          break;
+        }
+
+        // 磁场对通电导线的作用：一条 R 支路 + 一个【力】。
+        // 力必须在这里算完写进 rec（不能画的时候现算）：画布要按它定箭头长度和
+        // 棒的加速度、读数框要印「受力 xx mN」、参数面板要印同一行 —— 三处各算
+        // 一遍迟早对不上，而「棒受多大力、往哪边」正是这件器材的全部输出。
+        // ⚠️ rec.f 是【安培力】不是频率：本类型没有 f 这个电学量，
+        //    下面 switch 里其它 case（bell/motor）才用 f 表示交流频率。
+        case 'ampforce': {
+          var afR = ampforceR(c), afV = 0, afI = 0;
+          if (bs.length) {
+            if (bs[0].kind === 'V') { afI = bI(sol, bs[0]); }
+            else { afV = nV(sol, bs[0].p) - nV(sol, bs[0].q); afI = afV / bs[0].R; }
+          }
+          rec.R = afR; rec.v = afV; rec.i = afI;
+          rec.p = Math.abs(afV * afI);
+          rec.ampB = ampforceB(c);
+          rec.ampBLabel = ampforceBLabel(c);
+          rec.ampL = AMP_DEMO.L;
+          rec.ampPoles = ampforcePoles(c);
+          rec.f = ampforceForce(c, afI);
+          rec.fdir = ampforceDir(c, afI);
           break;
         }
 
@@ -4218,6 +4330,16 @@
     calSteadyTempK: calSteadyTempK,
     calStepThermal: calStepThermal,
     calApplyThermal: calApplyThermal,
+    // 磁场对通电导线的作用：三档磁感应强度 / 棒长 / 阻值 / 安培力与方向。
+    // 绘制层（箭头多长、棒往哪边推）与读数框（「受力 xx mN」）读【同一份】，
+    // 自检也按它反算 F —— 各写一份就会出现「画面往右、读数往左」。
+    AMP_DEMO: AMP_DEMO,
+    ampforceR: ampforceR,
+    ampforceB: ampforceB,
+    ampforceBLabel: ampforceBLabel,
+    ampforcePoles: ampforcePoles,
+    ampforceForce: ampforceForce,
+    ampforceDir: ampforceDir,
     // 敏感电阻：六种探头的名字 / 此刻的阻值 / 条件文案 / 器件模型常量。
     // 导出是为了让绘制层（板上印什么字、按哪种外形画）和测试（断言
     // 「10 lx 该是多少欧」）读【同一份】数字，而不是各自再抄一遍 ——
