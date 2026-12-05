@@ -719,22 +719,21 @@
   //    建表那一刻 AMP 还是 undefined，整只 circuit-draw.js 当场抛在加载里
   //    （页面只会看到「D 是 undefined」这种完全不指向这里的报错）。
   var AMP = {
-    HW: 108, TOP: -58, FACE: 44, BOT: 56,      // 木板（和 basePlate 同一套参数）
-    RAIL_FAR: -6, RAIL_NEAR: 30,               // 两根导轨的 y（远 / 近）
-    RAIL_HX: 86, RAIL_HH: 3.6,                 // 导轨半长 / 半厚
-    SLAB_X0: -58, SLAB_X1: 54,                 // 两块极板的 x 范围（U 口朝右）
-    N_TOP: -42, N_BOT: -24,                    // 上极板（默认 N，红）
-    S_TOP: 0, S_BOT: 18,                       // 下极板（默认 S，蓝）
-    BEND_X0: -74, BEND_X1: -58,                // 蹄背（左），把两块极板连起来
-    POST_X: 92,                                // 接线柱：两根都钉在右侧
-    // 棒的上端 −52 比上极板（−42）还高 10px：露出来的那截头就是棒的另一端 b。
-    // 上极板会盖住棒的中段（俯视图里棒从极板【下面】穿过），不留这 10px 的话
-    // 学生只会看到「一根棒从极板里长出来」，看不出它是穿过去的。
-    ROD_TOP: -52, ROD_BOT: 40, ROD_HW: 4.2,    // 导体棒（竖直，横跨两根导轨）
-    TRAVEL: 30,                                // 沿导轨能滑到 ±30（更远就戳出极板了）
-    ARROW_Y: -16,                              // 力箭头画在磁极缝里（不压导轨）
-    FM: 0.24,                                  // 箭头满量程：0.4T × 6A × 0.1m
+    // 同一套斜投影把木板、导轨、导体棒和蹄形磁铁放进同一个三维空间。
+    // x = 导轨方向，y = 导体棒方向，z = 竖直高度；不能给某个部件单独换角度。
+    KX: 0.52, KY: 0.34,
+    BOARD: { X0: -104, X1: 100, Y0: -48, Y1: 48, Z: 0, T: 9 },
+    RAIL_X0: -90, RAIL_X1: 82, RAIL_FAR: -30, RAIL_NEAR: 30,
+    RAIL_Z: 8, RAIL_HH: 2.8, POST_X: 92,
+    MAG: { X0: -58, X1: 50, Y0: -38, Y1: 32, R: 28,
+           LO0: 4, LO1: 14, HI0: 48, HI1: 58 },
+    ROD_Y0: -48, ROD_Y1: 48, ROD_Z: 18, ROD_W: 6.4,
+    TRAVEL: 30, ARROW_Z: 31,
+    FM: 0.24
   };
+  function ampP(x, y, z) {
+    return { x: x + AMP.KX * y, y: AMP.KY * y - z };
+  }
 
   var TERMINALS = {
     resistor: [{ x: -HALF, y: 0 }, { x: HALF, y: 0 }],
@@ -838,11 +837,8 @@
     calorimeter: [{ x: -CAL.POST_X, y: CAL.POST_Y },
                   { x: CAL.POST_X, y: CAL.POST_Y }],
     // 磁场对通电导线的作用演示器：两根柱都钉在木板【右侧】，一根对着远导轨、
-    // 一根对着近导轨 —— 就是「两根导轨各接一根线」那两个头，位置照参考图。
-    // 柱子横坐标 92 落在木板里面（HW = 108）是有意的：这两根柱本来就长在
-    // 木板上（和量热瓶、学生电源同一类），走线避让只判竖车道，不冲突。
-    ampforce: [{ x: AMP.POST_X, y: AMP.RAIL_FAR },
-               { x: AMP.POST_X, y: AMP.RAIL_NEAR }],
+    // 两个接线柱分别落在远、近导轨右端的弯脚处；坐标 = ampP(92, ±30, 2)。
+    ampforce: [{ x: 76.4, y: -14.2 }, { x: 107.6, y: 6.2 }],
     joule: [{ x: -(JOULE.BOX_X + JOULE.POST_DX), y: JOULE.POST_Y },
             { x: -(JOULE.BOX_X - JOULE.POST_DX), y: JOULE.POST_Y },
             { x: (JOULE.BOX_X - JOULE.POST_DX), y: JOULE.POST_Y },
@@ -1631,8 +1627,8 @@
     // 量热瓶：瓶身 ±56（加高光取 62）、瓶底 +139，温度计管顶 −139 ——
     // 又高又瘦，取景框按「上下都留一点」给。
     calorimeter: { x0: -68, y0: -166, x1: 68, y1: 146 },
-    // 磁场对通电导线的作用：整块木板 + 磁铁都在取景框里（板 ±108 / −50~56）
-    ampforce: { x0: -116, y0: -66, x1: 116, y1: 64 },
+    // 立体蹄形磁铁最高点约 −71，木板近侧面到 +26；右侧接线柱也要包进来。
+    ampforce: { x0: -128, y0: -84, x1: 126, y1: 48 },
   };
   var ICON_VIEW_DEF = { x0: -80, y0: -80, x1: 80, y1: 80 };
   // 把一件器材画进 w×h 的小格子里（ rec 传 null = 只画外形，不带读数 ）。
@@ -1919,9 +1915,8 @@
       // 两根柱在塞子上（y = −67），落在盒子里是有意的（和学生电源同理）。
       case 'calorimeter': return { hw: CAL.HW, hh: CAL.HH };
       // 磁场对通电导线的作用：盒子就是那块木板（±108 × −50~56）。
-      // 两根柱在 (92, −6) / (92, 30) —— 落在盒子里是有意的：柱子长在木板上，
-      // 走线避让只判竖车道，不会把「导线夹在柱子上」误判成「穿过元件」。
-      case 'ampforce': return { hw: AMP.HW - 4, hh: 57 };
+      // 立体斜视木板与蹄形磁铁的包围盒；两根接线柱仍落在木板范围内。
+      case 'ampforce': return { hw: 118, hh: 66 };
       // 表头：整台仪器的包围盒（表壳 + 底座）。接线柱在 POST_Y，
       // 故意落在盒子【外面】——导线夹在柱子上，不该被当成穿体。
       // 所以 hh 有【上限 70】：表壳为了放下大量程那排数字往上长到了 −104（见 MET），
@@ -4778,19 +4773,13 @@
   // 参考图的构件一件不少：木底板、两根平行的导轨、横跨两根导轨的导体棒 ab、
   // 蹄形磁铁（两块极板一上一下，棒从两极之间的缝里穿过）、两个接线柱。
   //
-  // 🔴 为什么棒画成【竖】的、磁铁画成【两块横带】：
-  //    这是俯视图。蹄形磁铁的两极在【不同高度】（一上一下），平面上要同时
-  //    看见它们，只能把上极往上挪一点、下极往下挪一点 —— 课本插画就是这么
-  //    画的（参考图里红极在上、蓝极在下，同一个道理，只是它带了透视）。
-  //    棒横跨两根导轨 ⇒ 与导轨垂直 ⇒ 画成竖直；磁场竖直（N 上 S 下）、电流
-  //    沿棒，安培力就正好沿导轨 ——「棒沿导轨动」这句话在画面上才成立。
-  //    要是照抄照片的透视把棒画成斜的，安培力就不再沿导轨，学生会看到
-  //    「棒受了力却斜着跑」。
+  // 🔴 视角：忠实参考图的立体斜视图，不用平面俯视图代替。
+  //    所有构件共用 ampP(x,y,z)：x 沿导轨、y 沿导体棒、z 竖直向上。
+  //    因此导轨有支脚、木板和磁极有厚度，棒斜跨导轨，而力仍严格沿 x 方向。
   //
   // 层序（从下到上）= 遮挡关系：
-  //   木板 → 导轨 → 蹄背 → 下极板(S) → 导体棒 → 上极板(N)
-  // 棒压在 S 极【上面】、被 N 极【压住】—— 这正是「棒从两极之间穿过」。
-  // 反过来的话，学生会以为棒躺在上极板上面，磁场就没法「穿过」它了。
+  //   木板 → 导轨 → 弧形蹄背 → 下极板 → 导体棒 → 上极板
+  // 棒从上下两极之间穿过；磁极对调时，两块带厚度的极板连同 N/S 一起交换。
   //
   // 🔴 视觉：教材插画风（黑描边 + 平涂渐变 + 一条高光带），不要照片级反射。
   //    参考图是实物照片，但这一页所有器材都是插画；这一件也必须跟着，
@@ -4805,139 +4794,127 @@
     return 13 + 43 * Math.sqrt(k);
   }
 
-  // 木板。参考图是黄褐色的木底板（不是本页示教板那种灰蓝注塑件），
-  // 但画法照抄 basePlate 那一套：上亮下暗的宽亮带 + 顶棱高光 + 折线暗缝 +
-  // 模压内框。这一页「示教板」的读法靠画法统一，不靠颜色。
+  function ampPath(ctx, pts, close) {
+    ctx.beginPath();
+    pts.forEach(function (p, i) { if (i) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); });
+    if (close) ctx.closePath();
+  }
+  function ampPoly(ctx, pts, fill, stroke, width) {
+    ampPath(ctx, pts, true);
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.strokeStyle = stroke || '#303844'; ctx.lineWidth = width || 1.15; ctx.stroke();
+  }
+  // 教材立体插画的木板：顶面、正面、右侧面三个面，共用 ampP 投影。
   function ampBoard(ctx) {
-    var A = AMP;
-    softShadow(ctx, -A.HW, A.TOP, A.HW * 2, A.BOT - A.TOP, 14, 6);
-    contactShadow(ctx, 0, A.BOT + 1, A.HW * 0.94, 5, 0.30);
-    // 板面（顶面）
-    ctx.save();
-    roundRect(ctx, -A.HW, A.TOP, A.HW * 2, A.FACE - A.TOP, 5);
-    ctx.clip();
-    ctx.fillStyle = linGrad(ctx, 0, A.TOP, 0, A.FACE,
-      [[0, '#f8e6bd'], [0.18, '#f0d8a6'], [0.5, '#e4c88d'],
-       [0.8, '#d6b478'], [1, '#c6a05e']]);
-    ctx.fillRect(-A.HW, A.TOP, A.HW * 2, A.FACE - A.TOP);
-    // 木纹：几道极淡的深色横纹。压得重一点就像塑料贴纸，所以透明度只给 0.14。
-    ctx.strokeStyle = 'rgba(150,110,50,0.14)'; ctx.lineWidth = 1;
-    [-36, -22, -6, 10, 24, 36].forEach(function (gy, i) {
-      ctx.beginPath();
-      ctx.moveTo(-A.HW, gy);
-      ctx.bezierCurveTo(-40, gy + (i % 2 ? 2.4 : -2.4), 30, gy + (i % 2 ? -2.8 : 2.8),
-                        A.HW, gy);
-      ctx.stroke();
+    var B = AMP.BOARD;
+    var a = ampP(B.X0, B.Y0, B.Z), b = ampP(B.X1, B.Y0, B.Z);
+    var c = ampP(B.X1, B.Y1, B.Z), d = ampP(B.X0, B.Y1, B.Z);
+    var c0 = ampP(B.X1, B.Y1, -B.T), d0 = ampP(B.X0, B.Y1, -B.T);
+    var b0 = ampP(B.X1, B.Y0, -B.T);
+    softShadow(ctx, -120, -22, 238, 58, 12, 8);
+    ampPoly(ctx, [d, c, c0, d0], '#a9793f', '#513b27', 1.3); // 近侧面
+    ampPoly(ctx, [b, c, c0, b0], '#8d6234', '#513b27', 1.15); // 右侧面
+    ampPoly(ctx, [a, b, c, d], linGrad(ctx, 0, -18, 0, 20,
+      [[0, '#eac58e'], [0.45, '#d8aa6b'], [1, '#c69254']]), '#4c3825', 1.35);
+    ctx.save(); ampPath(ctx, [a, b, c, d], true); ctx.clip();
+    ctx.strokeStyle = 'rgba(112,72,35,0.18)'; ctx.lineWidth = 0.9;
+    [-34, -17, 3, 22, 38].forEach(function (y, i) {
+      var p0 = ampP(B.X0 + 5, y, 0.2), p1 = ampP(B.X1 - 5, y + (i % 2 ? 3 : -2), 0.2);
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
     });
     ctx.restore();
-    roundRect(ctx, -A.HW, A.TOP, A.HW * 2, A.FACE - A.TOP, 5);
-    ctx.strokeStyle = 'rgba(88,62,24,0.5)'; ctx.lineWidth = 1.1; ctx.stroke();
-    // 板厚（正立面）：木头侧面的断面比正面暗一档
-    ctx.save();
-    roundRect(ctx, -A.HW, A.FACE - 2, A.HW * 2, A.BOT - A.FACE + 2, 5);
-    ctx.clip();
-    ctx.fillStyle = linGrad(ctx, 0, A.FACE, 0, A.BOT,
-      [[0, '#b98f4d'], [0.35, '#a87e3f'], [1, '#8a6531']]);
-    ctx.fillRect(-A.HW, A.FACE - 2, A.HW * 2, A.BOT - A.FACE + 2);
-    ctx.restore();
-    roundRect(ctx, -A.HW, A.FACE - 2, A.HW * 2, A.BOT - A.FACE + 2, 5);
-    ctx.strokeStyle = 'rgba(88,62,24,0.5)'; ctx.lineWidth = 1.1; ctx.stroke();
-    // 折线：顶面与立面的分界，一条暗缝。板子的「厚度」全靠它
-    ctx.beginPath();
-    ctx.moveTo(-A.HW + 2, A.FACE - 1); ctx.lineTo(A.HW - 2, A.FACE - 1);
-    ctx.strokeStyle = 'rgba(88,62,24,0.42)'; ctx.lineWidth = 1; ctx.stroke();
-    // 四角的木螺钉
-    [[-A.HW + 9, A.TOP + 9], [A.HW - 9, A.TOP + 9],
-     [-A.HW + 9, A.FACE - 9], [A.HW - 9, A.FACE - 9]].forEach(function (p) {
-      ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 6.284);
-      ctx.fillStyle = '#cbb489'; ctx.fill();
-      ctx.strokeStyle = 'rgba(88,62,24,0.55)'; ctx.lineWidth = 0.9; ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(p[0] - 1.2, p[1] - 1.2); ctx.lineTo(p[0] + 1.2, p[1] + 1.2);
-      ctx.strokeStyle = 'rgba(88,62,24,0.5)'; ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(d.x + 3, d.y - 1); ctx.lineTo(c.x - 3, c.y - 1);
+    ctx.strokeStyle = 'rgba(255,239,198,0.7)'; ctx.lineWidth = 1.2; ctx.stroke();
+    [[B.X0 + 9, B.Y0 + 8], [B.X1 - 9, B.Y0 + 8],
+     [B.X0 + 9, B.Y1 - 8], [B.X1 - 9, B.Y1 - 8]].forEach(function (q) {
+      var p = ampP(q[0], q[1], 0.5);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2.1, 0, 6.284);
+      ctx.fillStyle = '#9b805b'; ctx.fill(); ctx.strokeStyle = '#4b4033'; ctx.lineWidth = 0.8; ctx.stroke();
     });
   }
 
-  // 一根导轨：细长的镀铬圆钢，压在木板上。
+  // 导轨不是贴在木板上的两条线：两端向下弯成支脚，再引到接线柱。
   function ampRail(ctx, y) {
     var A = AMP;
-    contactShadow(ctx, 0, y + 3.4, A.RAIL_HX * 0.99, 4.4, 0.22);
-    ctx.fillStyle = linGrad(ctx, 0, y - A.RAIL_HH, 0, y + A.RAIL_HH,
-      [[0, '#7f8b9c'], [0.2, '#cdd8e4'], [0.42, '#f9fcff'],
-       [0.64, '#bfc9d6'], [1, '#79869a']]);
-    roundRect(ctx, -A.RAIL_HX, y - A.RAIL_HH, A.RAIL_HX * 2, A.RAIL_HH * 2, A.RAIL_HH);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(30,41,59,0.5)'; ctx.lineWidth = 1; ctx.stroke();
-    // 两端各一颗固定螺钉：导轨是钉在木板上的，不是浮着的
-    [-A.RAIL_HX + 4.5, A.RAIL_HX - 4.5].forEach(function (rx) {
-      ctx.beginPath(); ctx.arc(rx, y, 2.5, 0, 6.284);
-      ctx.fillStyle = '#9fadbd'; ctx.fill();
-      ctx.strokeStyle = 'rgba(30,41,59,0.55)'; ctx.lineWidth = 0.9; ctx.stroke();
+    var pts = [ampP(A.RAIL_X0 - 7, y, 1), ampP(A.RAIL_X0, y, A.RAIL_Z),
+               ampP(A.RAIL_X1, y, A.RAIL_Z), ampP(A.RAIL_X1 + 6, y, 2),
+               ampP(A.POST_X, y, 2)];
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ampPath(ctx, pts, false); ctx.strokeStyle = '#3c4650'; ctx.lineWidth = 6.2; ctx.stroke();
+    ampPath(ctx, pts, false); ctx.strokeStyle = '#aebbc5'; ctx.lineWidth = 4.2; ctx.stroke();
+    ampPath(ctx, pts, false); ctx.strokeStyle = '#f4f8fb'; ctx.lineWidth = 1.25; ctx.stroke();
+    [A.RAIL_X0, A.RAIL_X1].forEach(function (x) {
+      var p = ampP(x, y, 1);
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + 1.2, 5, 2, 0, 0, 6.284);
+      ctx.fillStyle = '#65727b'; ctx.fill(); ctx.strokeStyle = '#35404a'; ctx.lineWidth = 0.9; ctx.stroke();
     });
+    ctx.restore();
   }
 
-  // 一块极板。isN 决定红 / 蓝与面上印「N」还是「S」——
-  // 磁极对调时【颜色跟着磁极走】（红永远是 N），不是跟着位置走。
-  // 学生按「红在上」记，一按对调就发现「红跑到下面去了」，这才看得出对调过。
-  function ampSlab(ctx, y0, y1, isN) {
-    var A = AMP, x0 = A.SLAB_X0, x1 = A.SLAB_X1, h = y1 - y0;
-    var stops = isN
-      ? [[0, '#fca5a5'], [0.2, '#f4736f'], [0.55, '#e23b36'], [1, '#a31c17']]
-      : [[0, '#9ec5fa'], [0.2, '#5e9bf2'], [0.55, '#2f6fdc'], [1, '#1a3aa6']];
-    softShadow(ctx, x0, y0, x1 - x0, h, 7, 3);
-    ctx.fillStyle = linGrad(ctx, 0, y0, 0, y1, stops);
-    roundRect(ctx, x0, y0, x1 - x0, h, 3.5);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(15,23,42,0.6)'; ctx.lineWidth = 1.1; ctx.stroke();
-    // 顶棱高光：一条贴着上沿的白线 —— 插画风的「高光带」，不是镜面反射
-    ctx.beginPath();
-    ctx.moveTo(x0 + 4, y0 + 1.6); ctx.lineTo(x1 - 4, y0 + 1.6);
-    ctx.strokeStyle = 'rgba(255,255,255,0.62)'; ctx.lineWidth = 1.4; ctx.stroke();
-    // 极面：朝缝的那一面压一道暗边。两块极板是【面对面】的，靠这道暗边看出来：
-    // 上极板的暗边在下沿，下极板的在上沿。
-    var faceY = isN ? y1 - 2.6 : y0 + 0.6;
-    ctx.beginPath();
-    ctx.moveTo(x0 + 2, faceY); ctx.lineTo(x1 - 2, faceY);
-    ctx.strokeStyle = 'rgba(15,23,42,0.42)'; ctx.lineWidth = 2.4; ctx.stroke();
-    // 极面上的白字
-    var ly = (y0 + y1) / 2 + 0.5;
-    silk(ctx, isN ? 'N' : 'S', x1 - 13, ly, 12.5, '#ffffff', 'rgba(15,23,42,0.35)');
+  function ampArmTop(ctx, z) {
+    var M = AMP.MAG;
+    var rb = ampP(M.X1, M.Y0, z), rf = ampP(M.X1, M.Y1, z);
+    var lf = ampP(M.X0, M.Y1, z), lb = ampP(M.X0, M.Y0, z);
+    var c1 = ampP(M.X0 - M.R * 1.35, M.Y1, z);
+    var c2 = ampP(M.X0 - M.R * 1.35, M.Y0, z);
+    ctx.beginPath(); ctx.moveTo(rb.x, rb.y); ctx.lineTo(rf.x, rf.y); ctx.lineTo(lf.x, lf.y);
+    ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, lb.x, lb.y); ctx.closePath();
   }
-
-  // 导体棒（竖直，横跨两根导轨）。sx = 棒心在局部坐标里的 x（沿导轨滑动）。
-  function ampRod(ctx, sx, live) {
-    var A = AMP;
-    var h = A.ROD_BOT - A.ROD_TOP, cyc = (A.ROD_TOP + A.ROD_BOT) / 2;
-    // 压在两根导轨上的接触影：棒是【搁】在导轨上的，没有这两道影棒像悬空
-    [A.RAIL_FAR, A.RAIL_NEAR].forEach(function (ry) {
-      contactShadow(ctx, sx, ry + 2.4, 8.5, 3.6, 0.34);
-    });
-    ctx.save();
-    ctx.translate(sx, cyc);
-    ctx.fillStyle = linGrad(ctx, -A.ROD_HW, 0, A.ROD_HW, 0,
-      [[0, '#78859a'], [0.18, '#c8d3e1'], [0.4, '#fafdff'],
-       [0.62, '#c1ccda'], [1, '#74819a']]);
-    roundRect(ctx, -A.ROD_HW, -h / 2, A.ROD_HW * 2, h, A.ROD_HW);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(28,36,48,0.55)'; ctx.lineWidth = 1; ctx.stroke();
-    // 两端端帽：略粗一圈，让「这是一根金属棒」一眼看得出来
-    [-h / 2 + 2.6, h / 2 - 2.6].forEach(function (ey) {
-      ctx.beginPath(); ctx.arc(0, ey, A.ROD_HW + 0.7, 0, 6.284);
-      ctx.fillStyle = linGrad(ctx, -A.ROD_HW, 0, A.ROD_HW, 0,
-        [[0, '#6f7c90'], [0.35, '#d5dfeb'], [0.6, '#eef4fb'], [1, '#6b7789']]);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(28,36,48,0.5)'; ctx.lineWidth = 0.9; ctx.stroke();
-    });
-    // 通电时棒身透一圈暖光：电流在导体里流动，棒自己会有点热
-    // （只是提示，不是热学模型 —— 这一件不测温度，别让它抢量热瓶的戏）
-    if (live) {
-      ctx.globalAlpha = 0.16;
-      ctx.fillStyle = linGrad(ctx, 0, -h / 2, 0, h / 2,
-        [[0, 'rgba(251,146,60,0)'], [0.5, '#fb923c'], [1, 'rgba(251,146,60,0)']]);
-      roundRect(ctx, -A.ROD_HW - 2.5, -h / 2, (A.ROD_HW + 2.5) * 2, h, A.ROD_HW + 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
+  // 上、下磁极都是带厚度的弧形极板，不是俯视图里的两条色带。
+  function ampSlab(ctx, z0, z1, isN) {
+    var M = AMP.MAG;
+    var rf = ampP(M.X1, M.Y1, z1), lf = ampP(M.X0, M.Y1, z1);
+    var rf0 = ampP(M.X1, M.Y1, z0), lf0 = ampP(M.X0, M.Y1, z0);
+    var rb = ampP(M.X1, M.Y0, z1), rb0 = ampP(M.X1, M.Y0, z0);
+    var front = isN ? '#b92325' : '#174d9b', side = isN ? '#971c20' : '#123e82';
+    ampPoly(ctx, [lf, rf, rf0, lf0], front, '#452d32', 1.1);
+    ampPoly(ctx, [rb, rf, rf0, rb0], side, '#452d32', 1.0);
+    ampArmTop(ctx, z1);
+    ctx.fillStyle = linGrad(ctx, 0, -76, 0, -42, isN
+      ? [[0, '#f25550'], [0.42, '#df302f'], [1, '#c51f26']]
+      : [[0, '#3d8de0'], [0.42, '#216bbd'], [1, '#185299']]);
+    ctx.fill(); ctx.strokeStyle = '#3d3033'; ctx.lineWidth = 1.25; ctx.stroke();
+    var h0 = ampP(M.X0 + 12, M.Y0 + 5, z1 + 0.2), h1 = ampP(M.X1 - 5, M.Y0 + 5, z1 + 0.2);
+    ctx.beginPath(); ctx.moveTo(h0.x, h0.y); ctx.lineTo(h1.x, h1.y);
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)'; ctx.lineWidth = 1.3; ctx.stroke();
+    var lp = ampP(23, -3, z1 + 0.3);
+    ctx.save(); ctx.translate(lp.x, lp.y); ctx.transform(1, 0, AMP.KX, AMP.KY, 0, 0);
+    silk(ctx, isN ? 'N' : 'S', 0, 0, 18, '#ffffff', 'rgba(60,20,25,0.25)');
+    ctx.restore();
+  }
+  // 左侧弧形蹄背：沿 xy 平面的半圆弧采样，再向竖直方向拉出壁面。
+  function ampBack(ctx, nOnTop) {
+    var M = AMP.MAG, top = [], bot = [], i, t, x, y;
+    for (i = 0; i <= 18; i++) {
+      t = Math.PI * i / 18; x = M.X0 - M.R * Math.sin(t);
+      y = (M.Y0 + M.Y1) / 2 + (M.Y1 - M.Y0) / 2 * Math.cos(t);
+      top.push(ampP(x, y, M.HI1)); bot.push(ampP(x, y, M.LO0));
     }
+    ampPath(ctx, top.concat(bot.reverse()), true);
+    ctx.fillStyle = linGrad(ctx, 0, -75, 0, 2, nOnTop
+      ? [[0, '#d92d31'], [0.43, '#c22529'], [0.54, '#245fae'], [1, '#164783']]
+      : [[0, '#2875c4'], [0.43, '#1c5ba5'], [0.54, '#d62c30'], [1, '#a82025']]);
+    ctx.fill(); ctx.strokeStyle = '#3b3035'; ctx.lineWidth = 1.3; ctx.stroke();
+    var p0 = ampP(M.X0 - M.R, (M.Y0 + M.Y1) / 2, M.HI1 - 3);
+    var p1 = ampP(M.X0 - M.R, (M.Y0 + M.Y1) / 2, M.LO0 + 3);
+    ctx.beginPath(); ctx.moveTo(p0.x - 1, p0.y); ctx.lineTo(p1.x - 1, p1.y);
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 2; ctx.stroke();
+  }
+
+  // 导体棒沿 y 方向斜跨两根导轨；sx 只改变 x，所以运动严格沿导轨。
+  function ampRod(ctx, sx, live) {
+    var A = AMP, p0 = ampP(sx, A.ROD_Y0, A.ROD_Z), p1 = ampP(sx, A.ROD_Y1, A.ROD_Z);
+    ctx.save(); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(p0.x + 2, p0.y + 3); ctx.lineTo(p1.x + 2, p1.y + 3);
+    ctx.strokeStyle = 'rgba(38,32,25,0.25)'; ctx.lineWidth = 8; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y);
+    ctx.strokeStyle = '#38444e'; ctx.lineWidth = A.ROD_W + 2; ctx.stroke();
+    ctx.strokeStyle = live ? '#d7dde0' : '#b7c2c8'; ctx.lineWidth = A.ROD_W; ctx.stroke();
+    ctx.strokeStyle = '#f8fbfc'; ctx.lineWidth = 1.5; ctx.stroke();
+    [p0, p1].forEach(function (p) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 3.6, 0, 6.284);
+      ctx.fillStyle = '#c8d2d7'; ctx.fill(); ctx.strokeStyle = '#3b464e'; ctx.lineWidth = 1; ctx.stroke();
+    });
     ctx.restore();
   }
 
@@ -4946,13 +4923,11 @@
   // 学生一眼看出「这个力是在磁场里产生的」。压在导轨上会和导轨混淆。
   function ampForceArrow(ctx, sx, dir, f) {
     if (!dir) return;
-    var A = AMP, y = A.ARROW_Y;
+    var A = AMP, p = ampP(sx, 0, A.ARROW_Z), y = p.y;
     var len = ampArrowLen(f);
-    var x0 = sx + dir * (A.ROD_HW + 1.5), x1 = x0 + dir * len;
-    // 箭镞不许戳进蹄背、也不许压到右边那两根接线柱：这两处都是「别的东西」，
-    // 箭头戳上去会读成「力作用在磁铁上」。只在极值档位才夹，常规档位长度照旧。
-    if (dir > 0) x1 = Math.min(x1, A.SLAB_X1 + 20);
-    else x1 = Math.max(x1, A.BEND_X1 - 4);
+    var x0 = p.x + dir * 6, x1 = x0 + dir * len;
+    if (dir > 0) x1 = Math.min(x1, 102);
+    else x1 = Math.max(x1, -104);
     var head = 7.5, shaft = 2.6;
     ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -4996,55 +4971,19 @@
     ctx.rotate((comp.rot || 0) * Math.PI / 180);
     ctx.scale(scaleOf(comp), scaleOf(comp));
 
-    // ① 木板
+    // 同一斜视空间里的遮挡顺序：木板 → 导轨 → 弧形蹄背 → 下磁极
+    // → 导体棒 → 上磁极。棒因此真正从上下两极之间穿过。
     ampBoard(ctx);
-    // ② 两根导轨（先画：磁铁压在导轨上，见下面的层序）
     ampRail(ctx, A.RAIL_FAR);
     ampRail(ctx, A.RAIL_NEAR);
-    // ③ 蹄背：把两块极板连成一体的那一竖，上红下蓝（和两块极板同一个配色，
-    //    中间那道分界就是「一半 N 一半 S」的那条线）
-    softShadow(ctx, A.BEND_X0, A.N_TOP, A.BEND_X1 - A.BEND_X0,
-               A.S_BOT - A.N_TOP, 7, 4);
-    ctx.save();
-    roundRect(ctx, A.BEND_X0, A.N_TOP, A.BEND_X1 - A.BEND_X0, A.S_BOT - A.N_TOP, 4);
-    ctx.clip();
-    ctx.fillStyle = linGrad(ctx, 0, A.N_TOP, 0, A.S_BOT, nOnTop
-      ? [[0, '#ef4a44'], [0.46, '#d8342e'], [0.54, '#2f6fdc'], [1, '#1a3aa6']]
-      : [[0, '#2f6fdc'], [0.46, '#1a3aa6'], [0.54, '#e23b36'], [1, '#a31c17']]);
-    ctx.fillRect(A.BEND_X0, A.N_TOP, A.BEND_X1 - A.BEND_X0, A.S_BOT - A.N_TOP);
-    // 蹄背左沿的高光带
-    ctx.fillStyle = 'rgba(255,255,255,0.26)';
-    roundRect(ctx, A.BEND_X0 + 2.5, A.N_TOP + 3, 4, A.S_BOT - A.N_TOP - 6, 2);
-    ctx.fill();
-    ctx.restore();
-    roundRect(ctx, A.BEND_X0, A.N_TOP, A.BEND_X1 - A.BEND_X0, A.S_BOT - A.N_TOP, 4);
-    ctx.strokeStyle = 'rgba(15,23,42,0.6)'; ctx.lineWidth = 1.1; ctx.stroke();
-    // ④ 下极板 → ⑤ 导体棒 → ⑥ 上极板：层序就是「谁挡住谁」
-    // 磁极对调换的是【两块极板的位置】（红 N 从上挪到下），不是换个颜色了事 ——
-    // 颜色永远跟着磁极走，位置才是学生对调后要重新读的那件事。
-    if (nOnTop) {
-      ampSlab(ctx, A.S_TOP, A.S_BOT, false);      // 下：蓝 S
-      ampRod(ctx, sx, live);
-      ampSlab(ctx, A.N_TOP, A.N_BOT, true);       // 上：红 N
-    } else {
-      ampSlab(ctx, A.S_TOP, A.S_BOT, true);       // 下：红 N
-      ampRod(ctx, sx, live);
-      ampSlab(ctx, A.N_TOP, A.N_BOT, false);      // 上：蓝 S
-    }
-    // ⑦ 力箭头（画在磁极缝里，箭身上不带任何别的东西）
+    ampBack(ctx, nOnTop);
+    ampSlab(ctx, A.MAG.LO0, A.MAG.LO1, !nOnTop);
+    ampRod(ctx, sx, live);
+    ampSlab(ctx, A.MAG.HI0, A.MAG.HI1, nOnTop);
     ampForceArrow(ctx, sx, dir, f);
-    // ⑧ 导体棒的两个端头记号 a / b（课本上就叫「导体 ab」）
-    silk(ctx, 'a', sx + 11, A.ROD_BOT - 2, 11, '#1f2937', 'rgba(255,255,255,0.75)');
-    silk(ctx, 'b', sx + 11, A.ROD_TOP + 5, 11, '#1f2937', 'rgba(255,255,255,0.75)');
-    // ⑨ 导轨到接线柱的两段铜排：导轨端头引到柱脚，
-    //    「两根导轨各接一根线」这件事必须在画面上连着，不能靠学生猜
-    [A.RAIL_FAR, A.RAIL_NEAR].forEach(function (ry) {
-      ctx.beginPath();
-      ctx.moveTo(A.RAIL_HX - 2, ry);
-      ctx.lineTo(A.POST_X, ry);
-      ctx.strokeStyle = '#8a6531'; ctx.lineWidth = 3.4; ctx.lineCap = 'round'; ctx.stroke();
-      ctx.strokeStyle = '#d9b878'; ctx.lineWidth = 1.8; ctx.stroke();
-    });
+    var pa = ampP(sx, A.ROD_Y1, A.ROD_Z), pb = ampP(sx, A.ROD_Y0, A.ROD_Z);
+    silk(ctx, 'a', pa.x + 8, pa.y + 10, 12, '#202830', 'rgba(255,255,255,0.82)');
+    silk(ctx, 'b', pb.x + 8, pb.y - 5, 12, '#202830', 'rgba(255,255,255,0.82)');
     ctx.restore();
 
     // ⑩ 接线柱。放大到 1.5、柱颈 8：这件器材的柱子就是全部接线入口，
