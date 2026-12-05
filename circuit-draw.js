@@ -3986,7 +3986,7 @@
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = 'bold 10.5px -apple-system,"PingFang SC",sans-serif';
       ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(255,255,255,0.94)';
-      var txt = 'I外 = ' + Math.abs(+amps).toFixed(2) + ' A';
+      var txt = 'I外 = ' + ampTxt(amps) + ' A';
       ctx.strokeText(txt, cx, -JOULE.HEAT_Y - JOULE.HEAT_R - 10);
       ctx.fillStyle = '#9a4b24'; ctx.fillText(txt, cx, -JOULE.HEAT_Y - JOULE.HEAT_R - 10);
       ctx.restore();
@@ -4097,6 +4097,28 @@
     });
   }
 
+  // 电热丝电流的读数精度。教材上「电阻一定时 Δh ∝ I²」这条要学生自己算比例，
+  // 两位小数会把 0.3375 印成「0.33」，平方之后比例就差 4% —— 学生一除就发现
+  // 「和高度差之比对不上」，错的不是物理，是读数被截短了。这里给到 0.001 A，
+  // 再去掉没有意义的尾零（0.5 A 仍印作「0.5」，不印「0.500」）。
+  function ampTxt(a) {
+    // 口径与侧栏表、读数牌上的 numSig 完全一致：3 位有效数字。两处各写一套的话，
+    // 同一根丝会在画布上印 0.338、在表里印 0.3375，学生拿哪个去算都不踏实。
+    var x = Math.abs(num(a, 0));
+    if (!isFinite(x)) return '—';
+    if (x === 0) return '0.0';
+    var dec = Math.max(0, Math.min(8, 3 - Math.floor(Math.log10(x)) - 1));
+    var s = x.toFixed(dec);
+    if (parseFloat(s) === 0) return x.toExponential(2);
+    if (s.indexOf('.') >= 0) {
+      s = s.replace(/0+$/, '');
+      if (s.charAt(s.length - 1) === '.') s += '0';
+    } else {
+      s += '.0';
+    }
+    return s;
+  }
+
   // 高度差标尺：竖直双箭头跨在【同一只 U 形管】的两个液面之间。
   // 数字固定放在管顶，不跟着液面上下跳；括号里的 mm 是总高差，不是单侧位移。
   function drawJouleLevelGauge(ctx, sgn, yOut, yIn, heightMm, overRange) {
@@ -4121,8 +4143,9 @@
       ctx.beginPath(); ctx.moveTo(x, yIn); ctx.lineTo(x - 2.2, yIn + 4); ctx.lineTo(x + 2.2, yIn + 4); ctx.closePath(); ctx.fill();
       ctx.beginPath(); ctx.moveTo(x, yOut); ctx.lineTo(x - 2.2, yOut - 4); ctx.lineTo(x + 2.2, yOut - 4); ctx.closePath(); ctx.fill();
     }
-    var label = (sgn < 0 ? '甲 ' : '乙 ') + 'Δh=' +
-      (heightMm < 10 ? heightMm.toFixed(1) : heightMm.toFixed(0)) + 'mm';
+    // 一律保留到 0.1mm：高度差之比要和「电流平方之比」对得上，整毫米会把
+    // 20mm 量级的读数砍掉 ±0.5mm，比值直接偏 3%–5%。
+    var label = (sgn < 0 ? '甲 ' : '乙 ') + 'Δh=' + heightMm.toFixed(1) + 'mm';
     var lx = sgn * 80, ly = J.COL_TOP - 2;
     ctx.font = 'bold 10.5px -apple-system,"PingFang SC",sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -4256,7 +4279,7 @@
       var amps = Math.abs(rec.boxes[idx].i || 0);
       ctx.font = 'bold 10.5px -apple-system,"PingFang SC",sans-serif';
       ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(255,255,255,0.88)';
-      var itxt = 'I丝 = ' + amps.toFixed(2) + ' A';
+      var itxt = 'I丝 = ' + ampTxt(amps) + ' A';
       ctx.strokeText(itxt, cx, J.CURRENT_Y);
       ctx.fillStyle = amps > 1e-6 ? '#9a4b24' : '#526174';
       ctx.fillText(itxt, cx, J.CURRENT_Y);
