@@ -725,8 +725,8 @@
     BOARD: { X0: -104, X1: 100, Y0: -48, Y1: 48, Z: 0, T: 9 },
     RAIL_X0: -42, RAIL_X1: 82, RAIL_FAR: -30, RAIL_NEAR: 30,
     RAIL_Z: 14, RAIL_HH: 2.8, POST_X: 92,
-    MAG: { X0: -58, X1: 50, Y0: -38, Y1: 32, R: 28,
-           LO0: 1, LO1: 6, HI0: 48, HI1: 58 },
+    MAG: { X0: -58, X1: 50, LO_X1: 30, Y0: -38, Y1: 32, R: 31,
+           LO0: 2, LO1: 10, HI0: 44, HI1: 60, GAP: -22 },
     ROD_Y0: -48, ROD_Y1: 48, ROD_Z: 18, ROD_W: 6.4,
     TRAVEL: 30, ARROW_Z: 31,
     FM: 0.24
@@ -4832,20 +4832,22 @@
   }
 
   // 导轨不是贴在木板上的两条线：两端向下弯成支脚，再引到接线柱。
-  function ampRail(ctx, y) {
-    var A = AMP;
-    var pts = [ampP(A.RAIL_X0 - 7, y, 1), ampP(A.RAIL_X0, y, A.RAIL_Z),
-               ampP(A.RAIL_X1, y, A.RAIL_Z), ampP(A.RAIL_X1 + 6, y, 2),
-               ampP(A.POST_X, y, 2)];
+  // x0/x1 用来分段：远导轨左端在磁铁后面，先画被遮挡的左段，磁铁后再画露出段。
+  function ampRail(ctx, y, x0, x1) {
+    var A = AMP; x0 = x0 == null ? A.RAIL_X0 : x0; x1 = x1 == null ? A.RAIL_X1 : x1;
+    var pts = [];
+    if (x0 <= A.RAIL_X0) pts.push(ampP(A.RAIL_X0 - 7, y, 1));
+    pts.push(ampP(x0, y, A.RAIL_Z), ampP(x1, y, A.RAIL_Z));
+    if (x1 >= A.RAIL_X1) pts.push(ampP(A.RAIL_X1 + 6, y, 2), ampP(A.POST_X, y, 2));
     ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ampPath(ctx, pts, false); ctx.strokeStyle = '#3c4650'; ctx.lineWidth = 6.2; ctx.stroke();
     ampPath(ctx, pts, false); ctx.strokeStyle = '#aebbc5'; ctx.lineWidth = 4.2; ctx.stroke();
     ampPath(ctx, pts, false); ctx.strokeStyle = '#f4f8fb'; ctx.lineWidth = 1.25; ctx.stroke();
-    [A.RAIL_X0, A.RAIL_X1].forEach(function (x) {
-      var p = ampP(x, y, 1);
+    if (x0 <= A.RAIL_X0) {
+      var p = ampP(A.RAIL_X0, y, 1);
       ctx.beginPath(); ctx.ellipse(p.x, p.y + 1.2, 5, 2, 0, 0, 6.284);
       ctx.fillStyle = '#65727b'; ctx.fill(); ctx.strokeStyle = '#35404a'; ctx.lineWidth = 0.9; ctx.stroke();
-    });
+    }
     ctx.restore();
   }
 
@@ -4861,8 +4863,8 @@
     c1 = ampP(M.X0 - M.R * 1.55, y, mid - 12);
     c2 = ampP(M.X0 - M.R * 1.25, y, M.LO0);
     p = ampP(M.X0, y, M.LO0); ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p.x, p.y);
-    p = ampP(M.X1, y, M.LO0); ctx.lineTo(p.x, p.y);
-    p = ampP(M.X1, y, M.LO1); ctx.lineTo(p.x, p.y);
+    p = ampP(M.LO_X1, y, M.LO0); ctx.lineTo(p.x, p.y);
+    p = ampP(M.LO_X1, y, M.LO1); ctx.lineTo(p.x, p.y);
     p = ampP(M.X0 + 15, y, M.LO1); ctx.lineTo(p.x, p.y);
     c1 = ampP(M.X0 - M.R * 0.48, y, M.LO1);
     c2 = ampP(M.X0 - M.R * 0.72, y, mid - 7);
@@ -4874,10 +4876,10 @@
   }
   function ampMagGradient(ctx, nOnTop, dark) {
     return linGrad(ctx, 0, -72, 0, 5, nOnTop
-      ? [[0, dark ? '#b92027' : '#e53535'], [0.43, dark ? '#a91d24' : '#cf272c'],
-         [0.54, dark ? '#17477f' : '#2368b3'], [1, dark ? '#123b70' : '#195493']]
-      : [[0, dark ? '#17477f' : '#2b79c7'], [0.43, dark ? '#123e75' : '#1d5da4'],
-         [0.54, dark ? '#ad2026' : '#dc3032'], [1, dark ? '#921b21' : '#b92228']]);
+      ? [[0, dark ? '#b92027' : '#e53535'], [0.48, dark ? '#a91d24' : '#cf272c'],
+         [0.52, dark ? '#17477f' : '#2368b3'], [1, dark ? '#123b70' : '#195493']]
+      : [[0, dark ? '#17477f' : '#2b79c7'], [0.48, dark ? '#123e75' : '#1d5da4'],
+         [0.52, dark ? '#ad2026' : '#dc3032'], [1, dark ? '#921b21' : '#b92228']]);
   }
   function ampCurvePoints(a, b, c, d, y, steps) {
     var pts = [], i, t, u, x, z;
@@ -4922,15 +4924,15 @@
                   ampP(M.X1, yf, M.HI1), ampP(M.X0, yf, M.HI1)],
       nOnTop ? '#e63938' : '#2c7dcc', '#463036', 1.2);
     // 下臂顶面位于 C 形缺口底部；透过缺口能看见它，才能读出两极的间隙。
-    ampPoly(ctx, [ampP(M.X0 + 15, yn, M.LO1), ampP(M.X1, yn, M.LO1),
-                  ampP(M.X1, yf, M.LO1), ampP(M.X0 + 15, yf, M.LO1)],
+    ampPoly(ctx, [ampP(M.X0 + 15, yn, M.LO1), ampP(M.LO_X1, yn, M.LO1),
+                  ampP(M.LO_X1, yf, M.LO1), ampP(M.X0 + 15, yf, M.LO1)],
       nOnTop ? '#2469b2' : '#d92e31', '#3c3540', 1.05);
     // 右侧两个极面的厚度。
     ampPoly(ctx, [ampP(M.X1, yf, M.HI1), ampP(M.X1, yn, M.HI1),
                   ampP(M.X1, yn, M.HI0), ampP(M.X1, yf, M.HI0)],
       nOnTop ? '#b62128' : '#19558f', '#403037', 1.0);
-    ampPoly(ctx, [ampP(M.X1, yf, M.LO1), ampP(M.X1, yn, M.LO1),
-                  ampP(M.X1, yn, M.LO0), ampP(M.X1, yf, M.LO0)],
+    ampPoly(ctx, [ampP(M.LO_X1, yf, M.LO1), ampP(M.LO_X1, yn, M.LO1),
+                  ampP(M.LO_X1, yn, M.LO0), ampP(M.LO_X1, yf, M.LO0)],
       nOnTop ? '#174b86' : '#aa2026', '#403037', 1.0);
     // 近侧完整 C 形面：中央开口留白，不再是一堵矩形后墙。
     ampCPath(ctx, yn); ctx.fillStyle = ampMagGradient(ctx, nOnTop, false); ctx.fill();
@@ -5014,12 +5016,13 @@
     ctx.rotate((comp.rot || 0) * Math.PI / 180);
     ctx.scale(scaleOf(comp), scaleOf(comp));
 
-    // 下磁极顶面 z=6，两根导轨 z=14，导体棒 z=18。
-    // 导轨必须在下磁极上方完整可见，棒再压在导轨上面。
+    // 下磁极顶面 z=10，两根导轨 z=14，导体棒 z=18。
+    // 远导轨左端藏在磁铁后面；磁铁后再画露出段，近导轨整体在前景。
     ampBoard(ctx);
+    ampRail(ctx, A.RAIL_FAR, A.RAIL_X0, A.MAG.GAP);
     ampMagnet(ctx, nOnTop);
-    ampRail(ctx, A.RAIL_FAR);
-    ampRail(ctx, A.RAIL_NEAR);
+    ampRail(ctx, A.RAIL_FAR, A.MAG.GAP, A.RAIL_X1);
+    ampRail(ctx, A.RAIL_NEAR, A.RAIL_X0, A.RAIL_X1);
     ampRod(ctx, sx, live);
     ampForceArrow(ctx, sx, dir, f);
     var pa = ampP(sx, A.ROD_Y1, A.ROD_Z), pb = ampP(sx, A.ROD_Y0, A.ROD_Z);
