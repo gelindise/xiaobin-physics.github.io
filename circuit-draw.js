@@ -723,7 +723,7 @@
     // x = 导轨方向，y = 导体棒方向，z = 竖直高度；不能给某个部件单独换角度。
     KX: 0.52, KY: 0.34,
     BOARD: { X0: -104, X1: 100, Y0: -48, Y1: 48, Z: 0, T: 9 },
-    RAIL_X0: -90, RAIL_X1: 82, RAIL_FAR: -30, RAIL_NEAR: 30,
+    RAIL_X0: -42, RAIL_X1: 82, RAIL_FAR: -30, RAIL_NEAR: 30,
     RAIL_Z: 14, RAIL_HH: 2.8, POST_X: 92,
     MAG: { X0: -58, X1: 50, Y0: -38, Y1: 32, R: 28,
            LO0: 1, LO1: 6, HI0: 48, HI1: 58 },
