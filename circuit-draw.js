@@ -724,9 +724,9 @@
     KX: 0.52, KY: 0.34,
     BOARD: { X0: -104, X1: 100, Y0: -48, Y1: 48, Z: 0, T: 9 },
     RAIL_X0: -90, RAIL_X1: 82, RAIL_FAR: -30, RAIL_NEAR: 30,
-    RAIL_Z: 8, RAIL_HH: 2.8, POST_X: 92,
+    RAIL_Z: 14, RAIL_HH: 2.8, POST_X: 92,
     MAG: { X0: -58, X1: 50, Y0: -38, Y1: 32, R: 28,
-           LO0: 4, LO1: 14, HI0: 48, HI1: 58 },
+           LO0: 1, LO1: 6, HI0: 48, HI1: 58 },
     ROD_Y0: -48, ROD_Y1: 48, ROD_Z: 18, ROD_W: 6.4,
     TRAVEL: 30, ARROW_Z: 31,
     FM: 0.24
@@ -4774,10 +4774,10 @@
   // 蹄形磁铁（两块极板一上一下，棒从两极之间的缝里穿过）、两个接线柱。
   //
   // 🔴 视角：忠实参考图的【侧上方斜视】，不是正视层叠。
-  //    蹄形磁铁是 C 形截面沿深度拉伸的实体；远导轨在磁铁后、近导轨在前，
-  //    导体棒横过 C 形开口并架在两根导轨上。共用 ampP(x,y,z) 保持空间一致。
+  //    蹄形磁铁是 C 形截面沿深度拉伸的实心体，内弧、外弧都铺有实体壁面。
+  //    高度固定为：下磁极顶面 < 两根导轨 < 导体棒；两根导轨都完整可见。
   //
-  // 遮挡关系：木板 → 远导轨 → C 形磁铁 → 近导轨 → 导体棒。
+  // 遮挡关系：木板 → 实心 C 形磁铁 → 两根导轨 → 导体棒。
   //
   // 🔴 视觉：教材插画风（黑描边 + 平涂渐变 + 一条高光带），不要照片级反射。
   //    参考图是实物照片，但这一页所有器材都是插画；这一件也必须跟着，
@@ -4879,11 +4879,44 @@
       : [[0, dark ? '#17477f' : '#2b79c7'], [0.43, dark ? '#123e75' : '#1d5da4'],
          [0.54, dark ? '#ad2026' : '#dc3032'], [1, dark ? '#921b21' : '#b92228']]);
   }
+  function ampCurvePoints(a, b, c, d, y, steps) {
+    var pts = [], i, t, u, x, z;
+    for (i = 0; i <= steps; i++) {
+      t = i / steps; u = 1 - t;
+      x = u*u*u*a[0] + 3*u*u*t*b[0] + 3*u*t*t*c[0] + t*t*t*d[0];
+      z = u*u*u*a[1] + 3*u*u*t*b[1] + 3*u*t*t*c[1] + t*t*t*d[1];
+      pts.push(ampP(x, y, z));
+    }
+    return pts;
+  }
+  // 把 C 形截面的外弧与内弧都沿深度方向铺成彩色实体壁面。
+  // 没有这两个面，磁极之间会露出画布底色，看上去就像空心盒子。
+  function ampSolidWalls(ctx, nOnTop) {
+    var M = AMP.MAG, mid = (M.HI1 + M.LO0) / 2, yf = M.Y0, yn = M.Y1;
+    function wall(curves, fill) {
+      var near = [], far = [];
+      curves.forEach(function (q) {
+        near = near.concat(ampCurvePoints(q[0], q[1], q[2], q[3], yn, 10));
+        far = far.concat(ampCurvePoints(q[0], q[1], q[2], q[3], yf, 10));
+      });
+      ampPath(ctx, near.concat(far.reverse()), true);
+      ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = '#453039'; ctx.lineWidth = 1.05; ctx.stroke();
+    }
+    wall([
+      [[M.X0,M.HI1], [M.X0-M.R*1.25,M.HI1], [M.X0-M.R*1.55,mid+12], [M.X0-M.R*1.55,mid]],
+      [[M.X0-M.R*1.55,mid], [M.X0-M.R*1.55,mid-12], [M.X0-M.R*1.25,M.LO0], [M.X0,M.LO0]]
+    ], ampMagGradient(ctx, nOnTop, true));
+    wall([
+      [[M.X0+15,M.LO1], [M.X0-M.R*0.48,M.LO1], [M.X0-M.R*0.72,mid-7], [M.X0-M.R*0.72,mid]],
+      [[M.X0-M.R*0.72,mid], [M.X0-M.R*0.72,mid+7], [M.X0-M.R*0.48,M.HI0], [M.X0+15,M.HI0]]
+    ], ampMagGradient(ctx, nOnTop, false));
+  }
   function ampMagnet(ctx, nOnTop) {
     var M = AMP.MAG, yf = M.Y0, yn = M.Y1;
     // 远侧 C 形面先画，近侧面后画，错开的轮廓直接给出磁铁厚度。
     ampCPath(ctx, yf); ctx.fillStyle = ampMagGradient(ctx, nOnTop, true); ctx.fill();
     ctx.strokeStyle = '#3b3035'; ctx.lineWidth = 1.2; ctx.stroke();
+    ampSolidWalls(ctx, nOnTop);
     // 上臂顶面：参考图中最大、最清楚的那块红色 N 极顶面。
     ampPoly(ctx, [ampP(M.X0, yn, M.HI1), ampP(M.X1, yn, M.HI1),
                   ampP(M.X1, yf, M.HI1), ampP(M.X0, yf, M.HI1)],
@@ -4981,11 +5014,11 @@
     ctx.rotate((comp.rot || 0) * Math.PI / 180);
     ctx.scale(scaleOf(comp), scaleOf(comp));
 
-    // 参考图的前后关系：远导轨在磁铁后面；近导轨在磁铁前面；
-    // 导体棒最后画，架在两根导轨上，并横过 C 形磁铁的开口。
+    // 下磁极顶面 z=6，两根导轨 z=14，导体棒 z=18。
+    // 导轨必须在下磁极上方完整可见，棒再压在导轨上面。
     ampBoard(ctx);
-    ampRail(ctx, A.RAIL_FAR);
     ampMagnet(ctx, nOnTop);
+    ampRail(ctx, A.RAIL_FAR);
     ampRail(ctx, A.RAIL_NEAR);
     ampRod(ctx, sx, live);
     ampForceArrow(ctx, sx, dir, f);
