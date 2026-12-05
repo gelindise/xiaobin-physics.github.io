@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>水位自动报警器｜原图动态模拟</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307111f'/%3E%3Cpath d='M32 9C25 20 16 29 16 41a16 16 0 0 0 32 0C48 29 39 20 32 9Z' fill='%2372c7e7'/%3E%3Cpath d='M20 42h24' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #07111f;
+    --panel: #101d2e;
+    --panel-2: #152437;
+    --line: rgba(148, 184, 211, .18);
+    --text: #edf6fc;
+    --muted: #9db0c2;
+    --blue: #72c7e7;
+    --green: #34d399;
+    --red: #fb7185;
+    --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 24px 18px 34px;
+    color: var(--text);
+    background:
+      radial-gradient(circle at 15% 10%, rgba(27, 101, 139, .22), transparent 36%),
+      radial-gradient(circle at 85% 75%, rgba(30, 78, 116, .17), transparent 40%),
+      var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  }
+  button, input { font: inherit; }
+  .lab { width: min(1080px, 100%); margin: 0 auto; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
+  .eyebrow { color: #79c9e8; font-size: 12px; letter-spacing: .16em; margin-bottom: 7px; }
+  h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); line-height: 1.2; font-weight: 720; }
+  .head p { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .live { flex: 0 0 auto; display: flex; align-items: center; gap: 7px; color: #b8c9d8; font-size: 13px; padding-bottom: 5px; }
+  .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px rgba(52, 211, 153, .8); }
+  .stage-card {
+    overflow: hidden;
+    background: #fff;
+    border: 1px solid rgba(182, 217, 234, .4);
+    border-radius: 16px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .34);
+  }
+  #simCanvas { display: block; width: 100%; aspect-ratio: 411 / 304; touch-action: none; background: #fff; }
+  .stage-note {
+    display: flex; justify-content: space-between; gap: 16px; align-items: center;
+    padding: 10px 18px; color: #506273; background: #f5f9fb; border-top: 1px solid #e4edf2;
+    font-size: 13px; line-height: 1.6;
+  }
+  .stage-note strong { color: #1d6686; font-weight: 650; }
+  .auto-state { white-space: nowrap; color: #6c7e8d; }
+  .controls {
+    margin-top: 14px; padding: 18px;
+    display: grid; grid-template-columns: minmax(280px, 1.25fr) minmax(300px, 1fr); gap: 20px 26px;
+    border: 1px solid var(--line); border-radius: 16px;
+    background: linear-gradient(145deg, rgba(21, 36, 55, .98), rgba(12, 25, 40, .98));
+    box-shadow: 0 16px 45px rgba(0, 0, 0, .2);
+  }
+  .control-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  .control-title span:first-child { font-size: 14px; font-weight: 650; }
+  output { color: #8ed8f2; font-size: 20px; font-variant-numeric: tabular-nums; font-weight: 700; }
+  input[type="range"] { width: 100%; height: 24px; margin: 0; accent-color: #67c7e9; cursor: pointer; }
+  .range-labels { display: flex; justify-content: space-between; color: #8197aa; font-size: 12px; margin-top: 1px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 15px; }
+  button {
+    border: 1px solid rgba(144, 187, 213, .23); border-radius: 9px; padding: 9px 13px;
+    color: #dfeef7; background: #1b3047; cursor: pointer; transition: .18s ease;
+  }
+  button:hover { background: #25425d; border-color: rgba(125, 211, 252, .48); transform: translateY(-1px); }
+  button:focus-visible, input:focus-visible { outline: 3px solid rgba(125, 211, 252, .38); outline-offset: 2px; }
+  button.primary { color: #082334; background: #82d3ee; border-color: #82d3ee; font-weight: 700; }
+  button.primary:hover { background: #a3e2f6; }
+  .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .status {
+    min-height: 76px; padding: 12px 13px; border: 1px solid rgba(143, 177, 200, .13);
+    border-radius: 11px; background: rgba(4, 15, 27, .32);
+  }
+  .status .label { display: block; color: #8fa6b8; font-size: 12px; margin-bottom: 7px; }
+  .status .value { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 650; line-height: 1.4; }
+  .dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #7d8d99; }
+  .dot.green { background: var(--green); box-shadow: 0 0 10px rgba(52, 211, 153, .65); }
+  .dot.red { background: var(--red); box-shadow: 0 0 10px rgba(251, 113, 133, .65); }
+  .dot.blue { background: var(--blue); box-shadow: 0 0 10px rgba(114, 199, 231, .55); }
+  .principle {
+    grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    padding-top: 16px; border-top: 1px solid var(--line);
+  }
+  .principle > div { padding: 12px 14px; border-radius: 10px; background: rgba(8, 20, 33, .42); color: #b6c8d6; font-size: 13px; line-height: 1.75; }
+  .principle strong { display: block; margin-bottom: 2px; color: #e8f3f9; font-size: 13px; }
+  .principle .safe strong { color: #83e5bd; }
+  .principle .alarm strong { color: #ff9dad; }
+  .foot { margin: 13px 4px 0; color: #748da1; font-size: 12px; line-height: 1.7; text-align: center; }
+  @media (max-width: 760px) {
+    body { padding: 16px 10px 24px; }
+    .head { align-items: flex-start; }
+    .live { display: none; }
+    .controls { grid-template-columns: 1fr; padding: 15px; gap: 17px; }
+    .principle { grid-template-columns: 1fr; }
+    .stage-note { align-items: flex-start; font-size: 12px; padding: 9px 12px; }
+    .auto-state { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button { transition: none; }
+  }
+</style>
+</head>
+<body>
+<main class="lab">
+  <header class="head">
+    <div>
+      <div class="eyebrow">电磁继电器 · 原图复刻</div>
+      <h1>水位自动报警器</h1>
+      <p>只让水、触点与灯“动起来”，电路结构与原图保持一致。</p>
+    </div>
+    <span class="live">实时联动模拟</span>
+  </header>
+
+  <section class="stage-card" aria-label="水位自动报警器动态电路图">
+    <canvas id="simCanvas" role="img" aria-label="左侧水箱和A、B金属片，中间电磁继电器，右侧红绿灯。可在水箱内上下拖动来改变水位。"></canvas>
+    <div class="stage-note">
+      <span><strong>交互：</strong>在水箱内上下拖动水面，或使用下方水位滑块。</span>
+      <span class="auto-state" id="motionNote">自动演示中</span>
+    </div>
+  </section>
+
+  <section class="controls" aria-label="实验控制与实时状态">
+    <div>
+      <div class="control-title">
+        <span>水位高度</span>
+        <output id="levelOutput" for="levelSlider">78%</output>
+      </div>
+      <input id="levelSlider" type="range" min="0" max="100" step="0.1" value="78" aria-label="调节水位高度">
+      <div class="range-labels"><span>低水位</span><span>接触 A 片时报警</span><span>高水位</span></div>
+      <div class="buttons">
+        <button class="primary" id="autoBtn" type="button">暂停演示</button>
+        <button id="highBtn" type="button">升至报警水位</button>
+        <button id="lowBtn" type="button">降至安全水位</button>
+        <button id="resetBtn" type="button">复位</button>
+      </div>
+    </div>
+
+    <div class="status-grid" aria-live="polite">
+      <div class="status"><span class="label">控制电路</span><span class="value"><i class="dot" id="controlDot"></i><span id="controlStatus">断开</span></span></div>
+      <div class="status"><span class="label">电磁铁与衔铁</span><span class="value"><i class="dot" id="relayDot"></i><span id="relayStatus">未吸合</span></span></div>
+      <div class="status"><span class="label">工作电路</span><span class="value"><i class="dot green" id="lampDot"></i><span id="lampStatus">绿灯亮</span></span></div>
+      <div class="status"><span class="label">水位状态</span><span class="value"><i class="dot blue" id="waterDot"></i><span id="waterStatus">安全水位</span></span></div>
+    </div>
+
+    <div class="principle">
+      <div class="safe"><strong>水位低于 A 片下端</strong>控制电路断开，电磁铁无磁性，弹簧使衔铁复位；上触点接通，绿灯亮。</div>
+      <div class="alarm"><strong>水面同时接触 A、B 两金属片</strong>水接通控制电路，电磁铁吸合衔铁；下触点接通，绿灯熄灭，红灯亮报警。</div>
+    </div>
+  </section>
+  <p class="foot">教学提示：这里的两个“电源”分别属于控制电路和工作电路，电磁继电器实现了用低电压电路自动控制另一电路。</p>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  // 原图坐标规格：所有位置均以附件的 411 × 304 画布为基准。
+  const GEO = Object.freeze({
+    W: 411, H: 304,
+    TANK: { left: 27, right: 122, top: 112, bottom: 204, innerLeft: 30, innerRight: 118, innerBottom: 200 },
+    LEVEL_TOP: 112,
+    LEVEL_BOTTOM: 200,
+    A: { x: 52, plateX: 43, plateY: 96, w: 19, h: 29, bottom: 125 },
+    B: { x: 103, plateX: 94, plateY: 153, w: 19, h: 37, bottom: 190 },
+    RELAY: { beamX1: 188, beamX2: 315, beamY: 55, pivotX: 211, contactX: 303, topY: 41, bottomY: 71, baseTop: 118 },
+    GREEN: { x: 350, y: 17, r: 9, baseY: 28 },
+    RED: { x: 350, y: 91, r: 9, baseY: 102 }
+  });
+
+  // 继电器底座上表面的世界坐标：弹簧下端、衔铁下沿都落在这条线上。
+  const BASE_TOP = GEO.RELAY.baseTop;
+
+  const canvas = document.getElementById('simCanvas');
+  const ctx = canvas.getContext('2d');
+  const slider = document.getElementById('levelSlider');
+  const levelOutput = document.getElementById('levelOutput');
+  const autoBtn = document.getElementById('autoBtn');
+  const highBtn = document.getElementById('highBtn');
+  const lowBtn = document.getElementById('lowBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const motionNote = document.getElementById('motionNote');
+  const ui = {
+    controlDot: document.getElementById('controlDot'), controlStatus: document.getElementById('controlStatus'),
+    relayDot: document.getElementById('relayDot'), relayStatus: document.getElementById('relayStatus'),
+    lampDot: document.getElementById('lampDot'), lampStatus: document.getElementById('lampStatus'),
+    waterDot: document.getElementById('waterDot'), waterStatus: document.getElementById('waterStatus')
+  };
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const state = {
+    level: 78,
+    targetLevel: 78,
+    auto: !reducedMotion,
+    autoDirection: 1,
+    relay: 0,
+    green: 1,
+    red: 0,
+    time: 0,
+    dragging: false,
+    lastTime: performance.now()
+  };
+
+  let viewScale = 1;
+  let dpr = 1;
+  let lastUiKey = '';
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (a, b, v) => {
+    const t = clamp((v - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const levelToY = level => mix(GEO.LEVEL_BOTTOM, GEO.LEVEL_TOP, level / 100);
+  const yToLevel = y => clamp((GEO.LEVEL_BOTTOM - y) / (GEO.LEVEL_BOTTOM - GEO.LEVEL_TOP) * 100, 0, 100);
+
+  function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    canvas.width = Math.max(1, Math.round(rect.width * dpr));
+    canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    viewScale = rect.width / GEO.W;
+  }
+
+  function line(points, color = '#4b4d4e', width = 1.15) {
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'butt';
+    ctx.stroke();
+  }
+
+  function circle(x, y, r, fill, stroke = '#4b4d4e', width = 1) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
+  }
+
+  function rect(x, y, w, h, fill, stroke = '#555', width = .8) {
+    ctx.fillStyle = fill;
+    ctx.fillRect(x, y, w, h);
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.strokeRect(x, y, w, h); }
+  }
+
+  function metalGradient(x0, x1, light = '#e5e6e4', dark = '#777d80') {
+    const g = ctx.createLinearGradient(x0, 0, x1, 0);
+    g.addColorStop(0, dark);
+    g.addColorStop(.23, light);
+    g.addColorStop(.5, '#f3f3ef');
+    g.addColorStop(.78, light);
+    g.addColorStop(1, dark);
+    return g;
+  }
+
+  function drawWater(surfaceY) {
+    const t = GEO.TANK;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(t.innerLeft, t.top - 2);
+    ctx.lineTo(t.innerLeft, 185);
+    ctx.quadraticCurveTo(t.innerLeft, t.innerBottom, 46, t.innerBottom);
+    ctx.lineTo(103, t.innerBottom);
+    ctx.quadraticCurveTo(t.innerRight, t.innerBottom, t.innerRight, 185);
+    ctx.lineTo(t.innerRight, t.top - 2);
+    ctx.closePath();
+    ctx.clip();
+
+    const water = ctx.createLinearGradient(0, surfaceY, 0, t.innerBottom);
+    water.addColorStop(0, 'rgba(211, 241, 249, .92)');
+    water.addColorStop(1, 'rgba(177, 224, 238, .88)');
+    ctx.fillStyle = water;
+    ctx.fillRect(t.innerLeft, surfaceY, t.innerRight - t.innerLeft, t.innerBottom - surfaceY + 4);
+
+    // 仅水面有轻微波动，水箱、导线和电极保持原图位置。
+    const wave = reducedMotion ? 0 : .38;
+    ctx.beginPath();
+    for (let x = t.innerLeft; x <= t.innerRight; x += 2) {
+      const y = surfaceY + Math.sin(x * .16 + state.time * 2.2) * wave;
+      if (x === t.innerLeft) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = 'rgba(112, 183, 205, .72)';
+    ctx.lineWidth = .85;
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,.45)';
+    ctx.lineWidth = .7;
+    for (let i = 0; i < 3; i++) {
+      const y = surfaceY + 13 + i * 18;
+      if (y < t.innerBottom - 3) {
+        ctx.beginPath();
+        ctx.moveTo(37 + i * 7, y);
+        ctx.quadraticCurveTo(60, y - 1.5, 82 + i * 5, y);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawTankAndElectrodes(surfaceY) {
+    // 先画水箱后的导线，再画电极，保证交叠关系与原图一致。
+    line([[52, 96], [52, 33], [154, 33], [154, 134], [192, 134], [192, 120], [269, 120], [269, 107], [255, 107]]);
+    line([[103, 153], [103, 67], [132, 67], [132, 167], [192, 167]]);
+
+    drawWater(surfaceY);
+
+    const aGrad = ctx.createLinearGradient(43, 0, 62, 0);
+    aGrad.addColorStop(0, '#b7b7aa'); aGrad.addColorStop(.5, '#d4d2c2'); aGrad.addColorStop(1, '#aaa99e');
+    rect(43, 96, 19, 29, aGrad, null);
+    const bGrad = ctx.createLinearGradient(94, 0, 113, 0);
+    bGrad.addColorStop(0, '#b4b4a7'); bGrad.addColorStop(.5, '#d0cebd'); bGrad.addColorStop(1, '#a6a69b');
+    rect(94, 153, 19, 37, bGrad, null);
+
+    ctx.fillStyle = '#202324';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '19px "Times New Roman", "Songti SC", serif';
+    ctx.fillText('A', 52.5, 111);
+    ctx.fillText('B', 103.5, 174);
+
+    // 玻璃槽：双线描边保留教材插图轮廓。
+    ctx.beginPath();
+    ctx.moveTo(27, 112);
+    ctx.lineTo(27, 186);
+    ctx.quadraticCurveTo(27, 204, 45, 204);
+    ctx.lineTo(104, 204);
+    ctx.quadraticCurveTo(122, 204, 122, 186);
+    ctx.lineTo(122, 112);
+    ctx.strokeStyle = '#4d5254';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(30, 114);
+    ctx.lineTo(30, 186);
+    ctx.quadraticCurveTo(30, 200.5, 46, 200.5);
+    ctx.lineTo(102.5, 200.5);
+    ctx.quadraticCurveTo(118.5, 200.5, 118.5, 186);
+    ctx.lineTo(118.5, 114);
+    ctx.strokeStyle = 'rgba(255,255,255,.76)';
+    ctx.lineWidth = .9;
+    ctx.stroke();
+  }
+
+  function drawSpring(topY) {
+    const x = 191;
+    // 弹簧下端必须落在底座上表面（底座顶边 y=118），与底座保持机械连接。
+    const bottom = BASE_TOP;
+    line([[x, topY - 1.5], [x, topY + 2]], '#737a7c', .8);
+    ctx.beginPath();
+    ctx.moveTo(x, topY + 2);
+    const turns = 11;
+    const usable = Math.max(20, bottom - 2 - (topY + 2));
+    for (let i = 0; i <= turns * 2; i++) {
+      const y = topY + 2 + usable * i / (turns * 2);
+      const xx = x + (i % 2 === 0 ? -3.1 : 3.1);
+      ctx.lineTo(xx, y);
+    }
+    // 末圈收口：沿轴线落到接触面，画一段短横线压住底座，视觉上「挂住了」。
+    ctx.lineTo(x, bottom - .6);
+    ctx.strokeStyle = '#858b8c';
+    ctx.lineWidth = .85;
+    ctx.stroke();
+
+    line([[x - 2.8, bottom - .5], [x + 2.8, bottom - .5]], '#737a7c', 1.25);
+  }
+
+  function drawRelay(relayAmount) {
+    const r = GEO.RELAY;
+    const shift = relayAmount * 4.2;
+    const beamY = r.beamY + shift;
+
+    // 工作电路的固定导线与两静触点。
+    line([[290, 167], [329, 167]], '#4b4d4e', 1.15);
+    line([[348, 167], [391, 167], [391, 27], [308, 27], [308, 40]], '#4b4d4e', 1.15);
+    line([[391, 101], [363, 101]], '#4b4d4e', 1.15);
+    line([[327, 101], [307, 101], [307, 72]], '#4b4d4e', 1.15);
+    line([[290, 167], [290, beamY + 2]], '#4b4d4e', 1.15);
+    line([[391, 27], [391, 101]], '#4b4d4e', 1.15);
+
+    // 底座。
+    rect(187, r.baseTop, 74, 5, metalGradient(187, 261), '#656a6b', .8);
+    rect(194, r.baseTop - 4, 15, 4, '#b7b9b7', '#6c7172', .7);
+    rect(249, r.baseTop - 4, 8, 4, '#b7b9b7', '#6c7172', .7);
+
+    // 电磁铁线圈。
+    rect(226, 65, 30, 43, '#85898a', '#555b5c', .8);
+    rect(229, 70, 24, 36, metalGradient(229, 253, '#c6c4bb', '#555c5e'), '#575d5f', .7);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(229, 70, 24, 36); ctx.clip();
+    ctx.strokeStyle = 'rgba(44,49,50,.72)';
+    ctx.lineWidth = .65;
+    for (let y = 70; y < 108; y += 2.5) {
+      ctx.beginPath(); ctx.moveTo(228, y + 2); ctx.lineTo(254, y - 1); ctx.stroke();
+    }
+    ctx.restore();
+    rect(224, 64, 33, 5, metalGradient(224, 257), '#575d5e', .8);
+    rect(224, 105, 33, 5, metalGradient(224, 257), '#575d5e', .8);
+
+    // 衔铁、转轴和水平动臂随电磁铁吸合而运动。
+    const armatureGrad = metalGradient(205, 217, '#e2e4e2', '#777e80');
+    rect(206, 49 + shift, 10, r.baseTop - (49 + shift), armatureGrad, '#686e70', .7);
+    drawSpring(60 + shift);
+    rect(r.beamX1, beamY, r.beamX2 - r.beamX1, 5, metalGradient(0, 1, '#dedfdd', '#777d7e'), '#555b5c', .8);
+    circle(r.pivotX, 48 + shift, 5, metalGradient(206, 216), '#656b6d', .8);
+
+    // 绝缘动触点：上位置接绿灯，下位置接红灯。
+    const contactY = mix(r.topY + 2, r.bottomY - 1, relayAmount);
+    line([[r.contactX, beamY + 4], [r.contactX, contactY]], '#7c8283', 2);
+    rect(298, 39, 12, 4, metalGradient(298, 310), '#5f6566', .7);
+    rect(298, 70, 12, 4, metalGradient(298, 310), '#5f6566', .7);
+    rect(298, contactY - 1.6, 12, 3.2, '#c7cbca', '#555b5c', .7);
+
+    // 接线交叉处的实心连接点。
+    circle(391, 101, 1.7, '#303334', null);
+  }
+
+  function drawLamp(L, color, hotColor, brightness) {
+    const b = clamp(brightness, 0, 1);
+    const { x, y, r, baseY } = L;
+
+    if (b > .01) {
+      const glow = ctx.createRadialGradient(x, y, 1, x, y, 31);
+      glow.addColorStop(0, hotColor.replace('ALPHA', String(.48 * b)));
+      glow.addColorStop(.35, hotColor.replace('ALPHA', String(.22 * b)));
+      glow.addColorStop(1, hotColor.replace('ALPHA', '0'));
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(x, y, 31, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 灯座和接线柱保持原图形状。
+    rect(327, baseY - 2, 46, 4, metalGradient(327, 373, '#d9dddd', '#81898b'), '#656b6d', .7);
+    rect(340, baseY - 7, 20, 6, '#b9c1c2', '#687173', .7);
+    circle(332, baseY - 4, 2.1, '#a34b42', '#5d4541', .6);
+    circle(359, baseY - 4, 2.1, '#a34b42', '#5d4541', .6);
+
+    // 玻璃灯泡。
+    ctx.beginPath();
+    ctx.moveTo(x - 4.5, baseY - 7);
+    ctx.quadraticCurveTo(x - 5.5, y + 7, x - 8, y + 4);
+    ctx.arc(x, y, r, Math.PI * .83, Math.PI * .17, false);
+    ctx.quadraticCurveTo(x + 5.5, y + 7, x + 4.5, baseY - 7);
+    ctx.closePath();
+    const glass = ctx.createRadialGradient(x - 2.5, y - 3, .5, x, y, r * 1.2);
+    glass.addColorStop(0, b > .05 ? '#ffffff' : '#eef3ef');
+    glass.addColorStop(.32, b > .05 ? hotColor.replace('ALPHA', String(.8 * b)) : '#e1e8e3');
+    glass.addColorStop(1, b > .05 ? color : '#bdcec5');
+    ctx.fillStyle = glass;
+    ctx.fill();
+    ctx.strokeStyle = b > .05 ? color : '#7f8e87';
+    ctx.lineWidth = .85;
+    ctx.stroke();
+
+    // 灯丝。
+    ctx.beginPath();
+    ctx.moveTo(x - 3, baseY - 7);
+    ctx.lineTo(x - 2, y + 3);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + 2, y + 3);
+    ctx.lineTo(x + 3, baseY - 7);
+    ctx.strokeStyle = b > .1 ? '#d28a36' : '#818887';
+    ctx.lineWidth = .7;
+    ctx.stroke();
+  }
+
+  function drawPowerAndLabels() {
+    // 两个电源在原图中均以一对接线端子表示。
+    line([[215, 167], [280, 167], [280, 73], [255, 73]], '#4b4d4e', 1.15);
+    [192, 215, 329, 348].forEach(x => circle(x, 167, 1.8, '#fff', '#4b4d4e', 1));
+
+    ctx.fillStyle = '#181b1c';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = '25px "Songti SC", "SimSun", serif';
+    ctx.fillText('绿', 334, 60);
+    ctx.fillText('红', 334, 132);
+    ctx.fillText('电源', 173, 197);
+    ctx.fillText('电源', 316, 197);
+
+    ctx.font = '27px "Songti SC", "SimSun", serif';
+    ctx.fillText('图20.3-7', 47, 267);
+    ctx.fillText('水位自动报警器', 177, 267);
+  }
+
+  function draw() {
+    const sx = dpr * viewScale;
+    ctx.setTransform(sx, 0, 0, sx, 0, 0);
+    ctx.clearRect(0, 0, GEO.W, GEO.H);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, GEO.W, GEO.H);
+
+    const surfaceY = levelToY(state.level);
+    drawTankAndElectrodes(surfaceY);
+    drawRelay(state.relay);
+    drawLamp(GEO.GREEN, '#4fae88', 'rgba(72,220,158,ALPHA)', state.green);
+    drawLamp(GEO.RED, '#e77669', 'rgba(255,100,82,ALPHA)', state.red);
+    drawPowerAndLabels();
+  }
+
+  function setDot(el, kind) {
+    el.className = 'dot' + (kind ? ' ' + kind : '');
+  }
+
+  function updateUi(circuitClosed) {
+    const shownLevel = Math.round(state.level);
+    slider.value = state.targetLevel.toFixed(1);
+    levelOutput.value = shownLevel + '%';
+    levelOutput.textContent = shownLevel + '%';
+    autoBtn.textContent = state.auto ? '暂停演示' : '自动演示';
+    motionNote.textContent = state.auto ? '自动演示中' : '手动观察中';
+
+    const switching = state.relay > .06 && state.relay < .94;
+    const redOn = state.relay >= .5;
+    const uiKey = [circuitClosed, switching, redOn, shownLevel >= 86].join('|');
+    if (uiKey === lastUiKey) return;
+    lastUiKey = uiKey;
+
+    ui.controlStatus.textContent = circuitClosed ? '接通（A、B 导通）' : '断开';
+    setDot(ui.controlDot, circuitClosed ? 'blue' : '');
+    ui.relayStatus.textContent = switching ? '触点切换中' : (redOn ? '吸合，下触点接通' : '复位，上触点接通');
+    setDot(ui.relayDot, switching ? 'blue' : (redOn ? 'red' : 'green'));
+    ui.lampStatus.textContent = switching ? '触点切换中' : (redOn ? '红灯亮，绿灯灭' : '绿灯亮，红灯灭');
+    setDot(ui.lampDot, switching ? '' : (redOn ? 'red' : 'green'));
+    ui.waterStatus.textContent = circuitClosed ? '达到报警水位' : '安全水位';
+    setDot(ui.waterDot, circuitClosed ? 'red' : 'blue');
+  }
+
+  function stopAuto() {
+    state.auto = false;
+    state.targetLevel = state.level;
+    lastUiKey = '';
+  }
+
+  function setManualTarget(value) {
+    state.auto = false;
+    state.targetLevel = clamp(Number(value), 0, 100);
+    lastUiKey = '';
+  }
+
+  slider.addEventListener('input', e => setManualTarget(e.target.value));
+  autoBtn.addEventListener('click', () => {
+    state.auto = !state.auto;
+    state.targetLevel = state.level;
+    lastUiKey = '';
+  });
+  highBtn.addEventListener('click', () => setManualTarget(96));
+  lowBtn.addEventListener('click', () => setManualTarget(66));
+  resetBtn.addEventListener('click', () => {
+    state.auto = !reducedMotion;
+    state.autoDirection = 1;
+    state.targetLevel = 78;
+    lastUiKey = '';
+  });
+
+  function pointerPosition(event) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: (event.clientX - rect.left) / viewScale, y: (event.clientY - rect.top) / viewScale };
+  }
+
+  canvas.addEventListener('pointerdown', event => {
+    const p = pointerPosition(event);
+    if (p.x >= GEO.TANK.left && p.x <= GEO.TANK.right && p.y >= GEO.TANK.top && p.y <= GEO.TANK.bottom) {
+      state.dragging = true;
+      canvas.setPointerCapture(event.pointerId);
+      setManualTarget(yToLevel(p.y));
+      event.preventDefault();
+    }
+  });
+  canvas.addEventListener('pointermove', event => {
+    const p = pointerPosition(event);
+    if (state.dragging) {
+      setManualTarget(yToLevel(p.y));
+      event.preventDefault();
+    }
+    canvas.style.cursor = (p.x >= GEO.TANK.left && p.x <= GEO.TANK.right && p.y >= GEO.TANK.top && p.y <= GEO.TANK.bottom) ? 'ns-resize' : 'default';
+  });
+  const endDrag = event => {
+    if (state.dragging && canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    state.dragging = false;
+  };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  function tick(now) {
+    const dt = Math.min((now - state.lastTime) / 1000, .05);
+    state.lastTime = now;
+    state.time += dt;
+
+    if (state.auto && !state.dragging) {
+      let next = state.level + state.autoDirection * dt * 8.5;
+      if (next >= 96) { next = 96; state.autoDirection = -1; }
+      if (next <= 58) { next = 58; state.autoDirection = 1; }
+      state.level = next;
+      state.targetLevel = next;
+    } else {
+      const waterEase = 1 - Math.exp(-dt * 8);
+      state.level = mix(state.level, state.targetLevel, waterEase);
+      if (Math.abs(state.level - state.targetLevel) < .01) state.level = state.targetLevel;
+    }
+
+    const surfaceY = levelToY(state.level);
+    const aSubmerged = GEO.A.bottom >= surfaceY;
+    const bSubmerged = GEO.B.bottom >= surfaceY;
+    const circuitClosed = aSubmerged && bSubmerged;
+    const relayTarget = circuitClosed ? 1 : 0;
+    state.relay = mix(state.relay, relayTarget, 1 - Math.exp(-dt * 9));
+    if (Math.abs(state.relay - relayTarget) < .001) state.relay = relayTarget;
+
+    // 触点离开一端后、接合另一端前，工作电路存在短暂切换过程。
+    state.green = 1 - smoothstep(.02, .22, state.relay);
+    state.red = smoothstep(.78, .98, state.relay);
+
+    draw();
+    updateUi(circuitClosed);
+    requestAnimationFrame(tick);
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+  if (window.ResizeObserver) new ResizeObserver(resizeCanvas).observe(canvas);
+  resizeCanvas();
+  updateUi(false);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
