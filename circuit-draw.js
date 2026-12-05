@@ -4773,13 +4773,11 @@
   // 参考图的构件一件不少：木底板、两根平行的导轨、横跨两根导轨的导体棒 ab、
   // 蹄形磁铁（两块极板一上一下，棒从两极之间的缝里穿过）、两个接线柱。
   //
-  // 🔴 视角：忠实参考图的立体斜视图，不用平面俯视图代替。
-  //    所有构件共用 ampP(x,y,z)：x 沿导轨、y 沿导体棒、z 竖直向上。
-  //    因此导轨有支脚、木板和磁极有厚度，棒斜跨导轨，而力仍严格沿 x 方向。
+  // 🔴 视角：忠实参考图的【侧上方斜视】，不是正视层叠。
+  //    蹄形磁铁是 C 形截面沿深度拉伸的实体；远导轨在磁铁后、近导轨在前，
+  //    导体棒横过 C 形开口并架在两根导轨上。共用 ampP(x,y,z) 保持空间一致。
   //
-  // 层序（从下到上）= 遮挡关系：
-  //   木板 → 导轨 → 弧形蹄背 → 下极板 → 导体棒 → 上极板
-  // 棒从上下两极之间穿过；磁极对调时，两块带厚度的极板连同 N/S 一起交换。
+  // 遮挡关系：木板 → 远导轨 → C 形磁铁 → 近导轨 → 导体棒。
   //
   // 🔴 视觉：教材插画风（黑描边 + 平涂渐变 + 一条高光带），不要照片级反射。
   //    参考图是实物照片，但这一页所有器材都是插画；这一件也必须跟着，
@@ -4851,54 +4849,66 @@
     ctx.restore();
   }
 
-  function ampArmTop(ctx, z) {
-    var M = AMP.MAG;
-    var rb = ampP(M.X1, M.Y0, z), rf = ampP(M.X1, M.Y1, z);
-    var lf = ampP(M.X0, M.Y1, z), lb = ampP(M.X0, M.Y0, z);
-    var c1 = ampP(M.X0 - M.R * 1.35, M.Y1, z);
-    var c2 = ampP(M.X0 - M.R * 1.35, M.Y0, z);
-    ctx.beginPath(); ctx.moveTo(rb.x, rb.y); ctx.lineTo(rf.x, rf.y); ctx.lineTo(lf.x, lf.y);
-    ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, lb.x, lb.y); ctx.closePath();
+  // 蹄形磁铁的真实侧视轮廓：C 形截面沿 y 方向拉伸。
+  // 上臂、下臂、弧形后背与右侧开口是一整块实体，不是两块矩形板加后墙。
+  function ampCPath(ctx, y) {
+    var M = AMP.MAG, mid = (M.HI1 + M.LO0) / 2;
+    var p = ampP(M.X1, y, M.HI1); ctx.beginPath(); ctx.moveTo(p.x, p.y);
+    p = ampP(M.X0, y, M.HI1); ctx.lineTo(p.x, p.y);
+    var c1 = ampP(M.X0 - M.R * 1.25, y, M.HI1);
+    var c2 = ampP(M.X0 - M.R * 1.55, y, mid + 12);
+    p = ampP(M.X0 - M.R * 1.55, y, mid); ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p.x, p.y);
+    c1 = ampP(M.X0 - M.R * 1.55, y, mid - 12);
+    c2 = ampP(M.X0 - M.R * 1.25, y, M.LO0);
+    p = ampP(M.X0, y, M.LO0); ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p.x, p.y);
+    p = ampP(M.X1, y, M.LO0); ctx.lineTo(p.x, p.y);
+    p = ampP(M.X1, y, M.LO1); ctx.lineTo(p.x, p.y);
+    p = ampP(M.X0 + 15, y, M.LO1); ctx.lineTo(p.x, p.y);
+    c1 = ampP(M.X0 - M.R * 0.48, y, M.LO1);
+    c2 = ampP(M.X0 - M.R * 0.72, y, mid - 7);
+    p = ampP(M.X0 - M.R * 0.72, y, mid); ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p.x, p.y);
+    c1 = ampP(M.X0 - M.R * 0.72, y, mid + 7);
+    c2 = ampP(M.X0 - M.R * 0.48, y, M.HI0);
+    p = ampP(M.X0 + 15, y, M.HI0); ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p.x, p.y);
+    p = ampP(M.X1, y, M.HI0); ctx.lineTo(p.x, p.y); ctx.closePath();
   }
-  // 上、下磁极都是带厚度的弧形极板，不是俯视图里的两条色带。
-  function ampSlab(ctx, z0, z1, isN) {
-    var M = AMP.MAG;
-    var rf = ampP(M.X1, M.Y1, z1), lf = ampP(M.X0, M.Y1, z1);
-    var rf0 = ampP(M.X1, M.Y1, z0), lf0 = ampP(M.X0, M.Y1, z0);
-    var rb = ampP(M.X1, M.Y0, z1), rb0 = ampP(M.X1, M.Y0, z0);
-    var front = isN ? '#b92325' : '#174d9b', side = isN ? '#971c20' : '#123e82';
-    ampPoly(ctx, [lf, rf, rf0, lf0], front, '#452d32', 1.1);
-    ampPoly(ctx, [rb, rf, rf0, rb0], side, '#452d32', 1.0);
-    ampArmTop(ctx, z1);
-    ctx.fillStyle = linGrad(ctx, 0, -76, 0, -42, isN
-      ? [[0, '#f25550'], [0.42, '#df302f'], [1, '#c51f26']]
-      : [[0, '#3d8de0'], [0.42, '#216bbd'], [1, '#185299']]);
-    ctx.fill(); ctx.strokeStyle = '#3d3033'; ctx.lineWidth = 1.25; ctx.stroke();
-    var h0 = ampP(M.X0 + 12, M.Y0 + 5, z1 + 0.2), h1 = ampP(M.X1 - 5, M.Y0 + 5, z1 + 0.2);
+  function ampMagGradient(ctx, nOnTop, dark) {
+    return linGrad(ctx, 0, -72, 0, 5, nOnTop
+      ? [[0, dark ? '#b92027' : '#e53535'], [0.43, dark ? '#a91d24' : '#cf272c'],
+         [0.54, dark ? '#17477f' : '#2368b3'], [1, dark ? '#123b70' : '#195493']]
+      : [[0, dark ? '#17477f' : '#2b79c7'], [0.43, dark ? '#123e75' : '#1d5da4'],
+         [0.54, dark ? '#ad2026' : '#dc3032'], [1, dark ? '#921b21' : '#b92228']]);
+  }
+  function ampMagnet(ctx, nOnTop) {
+    var M = AMP.MAG, yf = M.Y0, yn = M.Y1;
+    // 远侧 C 形面先画，近侧面后画，错开的轮廓直接给出磁铁厚度。
+    ampCPath(ctx, yf); ctx.fillStyle = ampMagGradient(ctx, nOnTop, true); ctx.fill();
+    ctx.strokeStyle = '#3b3035'; ctx.lineWidth = 1.2; ctx.stroke();
+    // 上臂顶面：参考图中最大、最清楚的那块红色 N 极顶面。
+    ampPoly(ctx, [ampP(M.X0, yn, M.HI1), ampP(M.X1, yn, M.HI1),
+                  ampP(M.X1, yf, M.HI1), ampP(M.X0, yf, M.HI1)],
+      nOnTop ? '#e63938' : '#2c7dcc', '#463036', 1.2);
+    // 下臂顶面位于 C 形缺口底部；透过缺口能看见它，才能读出两极的间隙。
+    ampPoly(ctx, [ampP(M.X0 + 15, yn, M.LO1), ampP(M.X1, yn, M.LO1),
+                  ampP(M.X1, yf, M.LO1), ampP(M.X0 + 15, yf, M.LO1)],
+      nOnTop ? '#2469b2' : '#d92e31', '#3c3540', 1.05);
+    // 右侧两个极面的厚度。
+    ampPoly(ctx, [ampP(M.X1, yf, M.HI1), ampP(M.X1, yn, M.HI1),
+                  ampP(M.X1, yn, M.HI0), ampP(M.X1, yf, M.HI0)],
+      nOnTop ? '#b62128' : '#19558f', '#403037', 1.0);
+    ampPoly(ctx, [ampP(M.X1, yf, M.LO1), ampP(M.X1, yn, M.LO1),
+                  ampP(M.X1, yn, M.LO0), ampP(M.X1, yf, M.LO0)],
+      nOnTop ? '#174b86' : '#aa2026', '#403037', 1.0);
+    // 近侧完整 C 形面：中央开口留白，不再是一堵矩形后墙。
+    ampCPath(ctx, yn); ctx.fillStyle = ampMagGradient(ctx, nOnTop, false); ctx.fill();
+    ctx.strokeStyle = '#3b3035'; ctx.lineWidth = 1.35; ctx.stroke();
+    var h0 = ampP(M.X0 + 7, yn - 2, M.HI1 + 0.2), h1 = ampP(M.X1 - 5, yf + 4, M.HI1 + 0.2);
     ctx.beginPath(); ctx.moveTo(h0.x, h0.y); ctx.lineTo(h1.x, h1.y);
-    ctx.strokeStyle = 'rgba(255,255,255,0.42)'; ctx.lineWidth = 1.3; ctx.stroke();
-    var lp = ampP(23, -3, z1 + 0.3);
+    ctx.strokeStyle = 'rgba(255,255,255,0.38)'; ctx.lineWidth = 1.25; ctx.stroke();
+    var lp = ampP(20, 1, M.HI1 + 0.3);
     ctx.save(); ctx.translate(lp.x, lp.y); ctx.transform(1, 0, AMP.KX, AMP.KY, 0, 0);
-    silk(ctx, isN ? 'N' : 'S', 0, 0, 18, '#ffffff', 'rgba(60,20,25,0.25)');
+    silk(ctx, nOnTop ? 'N' : 'S', 0, 0, 18, '#ffffff', 'rgba(60,20,25,0.22)');
     ctx.restore();
-  }
-  // 左侧弧形蹄背：沿 xy 平面的半圆弧采样，再向竖直方向拉出壁面。
-  function ampBack(ctx, nOnTop) {
-    var M = AMP.MAG, top = [], bot = [], i, t, x, y;
-    for (i = 0; i <= 18; i++) {
-      t = Math.PI * i / 18; x = M.X0 - M.R * Math.sin(t);
-      y = (M.Y0 + M.Y1) / 2 + (M.Y1 - M.Y0) / 2 * Math.cos(t);
-      top.push(ampP(x, y, M.HI1)); bot.push(ampP(x, y, M.LO0));
-    }
-    ampPath(ctx, top.concat(bot.reverse()), true);
-    ctx.fillStyle = linGrad(ctx, 0, -75, 0, 2, nOnTop
-      ? [[0, '#d92d31'], [0.43, '#c22529'], [0.54, '#245fae'], [1, '#164783']]
-      : [[0, '#2875c4'], [0.43, '#1c5ba5'], [0.54, '#d62c30'], [1, '#a82025']]);
-    ctx.fill(); ctx.strokeStyle = '#3b3035'; ctx.lineWidth = 1.3; ctx.stroke();
-    var p0 = ampP(M.X0 - M.R, (M.Y0 + M.Y1) / 2, M.HI1 - 3);
-    var p1 = ampP(M.X0 - M.R, (M.Y0 + M.Y1) / 2, M.LO0 + 3);
-    ctx.beginPath(); ctx.moveTo(p0.x - 1, p0.y); ctx.lineTo(p1.x - 1, p1.y);
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 2; ctx.stroke();
   }
 
   // 导体棒沿 y 方向斜跨两根导轨；sx 只改变 x，所以运动严格沿导轨。
@@ -4971,15 +4981,13 @@
     ctx.rotate((comp.rot || 0) * Math.PI / 180);
     ctx.scale(scaleOf(comp), scaleOf(comp));
 
-    // 同一斜视空间里的遮挡顺序：木板 → 导轨 → 弧形蹄背 → 下磁极
-    // → 导体棒 → 上磁极。棒因此真正从上下两极之间穿过。
+    // 参考图的前后关系：远导轨在磁铁后面；近导轨在磁铁前面；
+    // 导体棒最后画，架在两根导轨上，并横过 C 形磁铁的开口。
     ampBoard(ctx);
     ampRail(ctx, A.RAIL_FAR);
+    ampMagnet(ctx, nOnTop);
     ampRail(ctx, A.RAIL_NEAR);
-    ampBack(ctx, nOnTop);
-    ampSlab(ctx, A.MAG.LO0, A.MAG.LO1, !nOnTop);
     ampRod(ctx, sx, live);
-    ampSlab(ctx, A.MAG.HI0, A.MAG.HI1, nOnTop);
     ampForceArrow(ctx, sx, dir, f);
     var pa = ampP(sx, A.ROD_Y1, A.ROD_Z), pb = ampP(sx, A.ROD_Y0, A.ROD_Z);
     silk(ctx, 'a', pa.x + 8, pa.y + 10, 12, '#202830', 'rgba(255,255,255,0.82)');
