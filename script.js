@@ -250,15 +250,72 @@ async function copyText(text) {
   } catch (e) { return false; }
 }
 
-// 复制特惠卡上的管理员微信号，按钮文字临时变成成功提示
-async function copyPromoWx(btn, wxId) {
-  var el = document.getElementById(wxId);
-  if (!el) return;
-  var ok = await copyText(el.textContent.trim());
-  var idle = btn.dataset.idle || btn.textContent;
-  btn.dataset.idle = idle;
-  btn.textContent = ok ? '已复制 ✓ 去微信添加' : '请手动复制';
-  setTimeout(function () { btn.textContent = idle; }, 2000);
+// ========== 领取 7 天 VIP 引导弹窗 ==========
+function vipClaimEsc(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function openVipClaim() {
+  var modal = document.getElementById('vipClaimModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'vipClaimModal';
+    modal.className = 'vip-claim-modal';
+    modal.innerHTML =
+      '<div class="vip-claim-card" role="dialog" aria-modal="true" aria-labelledby="vipClaimTitle">' +
+        '<button type="button" class="vip-claim-close" aria-label="关闭" onclick="closeVipClaim()">✕</button>' +
+        '<h3 id="vipClaimTitle">🎁 领取 7 天 VIP 体验</h3>' +
+        '<p class="vip-claim-sub">按下面几步操作，管理员核对后发你 7 天 VIP 激活码，全站实验免费体验。</p>' +
+        '<ol class="vip-claim-steps" id="vipClaimSteps"></ol>' +
+        '<div class="vip-claim-actions" id="vipClaimActions"></div>' +
+        '<p class="vip-claim-note">💡 7 天体验到期后自动恢复普通用户，不影响账号和已有数据；到期后如需继续使用，可随时开通正式 VIP。</p>' +
+      '</div>';
+    modal.addEventListener('click', function (e) { if (e.target === modal) closeVipClaim(); });
+    document.body.appendChild(modal);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && modal.classList.contains('show')) closeVipClaim();
+    });
+  }
+
+  var user = '';
+  try { user = localStorage.getItem('currentUser') || ''; } catch (e) {}
+
+  var step1 = user
+    ? '已登录账号 <b style="color:#fcd34d;">' + vipClaimEsc(user) + '</b>，可跳过注册。'
+    : '先<a href="register.html" style="color:#7dd3fc;font-weight:700;">注册网站账号</a>（30 秒），用来接收 VIP 权限。';
+
+  document.getElementById('vipClaimSteps').innerHTML =
+    '<li><span class="step-no">1</span><span>' + step1 + '</span></li>' +
+    '<li><span class="step-no">2</span><span>添加管理员微信：' +
+      '<span class="vip-claim-wx"><b id="vipClaimWx">gelindise</b>' +
+      '<button type="button" class="vip-claim-copy" onclick="copyVipClaimWx(this)">复制</button></span>' +
+      '</span></li>' +
+    '<li><span class="step-no">3</span><span>微信回复备注「<b style="color:#fcd34d;">领取7天VIP</b>」并报上注册账号名，管理员核对后把 <b style="color:#fcd34d;">7 天 VIP 激活码</b>发给你。</span></li>' +
+    '<li><span class="step-no">4</span><span>到<a href="vip.html" style="color:#7dd3fc;font-weight:700;">开通 VIP 页</a>输入激活码，立即生效。</span></li>';
+
+  document.getElementById('vipClaimActions').innerHTML =
+    (user
+      ? '<a class="vip-claim-btn primary" href="vip.html">去输入激活码</a>'
+      : '<a class="vip-claim-btn primary" href="register.html">立即注册</a>') +
+    '<a class="vip-claim-btn ghost" href="free-trial.html">先看看免费实验</a>';
+
+  modal.classList.add('show');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeVipClaim() {
+  var modal = document.getElementById('vipClaimModal');
+  if (!modal) return;
+  modal.classList.remove('show');
+  document.body.style.overflow = '';
+}
+
+async function copyVipClaimWx(btn) {
+  var ok = await copyText('gelindise');
+  btn.textContent = ok ? '已复制 ✓' : '请手动复制';
+  setTimeout(function () { btn.textContent = '复制'; }, 1800);
 }
 
 // ========== 头像生成 ==========
@@ -579,7 +636,7 @@ window.onload = async function() {
       const isExpired = isVip && user.expire !== "永久" && new Date() > new Date(user.expire);
       let vipBadge = isVip ? (isExpired ? `<span style="background:#ef4444;color:white;padding:2px 8px;border-radius:4px;font-size:0.7rem;margin-right:8px;">VIP已到期</span>` : `<span style="background:linear-gradient(135deg,#fbbf24,#d97706);color:white;padding:2px 8px;border-radius:4px;font-size:0.7rem;font-weight:bold;margin-right:8px;box-shadow:0 0 10px rgba(251,191,36,0.5);">💎 VIP</span>`) : `<span style="background:#475569;color:white;padding:2px 8px;border-radius:4px;font-size:0.7rem;margin-right:8px;">普通用户</span>`;
       const avatarDataUrl = generateAvatar(uName);
-      nav.innerHTML = `<a href="index.html">首页</a><a href="experiments.html">实验列表</a><a href="fun.html">趣味实验</a><a href="联合开发者.html" style="color:#f7d488;font-weight:700;">联合开发者</a><a href="free-trial.html" style="color:#fbbf24;font-weight:700;">免费体验</a><a href="vip.html">开通VIP</a><button class="nav-install js-install-entry" type="button" title="把本站添加到桌面，像 App 一样打开">📲 添加到桌面</button><div style="display:inline-flex;align-items:center;margin-left:2rem;padding:0.25rem 1rem 0.25rem 0.25rem;background:rgba(255,255,255,0.05);border-radius:50px;border:1px solid var(--glass-border);cursor:pointer;" onclick="toggleProfile()"><img src="${avatarDataUrl}" style="width:30px;height:30px;border-radius:50%;margin-right:8px;flex-shrink:0;box-shadow:0 0 8px rgba(59,130,246,0.3);">${vipBadge}<div style="display:flex;flex-direction:column;line-height:1.2;"><span style="color:var(--text-main);font-size:0.9rem;font-weight:600;">${uName}</span></div><a href="javascript:logout()" style="color:var(--accent);margin-left:1.2rem;font-size:0.8rem;text-decoration:none;opacity:0.7;" onclick="event.stopPropagation()">[退出]</a></div>`;
+      nav.innerHTML = `<a href="index.html">首页</a><a href="experiments.html">实验列表</a><a href="fun.html">趣味实验</a><a href="联合开发者.html" style="color:#f7d488;font-weight:700;">联合开发者</a><a href="free-trial.html" style="color:#fbbf24;font-weight:700;">免费体验</a><a href="javascript:void(0)" class="nav-claim" onclick="openVipClaim()">🎁 领取7天VIP</a><a href="vip.html">开通VIP</a><button class="nav-install js-install-entry" type="button" title="把本站添加到桌面，像 App 一样打开">📲 添加到桌面</button><div style="display:inline-flex;align-items:center;margin-left:2rem;padding:0.25rem 1rem 0.25rem 0.25rem;background:rgba(255,255,255,0.05);border-radius:50px;border:1px solid var(--glass-border);cursor:pointer;" onclick="toggleProfile()"><img src="${avatarDataUrl}" style="width:30px;height:30px;border-radius:50%;margin-right:8px;flex-shrink:0;box-shadow:0 0 8px rgba(59,130,246,0.3);">${vipBadge}<div style="display:flex;flex-direction:column;line-height:1.2;"><span style="color:var(--text-main);font-size:0.9rem;font-weight:600;">${uName}</span></div><a href="javascript:logout()" style="color:var(--accent);margin-left:1.2rem;font-size:0.8rem;text-decoration:none;opacity:0.7;" onclick="event.stopPropagation()">[退出]</a></div>`;
       if (isVip && !isExpired) {
         document.querySelectorAll('.card.lock').forEach(card => {
           card.classList.remove('lock');

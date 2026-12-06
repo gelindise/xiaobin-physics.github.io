@@ -62,6 +62,7 @@ function generateSessionToken() {
 
 function vipExpire(vipType) {
   var now = new Date();
+  if (vipType === '7天VIP') { now.setDate(now.getDate() + 7); return now.toISOString().split('T')[0]; }
   if (vipType === '月度VIP') { now.setDate(now.getDate() + 30); return now.toISOString().split('T')[0]; }
   if (vipType === '年度VIP') { now.setDate(now.getDate() + 365); return now.toISOString().split('T')[0]; }
   return '永久';
