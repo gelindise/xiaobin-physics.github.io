@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>交流发电机的原理 · 原图动态模拟</title>
+<style>
+  :root{
+    --bg:#0b1220; --card:#121a2c; --line:#233049; --txt:#e8eefb; --sub:#93a1bd;
+    --accent:#5b8cff; --accent2:#38d9c0; --gold:#ffd166; --pink:#f2c4da;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:var(--bg);color:var(--txt);font-family:"PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh}
+  .wrap{max-width:1060px;margin:0 auto;padding:18px 16px 40px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+  header .tag{background:linear-gradient(135deg,#5b8cff,#38d9c0);color:#08101f;font-weight:700;font-size:12px;padding:4px 10px;border-radius:999px}
+  header h1{font-size:20px;font-weight:700}
+  header .sub{color:var(--sub);font-size:13px}
+  .stage{background:#fff;border-radius:14px;padding:10px;box-shadow:0 10px 40px rgba(0,0,0,.45)}
+  canvas#sim{display:block;width:100%;height:auto;border-radius:8px}
+  .panel{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  .btn{background:#1c2740;border:1px solid var(--line);color:var(--txt);padding:8px 16px;border-radius:10px;font-size:14px;cursor:pointer;transition:.15s}
+  .btn:hover{border-color:var(--accent);color:#fff}
+  .btn.primary{background:linear-gradient(135deg,#5b8cff,#3f6fe0);border:none;font-weight:600}
+  .sliderbox{display:flex;align-items:center;gap:10px;flex:1;min-width:220px}
+  .sliderbox label{font-size:13px;color:var(--sub);white-space:nowrap}
+  input[type=range]{flex:1;accent-color:var(--accent)}
+  .val{font-size:13px;color:var(--accent2);min-width:74px;text-align:right;font-variant-numeric:tabular-nums}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+  .card{background:#0e1626;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .card .k{font-size:12px;color:var(--sub);margin-bottom:6px}
+  .card .v{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+  .card .v small{font-size:12px;font-weight:400;color:var(--sub)}
+  .bar{height:6px;background:#1c2740;border-radius:3px;margin-top:8px;overflow:hidden}
+  .bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#38d9c0,#ffd166);border-radius:3px;transition:width .08s linear}
+  .wavebox{margin-top:12px;background:#0e1626;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .wavebox .k{font-size:12px;color:var(--sub);margin-bottom:6px;display:flex;justify-content:space-between}
+  canvas#wave{display:block;width:100%;height:84px}
+  .note{margin-top:12px;font-size:13px;color:var(--sub);line-height:1.8}
+  .note b{color:var(--txt)}
+  .note .hl{color:var(--gold)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="tag">原图复刻 · 动态</span>
+    <h1>交流发电机的原理</h1>
+    <span class="sub">线圈转动 → 切割磁感线 → 产生交变电流 → 灯泡发光（图20.5-5）</span>
+  </header>
+
+  <div class="stage"><canvas id="sim" width="564" height="442"></canvas></div>
+
+  <div class="panel">
+    <div class="row">
+      <button class="btn primary" id="btnPlay">⏸ 暂停</button>
+      <button class="btn" id="btnReset">↺ 回到图示位置</button>
+      <div class="sliderbox">
+        <label>线圈转速</label>
+        <input type="range" id="speed" min="0.05" max="1.2" step="0.05" value="0.35">
+        <span class="val" id="speedVal">0.35 转/秒</span>
+      </div>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="k">线圈转角 θ</div><div class="v" id="cTheta">0°</div><div class="k" id="cFace" style="margin-top:6px;margin-bottom:0">峰值面（电流最大）</div></div>
+      <div class="card"><div class="k">电流方向</div><div class="v" id="cDir">a→b→c→d</div><div class="k" style="margin-top:6px;margin-bottom:0" id="cLampDir">外电路：A→灯→B</div></div>
+      <div class="card"><div class="k">电流大小 |i|</div><div class="v" id="cI">100<small> %</small></div><div class="bar"><i id="barI"></i></div></div>
+      <div class="card"><div class="k">灯泡亮度</div><div class="v" id="cLamp">最亮</div><div class="bar"><i id="barL"></i></div></div>
+    </div>
+    <div class="wavebox">
+      <div class="k"><span>电流 i 随时间变化（正弦交变电流）</span><span id="waveT">t = 0.00 s</span></div>
+      <canvas id="wave" width="960" height="84"></canvas>
+    </div>
+    <div class="note">
+      <b>看点：</b>线圈平面转到与磁感线<span class="hl">垂直</span>的位置（<b>中性面</b>，θ=90°、270°）时，ab、cd 边不切割磁感线，<span class="hl">电流为零、灯泡熄灭</span>；
+      线圈平面与磁感线<span class="hl">平行</span>时（θ=0°、180°）切割最快，电流最大、灯泡最亮。
+      线圈每转半圈，电流方向改变一次——这就是<span class="hl">交变电流</span>。两个铜环 K、L 是<b>滑环</b>，随线圈一起转；电刷 A、B 固定不动，把电流引到外电路。
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+var cv=document.getElementById('sim'), ctx=cv.getContext('2d');
+var W=564,H=442;
+var PINK='#f2c4da', PINK_D='#e8a8c6', INK='#141414', MAGENTA='#e6007e';
+var SERIF='"Songti SC","STSong","SimSun",serif';
+
+/* ---------- 机构几何（逐像素实测自课本图20.5-5） ---------- */
+// 轴 X̂ 朝滑环（屏幕左下）；θ=0 时线圈宽边水平（含磁感线，峰值面）
+var C={x:289.5,y:164.5};
+var XH={x:-36,y:38.5};          // 半轴长（屏幕投影）
+var W0={x:93.5,y:1.5};          // 半宽（θ=0，水平）
+var WY={x:6,y:-26};             // 宽边转向（中性面方向，透视缩短）
+function coilCorners(th){
+  var cz=Math.cos(th), sy=Math.sin(th);
+  var w={x:cz*W0.x+sy*WY.x, y:cz*W0.y+sy*WY.y};
+  function pt(sx,sign){
+    return {x:C.x+sx*XH.x+sign*w.x, y:C.y+sx*XH.y+sign*w.y};
+  }
+  var r={a:pt(-1,-1), b:pt(1,-1), c:pt(1,1), d:pt(-1,1)};
+  r.b.y+=2.5; r.c.y+=2.5; // 近边透视略低（照原图）
+  return r;
+}
+var SHAFT_TOP={x:210,y:238}, SHAFT_BOT={x:140,y:315};
+var RING_K={x:187,y:266}, RING_L={x:137,y:312};
+var BRUSH_A={x1:208,y1:255,x2:246,y2:281};
+var BRUSH_B={x1:160,y1:305,x2:196,y2:330};
+var WIRE_TOP_Y=278, WIRE_BOT_Y=326, LAMP={x:418,y:302,r:13};
+
+/* ---------- 状态 ---------- */
+var theta=0, t=0, running=true, revPerSec=0.35;
+var Q=new URLSearchParams(location.search);
+var NODOTS=Q.get('nodots')==='1';
+if(Q.get('freeze')==='1'){running=false;theta=(parseFloat(Q.get('theta')||'0'))*Math.PI/180;}
+if(Q.get('auto')==='1'){running=true;}
+
+/* ---------- 绘制工具 ---------- */
+function line(x1,y1,x2,y2,w,col){ctx.strokeStyle=col||INK;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
+function poly(pts,w,col,close){ctx.strokeStyle=col||INK;ctx.lineWidth=w;ctx.lineJoin='round';ctx.lineCap='round';ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(var i=1;i<pts.length;i++)ctx.lineTo(pts[i][0],pts[i][1]);if(close)ctx.closePath();ctx.stroke();}
+function hollow(pts,w){ // 空心导线：黑描边+白芯
+  poly(pts,w+3.6,INK,false); poly(pts,w,'#fff',false);
+}
+function solid(pts,w){ poly(pts,w,INK,false); }
+function lerp(p,q,f){return {x:p.x+(q.x-p.x)*f, y:p.y+(q.y-p.y)*f};}
+
+/* ---------- 磁铁 ---------- */
+function drawN(){
+  ctx.fillStyle=PINK; ctx.strokeStyle=INK; ctx.lineWidth=2.6; ctx.lineJoin='round';
+  ctx.beginPath();
+  ctx.moveTo(42,167); ctx.lineTo(140,75); ctx.lineTo(223,74);
+  ctx.quadraticCurveTo(200,120,222,165);
+  ctx.lineTo(123,253); ctx.lineTo(42,255); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // 内部棱线
+  line(42,167,120,168,2.2);
+  ctx.beginPath(); ctx.moveTo(120,168); ctx.quadraticCurveTo(133,210,123,253); ctx.lineWidth=2.2; ctx.strokeStyle=INK; ctx.stroke();
+  line(120,168,222,165,2.2);
+  ctx.fillStyle=INK; ctx.font='27px '+SERIF; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText('N',73,216);
+}
+function drawS(){
+  ctx.fillStyle='#fff'; ctx.strokeStyle=INK; ctx.lineWidth=2.6; ctx.lineJoin='round';
+  // 顶面
+  ctx.beginPath(); ctx.moveTo(340,160); ctx.lineTo(435,73); ctx.lineTo(515,74); ctx.lineTo(418,162); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // 右侧面
+  ctx.beginPath(); ctx.moveTo(418,162); ctx.lineTo(515,74); ctx.lineTo(515,160); ctx.lineTo(418,255); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // 正面（左缘凹弧=极面）
+  ctx.beginPath(); ctx.moveTo(340,160); ctx.lineTo(418,162); ctx.lineTo(418,255); ctx.lineTo(340,255);
+  ctx.quadraticCurveTo(357,208,340,160); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle=INK; ctx.font='27px '+SERIF; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText('S',378,216);
+}
+
+/* ---------- 线圈 + 引线 ---------- */
+function drawCoil(cc, glow){
+  var m1=lerp(cc.b,cc.c,0.36); m1.y+=1; // 近边白半段略下垂（照原图）
+  var m2=lerp(cc.a,cc.d,0.38);
+  // cd 边（右侧，大部分被 S 遮住）实心黑
+  solid([[cc.c.x,cc.c.y],[cc.d.x,cc.d.y]],7);
+  // bc 边：b→m1 空心，m1→c 实心
+  hollow([[cc.b.x,cc.b.y],[m1.x,m1.y]],3.0);
+  solid([[m1.x,m1.y],[cc.c.x,cc.c.y]],7);
+  // da 边：a→m2 空心，m2→d 实心
+  hollow([[cc.a.x,cc.a.y],[m2.x,m2.y]],3.0);
+  solid([[m2.x,m2.y],[cc.d.x,cc.d.y]],7);
+  // ab 边（左侧）空心
+  hollow([[cc.a.x,cc.a.y],[cc.b.x,cc.b.y]],3.0);
+  // 两根引线汇到轴顶
+  hollow([[cc.b.x,cc.b.y],[SHAFT_TOP.x-3,SHAFT_TOP.y]],3);
+  hollow([[m1.x,m1.y],[SHAFT_TOP.x+3,SHAFT_TOP.y]],3);
+}
+function drawShaftRings(){
+  ring(RING_K,21,18); ring(RING_L,22,20);
+  // 轴（黑带）+ 两根白色引线，压在环面上
+  line(SHAFT_TOP.x,SHAFT_TOP.y,SHAFT_BOT.x,SHAFT_BOT.y,9,INK);
+  var dx=SHAFT_BOT.x-SHAFT_TOP.x, dy=SHAFT_BOT.y-SHAFT_TOP.y, L=Math.hypot(dx,dy);
+  var nx=-dy/L*2.2, ny=dx/L*2.2;
+  line(SHAFT_TOP.x+nx,SHAFT_TOP.y+ny,RING_K.x+nx,RING_K.y+ny,1.5,'#fff');
+  line(SHAFT_TOP.x-nx,SHAFT_TOP.y-ny,RING_L.x-nx,RING_L.y-ny,1.5,'#fff');
+  ringOutline(RING_K,21,18); ringOutline(RING_L,22,20);
+  brush(BRUSH_A); brush(BRUSH_B);
+}
+function ring(c,rx,ry){
+  var rot=-0.35, bx=c.x+12, by=c.y-15;
+  ctx.strokeStyle=INK; ctx.lineWidth=2.4;
+  ctx.beginPath(); ctx.ellipse(bx,by,rx,ry,rot,0,7); ctx.stroke();
+  var ox=Math.cos(rot)*rx, oy=Math.sin(rot)*rx;
+  line(c.x-ox,c.y-oy,bx-ox,by-oy,2.4);
+  line(c.x+ox,c.y+oy,bx+ox,by+oy,2.4);
+  ctx.fillStyle='#fff';
+  ctx.beginPath(); ctx.ellipse(c.x,c.y,rx,ry,rot,0,7); ctx.fill();
+}
+function ringOutline(c,rx,ry){
+  var rot=-0.35;
+  ctx.strokeStyle=INK; ctx.lineWidth=2.6;
+  ctx.beginPath(); ctx.ellipse(c.x,c.y,rx,ry,rot,0,7); ctx.stroke();
+  ctx.lineWidth=1.4;
+  ctx.beginPath(); ctx.ellipse(c.x,c.y,rx-3.5,ry-3.5,rot,0,7); ctx.stroke();
+}
+function brush(b){
+  var dx=b.x2-b.x1, dy=b.y2-b.y1, L=Math.hypot(dx,dy);
+  var nx=-dy/L*5, ny=dx/L*5;
+  ctx.fillStyle='#fff'; ctx.strokeStyle=INK; ctx.lineWidth=2.4; ctx.lineJoin='round';
+  ctx.beginPath();
+  ctx.moveTo(b.x1+nx,b.y1+ny); ctx.lineTo(b.x2+nx,b.y2+ny);
+  ctx.lineTo(b.x2-nx,b.y2-ny); ctx.lineTo(b.x1-nx,b.y1-ny);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+}
+
+/* ---------- 外电路 + 灯泡 ---------- */
+function drawExternal(bright){
+  line(243,WIRE_TOP_Y,417,WIRE_TOP_Y,2.6);
+  line(417,WIRE_TOP_Y,417,LAMP.y-LAMP.r+2,2.6);
+  line(417,LAMP.y+LAMP.r-2,417,WIRE_BOT_Y,2.6);
+  line(417,WIRE_BOT_Y,196,WIRE_BOT_Y,2.6);
+  // 灯泡发光
+  if(bright>0.02){
+    var g=ctx.createRadialGradient(LAMP.x,LAMP.y,2,LAMP.x,LAMP.y,34);
+    g.addColorStop(0,'rgba(255,214,90,'+(0.85*bright)+')');
+    g.addColorStop(0.5,'rgba(255,190,60,'+(0.35*bright)+')');
+    g.addColorStop(1,'rgba(255,190,60,0)');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(LAMP.x,LAMP.y,34,0,7); ctx.fill();
+  }
+  ctx.fillStyle= bright>0.02 ? 'rgba(255,236,170,'+(0.5+0.5*bright)+')' : '#fff';
+  ctx.strokeStyle=INK; ctx.lineWidth=2.6;
+  ctx.beginPath(); ctx.arc(LAMP.x,LAMP.y,LAMP.r,0,7); ctx.fill(); ctx.stroke();
+  line(LAMP.x-8,LAMP.y-8,LAMP.x+8,LAMP.y+8,2.2);
+  line(LAMP.x+8,LAMP.y-8,LAMP.x-8,LAMP.y+8,2.2);
+}
+
+/* ---------- 电流点 ---------- */
+var dotPhase=0;
+function drawDots(cc,i){
+  if(NODOTS||Math.abs(i)<0.03) return;
+  var m1=lerp(cc.b,cc.c,0.36); m1.y+=1;
+  var m2=lerp(cc.a,cc.d,0.38);
+  var path=[cc.a,cc.b,m1,cc.c,cc.d,m2,cc.a];
+  var ext=[{x:246,y:278},{x:417,y:278},{x:417,y:289},{x:417,y:315},{x:417,y:326},{x:196,y:326}];
+  var dir=i>0?1:-1;
+  ctx.fillStyle= i>0 ? '#e03131' : '#1971c2';
+  function dotsOn(pts,n,off){
+    var segs=[],tot=0;
+    for(var k=0;k<pts.length-1;k++){var l=Math.hypot(pts[k+1].x-pts[k].x,pts[k+1].y-pts[k].y);segs.push(l);tot+=l;}
+    for(var j=0;j<n;j++){
+      var s=((dotPhase*dir+off+j/n)%1+1)%1*tot, acc=0;
+      for(k=0;k<segs.length;k++){
+        if(s<=acc+segs[k]){var f=(s-acc)/segs[k];var p=lerp(pts[k],pts[k+1],f);
+          ctx.beginPath();ctx.arc(p.x,p.y,2.6,0,7);ctx.fill();break;}
+        acc+=segs[k];
+      }
+    }
+  }
+  dotsOn(path,7,0);
+  dotsOn(ext,4,0.15);
+}
+
+/* ---------- 标注 / 箭头 / 图注 ---------- */
+function drawLabels(){
+  ctx.fillStyle=INK; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font='italic 21px '+SERIF;
+  ctx.fillText('a',228,108); ctx.fillText('b',178,228); ctx.fillText('c',325,228);
+  ctx.font='italic 15px '+SERIF;
+  ctx.fillText('K',196,247); ctx.fillText('L',120,296);
+  ctx.fillText('A',252,262); ctx.fillText('B',206,316);
+  // 旋转箭头
+  ctx.strokeStyle=MAGENTA; ctx.lineWidth=3; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(357,63); ctx.quadraticCurveTo(322,42,290,55); ctx.stroke();
+  ctx.fillStyle=MAGENTA;
+  ctx.beginPath(); ctx.moveTo(283,58); ctx.lineTo(298,48); ctx.lineTo(296,62); ctx.closePath(); ctx.fill();
+  // 图注
+  ctx.fillStyle=INK; ctx.font='20px '+SERIF; ctx.textAlign='center';
+  ctx.fillText('图20.5-5　交流发电机的原理',268,392);
+}
+
+/* ---------- 主绘制 ---------- */
+function current(){ return Math.cos(theta); }
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#fff'; ctx.fillRect(0,0,W,H);
+  var i=current(), bright=i*i;
+  var cc=coilCorners(theta);
+  drawN();
+  drawCoil(cc,bright);
+  drawS();
+  drawShaftRings();
+  drawExternal(bright);
+  drawDots(cc,i);
+  drawLabels();
+}
+
+/* ---------- 波形 ---------- */
+var wv=document.getElementById('wave'), wctx=wv.getContext('2d');
+function drawWave(){
+  var w=wv.width,h=wv.height;
+  wctx.clearRect(0,0,w,h);
+  wctx.strokeStyle='#233049'; wctx.lineWidth=1;
+  wctx.beginPath(); wctx.moveTo(0,h/2); wctx.lineTo(w,h/2); wctx.stroke();
+  // 两个周期
+  wctx.strokeStyle='#38d9c0'; wctx.lineWidth=2; wctx.beginPath();
+  for(var x=0;x<=w;x++){
+    var ph=(x/w)*4*Math.PI;
+    var y=h/2 - Math.cos(ph)*(h/2-8);
+    if(x===0)wctx.moveTo(x,y);else wctx.lineTo(x,y);
+  }
+  wctx.stroke();
+  // 游标：当前 theta 映射到最近一个周期位置
+  var frac=((theta%(2*Math.PI))+2*Math.PI)%(2*Math.PI)/(2*Math.PI);
+  var cx=frac*(w/2);
+  var cy=h/2 - Math.cos(theta)*(h/2-8);
+  wctx.strokeStyle='#ffd166'; wctx.lineWidth=1.5;
+  wctx.beginPath(); wctx.moveTo(cx,0); wctx.lineTo(cx,h); wctx.stroke();
+  wctx.fillStyle='#ffd166'; wctx.beginPath(); wctx.arc(cx,cy,4,0,7); wctx.fill();
+}
+
+/* ---------- 面板 ---------- */
+var elT=document.getElementById('cTheta'), elF=document.getElementById('cFace'),
+    elD=document.getElementById('cDir'), elLD=document.getElementById('cLampDir'),
+    elI=document.getElementById('cI'), elL=document.getElementById('cLamp'),
+    bI=document.getElementById('barI'), bL=document.getElementById('barL'),
+    wT=document.getElementById('waveT');
+function panel(){
+  var deg=((theta*180/Math.PI)%360+360)%360;
+  var i=current(), a=Math.abs(i);
+  elT.textContent=deg.toFixed(0)+'°';
+  var nearNeutral = Math.abs(Math.sin(theta))>0.985;
+  var nearPeak = Math.abs(Math.cos(theta))>0.985;
+  elF.textContent = nearNeutral?'中性面（电流为零）': nearPeak?'峰值面（电流最大）':'切割磁感线中';
+  elF.style.color = nearNeutral?'#ffd166': nearPeak?'#38d9c0':'#93a1bd';
+  elD.textContent = a<0.03?'无电流':(i>0?'a→b→c→d':'d→c→b→a');
+  elLD.textContent = a<0.03?'外电路：无电流':(i>0?'外电路：A→灯→B':'外电路：B→灯→A');
+  elI.innerHTML=(a*100).toFixed(0)+'<small> %</small>';
+  bI.style.width=(a*100)+'%';
+  var lb=a*a;
+  elL.textContent = lb<0.02?'熄灭': lb<0.25?'微亮': lb<0.6?'较亮':'最亮';
+  bL.style.width=(lb*100)+'%';
+  wT.textContent='t = '+t.toFixed(2)+' s';
+}
+
+/* ---------- 循环 ---------- */
+var last=performance.now();
+function tick(now){
+  var dt=Math.min(0.05,(now-last)/1000); last=now;
+  if(running){
+    var w=revPerSec*2*Math.PI;
+    theta+=w*dt; t+=dt;
+    dotPhase+=dt*Math.abs(current())*1.6;
+  }
+  draw(); drawWave(); panel();
+  requestAnimationFrame(tick);
+}
+// 兜底定时器（后台 rAF 可能不触发）
+setInterval(function(){ if(running){ var w=revPerSec*2*Math.PI; theta+=w*0.05; t+=0.05; dotPhase+=0.05*Math.abs(current())*1.6; draw(); drawWave(); panel(); } },50);
+requestAnimationFrame(tick);
+
+/* ---------- 控件 ---------- */
+var btnPlay=document.getElementById('btnPlay');
+btnPlay.addEventListener('click',function(){
+  running=!running;
+  btnPlay.textContent=running?'⏸ 暂停':'▶ 继续';
+});
+document.getElementById('btnReset').addEventListener('click',function(){
+  theta=0;t=0;dotPhase=0;draw();drawWave();panel();
+});
+var sp=document.getElementById('speed'), spv=document.getElementById('speedVal');
+sp.addEventListener('input',function(){
+  revPerSec=parseFloat(sp.value);
+  spv.textContent=revPerSec.toFixed(2)+' 转/秒';
+});
+if(!running){btnPlay.textContent='▶ 继续';}
+draw(); drawWave(); panel();
+window.__gen={get theta(){return theta;},set theta(v){theta=v;},draw:draw,coilCorners:coilCorners,current:current};
+})();
+</script>
+</body>
+</html>
