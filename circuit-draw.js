@@ -5113,7 +5113,16 @@
       ctx.fillStyle = '#aab4bc'; ctx.fill();
       ctx.strokeStyle = '#333b43'; ctx.lineWidth = 0.9; ctx.stroke();
     });
-    // ② 立柱：从底座立起来
+    // ② 立柱：从底座立起来。柱脚加一圈凸台（铸铁座上的那个「座」），
+    //    不然一根光杆直接戳在铁板上，永远是「插上去的棍」而不是「拧进去的柱」。
+    var bossC = ampP(S.POST.X, S.POST.Y, S.POST.Z0 + 1.5);
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(bossC.x, bossC.y, S.POST.R + 4.6, S.POST.R + 2.4, 0, 0, 6.284);
+    ctx.fillStyle = '#7c8791'; ctx.fill();
+    ctx.strokeStyle = '#232a31'; ctx.lineWidth = 1.05; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(bossC.x, bossC.y - 1.2, S.POST.R + 2.6, S.POST.R + 0.9, 0, 0, 6.284);
+    ctx.fillStyle = '#9aa5ae'; ctx.fill();
+    ctx.restore();
     var pb = ampP(S.POST.X, S.POST.Y, S.POST.Z0), pt = ampP(S.POST.X, S.POST.Y, S.POST.Z1);
     indBar(ctx, pb, pt, S.POST.R);
     // 立柱顶端的小圆帽
