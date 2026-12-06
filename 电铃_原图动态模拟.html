@@ -281,25 +281,27 @@
   };
 
   // ===== 导线 =====
-  // 两根引线都接在线圈最下沿（原图 y≈180），两腿绕组在下方用一根跨接线串起来
+  // 实测原图：左引线 y=112.5 从 A 接到左腿线圈顶（第一圈从左上起绕）；
+  // 左腿绕到底(180) → 缓弧跨接线升到右腿底缝(211,171.5) → 右腿往上绕 →
+  // 右引线 y=126.5 从右腿上部引出 → x=248 下行 → 电池。左下没有任何引线。
   const WIRES = [
     [[54, 31], [180, 31], [211, 46]],                      // 上方 → 调节螺钉
     [[54, 31], [54, 86]],                                   // 上方导线只到静触点（断开处不留线）
     [[54, 110], [54, 169]],                                 // 刀开关转轴 → 电池
-    [[54, 175], [54, 224], [248, 224], [248, 180], [228, 180]], // 电池 → 右腿绕线下端
-    [[81, 98], [81, 112.5], [154, 112.5]],                  // A → 铁芯左上，线从这里开始往下绕
-    [[81, 180], [154, 180]]                                 // 左腿绕到底后，从下端引出
+    [[54, 175], [54, 224], [248, 224], [248, 126.5], [229, 126.5]], // 右腿上部 → 电池
+    [[81, 98], [81, 112.5], [152, 112.5]]                   // A → 左腿线圈顶（左上起绕）
   ];
   const CURRENT_PATHS = [
     [[54, 86], [54, 31], [180, 31], [211, 46]],
-    [[81, 98], [81, 112.5], [154, 112.5]],
-    [[154, 180], [81, 180], [81, 112.5]],
-    [[228, 180], [248, 180], [248, 224], [54, 224], [54, 175]],
+    [[81, 98], [81, 112.5], [152, 112.5]],
+    [[162, 113], [162, 179]],                               // 沿左腿往下
+    [[171, 180], [190, 173.5], [211, 171.5]],               // 跨接线
+    [[220, 170], [220, 128], [229, 126.5], [248, 126.5], [248, 224], [54, 224], [54, 175]],
     [[54, 169], [54, 113]]
   ];
 
   function drawWires() {
-    WIRES.forEach(w => poly(w));
+    WIRES.forEach((w, i) => poly(w, undefined, i >= 3 ? 1.9 : undefined));
     // 电池
     const b = G.bat;
     poly([[G.wireX - b.w1 / 2, b.y1], [G.wireX + b.w1 / 2, b.y1]], '#8f979b', b.thick);
@@ -338,59 +340,63 @@
     disc(hx, hy, 3.1, '#fff', '#5d6569', 1.1);
   }
 
-  // 两腿绕组之间的跨接线：从左腿下端 (171,180) 拱到右腿下端 (211,180)
+  // 跨接线（实测）：(171,180) → (174,177.5) → (182,175.5) → (190,173.5) → (198,172.5) → (211,171.5)
   function drawCoilLink(glow) {
-    const m = G.mag;
     ctx.beginPath();
-    ctx.moveTo(m.lx2, m.coilBottom + .5);
-    ctx.bezierCurveTo(m.lx2 + 5, m.coilBottom - 3, m.rx1 - 6, m.coilBottom - 10, m.rx1, m.coilBottom + .5);
+    ctx.moveTo(171, 180);
+    ctx.bezierCurveTo(179, 175, 196, 171.8, 211, 171.5);
     ctx.strokeStyle = glow > .03 ? 'rgba(150,118,58,.7)' : 'rgba(96,110,118,.6)';
     ctx.lineWidth = 1.1; ctx.lineCap = 'round'; ctx.stroke();
   }
 
-  // ===== 绕线（一根线斜绕在铁腿上）=====
-  // 按原图逐行量出的一条缝：右端 (171,121.5) 最高 → 中间 (163.5,124) 最低 → 左端 (154.5,123.5)，
-  // 也就是「右高左低、略带弧度」的斜绕，右腿镜像。每圈沿铁腿下移一个螺距，首尾相接。
-  // 暗缝两端在铁腿边缘各留一个小凸点（线从这里翻到背后）。
-  function drawCoil(cx, top, bot, glow, mirror) {
-    const m = G.mag, rx = m.coilRx, step = m.coilStep;
-    const n = Math.round((bot - top) / step);
-    const sx = mirror ? -1 : 1;            // 右腿左右镜像
-    for (let i = n; i >= 0; i--) {
-      const y = top + i * step;            // 本圈右端（高点）
-      const yMid = y + 2.5;                // 中段（最低点）
-      const yLeft = y + 2.0;               // 左端
-      const yNext = y + step;              // 下一圈右端
-      const xR = cx + sx * (rx - .5), xL = cx - sx * (rx - .5);
-      // 圈面：一条斜向的带，亮面在上、暗缝在下
-      const g = ctx.createLinearGradient(0, y, 0, yNext);
+  // ===== 绕线（一根线斜绕在铁腿上，缝位按原图实测）=====
+  // 左腿：顶线 y=112.5（直线，引线从这里进），弧缝 124,131,138,145,152.5,159.5,166.5,173.5,179.5（9 条）
+  // 右腿：无线顶，面从 126.5 起，弧缝 132.5,138.5,145.5,151.5,157.5,164.5,170.5（7 条），镜像
+  // 每条弧缝：右端比中心高 2.5、左端比中心高 0.5、中心最低（右腿镜像）。
+  function drawCoil(cx, topLine, seams, glow, mirror, topSeam) {
+    const m = G.mag, rx = m.coilRx;
+    const sx = mirror ? -1 : 1;
+    const xR = cx + sx * (rx - .5), xL = cx - sx * (rx - .5);
+    const seamY = (sc, x) => x === 'R' ? sc - 2.5 : x === 'L' ? sc - .5 : sc;
+    const edges = [topLine].concat(seams);
+    for (let i = edges.length - 2; i >= 0; i--) {
+      const a = edges[i], b = edges[i + 1];
+      const aIsLine = (i === 0);
+      const g = ctx.createLinearGradient(0, a - 2.5, 0, b);
       if (glow > .03) {
         g.addColorStop(0, '#fdf6e9'); g.addColorStop(.55, '#eee1c8'); g.addColorStop(1, '#d8c6a4');
       } else {
         g.addColorStop(0, '#e4edf2'); g.addColorStop(.55, '#d6e0e6'); g.addColorStop(1, '#c3d0d8');
       }
       ctx.beginPath();
-      ctx.moveTo(xR, y);
-      ctx.lineTo(xR, yNext - 1.6);
-      ctx.quadraticCurveTo(cx, yNext + .9, xL, yNext + .4);
-      ctx.lineTo(xL, yLeft);
-      ctx.quadraticCurveTo(cx, yMid + .2, xR, y);
+      if (aIsLine) {
+        ctx.moveTo(xR, a); ctx.lineTo(xL, a);
+      } else {
+        ctx.moveTo(xR, seamY(a, 'R'));
+        ctx.quadraticCurveTo(cx, a + 1.5, xL, seamY(a, 'L'));
+      }
+      ctx.lineTo(xL, seamY(b, 'L'));
+      ctx.quadraticCurveTo(cx, b + 1.5, xR, seamY(b, 'R'));
       ctx.closePath();
       ctx.fillStyle = g; ctx.fill();
-      // 圈与圈之间的暗缝：右高左低的一条斜弧，是本页绕线的特征
+      // 下沿弧缝
       ctx.beginPath();
-      ctx.moveTo(xR, y);
-      ctx.quadraticCurveTo(cx, yMid + .2, xL, yLeft);
+      ctx.moveTo(xR, seamY(b, 'R'));
+      ctx.quadraticCurveTo(cx, b + 1.5, xL, seamY(b, 'L'));
       ctx.strokeStyle = 'rgba(62,78,87,.86)'; ctx.lineWidth = 1.85; ctx.lineCap = 'round'; ctx.stroke();
-      // 亮面高处的一道细高光，与暗缝平行
+      // 亮面细高光
       ctx.beginPath();
-      ctx.moveTo(xR - sx * .9, y + .75);
-      ctx.quadraticCurveTo(cx, yMid + .95, xL + sx * .9, yLeft + .75);
-      ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = .55; ctx.stroke();
-      // 两端翻到铁腿背后的小凸点
+      ctx.moveTo(xR - sx * .9, seamY(b, 'R') + .85);
+      ctx.quadraticCurveTo(cx, b + 2.3, xL + sx * .9, seamY(b, 'L') + .85);
+      ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = .5; ctx.stroke();
+      // 缝两端翻背小凸点
       ctx.fillStyle = 'rgba(62,78,87,.5)';
-      ctx.beginPath(); ctx.arc(xR, y + .2, .95, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(xL, yLeft + .2, .95, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(xR, seamY(b, 'R') + .2, .95, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(xL, seamY(b, 'L') + .2, .95, 0, Math.PI * 2); ctx.fill();
+    }
+    if (topSeam) {  // 左腿顶线：直线一圈（引线从这里进）
+      ctx.beginPath(); ctx.moveTo(xL, topLine); ctx.lineTo(xR, topLine);
+      ctx.strokeStyle = 'rgba(62,78,87,.8)'; ctx.lineWidth = 1.6; ctx.stroke();
     }
   }
 
@@ -417,8 +423,8 @@
 
     // 线圈：两根腿各绕一组，一组是同一根线连续绕成的
     drawCoilLink(glow);
-    drawCoil(m.lx1 + 8.5, m.coilTop, m.coilBottom, glow, false);
-    drawCoil(m.rx1 + 8.5, m.coilTop + 13.5, m.coilBottom, glow, true);  // 原图右腿比左腿少绕上面两圈
+    drawCoil(m.lx1 + 8.5, 112.5, [124.7, 131.7, 138.7, 145.7, 153.2, 160.2, 167.2, 174.2, 180.2], glow, false, true);
+    drawCoil(m.rx1 + 8.5, 126.5, [133.2, 139.2, 146.2, 152.2, 158.2, 165.2, 171.2], glow, true, false);
     // 线圈画完后再描一遍腿的轮廓，保证金属腿读得出来
     poly([[m.lx1, m.topY], [m.lx1, m.bendOuterY - 14]], '#5f6f77', 1);
     poly([[m.lx2, m.topY], [m.lx2, m.bendInnerY - 10]], '#5f6f77', .9);
