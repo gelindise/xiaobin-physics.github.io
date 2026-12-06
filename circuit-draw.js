@@ -725,8 +725,8 @@
     BOARD: { X0: -104, X1: 100, Y0: -48, Y1: 48, Z: 0, T: 9 },
     RAIL_X0: -42, RAIL_X1: 82, RAIL_FAR: -30, RAIL_NEAR: 30,
     RAIL_Z: 14, RAIL_HH: 2.8, POST_X: 92,
-    MAG: { X0: -58, X1: 50, LO_X1: 30, Y0: -38, Y1: 32, R: 31,
-           LO0: 2, LO1: 10, HI0: 44, HI1: 60, GAP: -22 },
+    MAG: { X0: -58, X1: 50, LO_X1: 30, Y0: -34, Y1: 4, R: 31,
+           LO0: 2, LO1: 11, HI0: 52, HI1: 70, GAP: -22 },
     ROD_Y0: -48, ROD_Y1: 48, ROD_Z: 18, ROD_W: 6.4,
     TRAVEL: 30, ARROW_Z: 31,
     FM: 0.24
@@ -1916,7 +1916,7 @@
       case 'calorimeter': return { hw: CAL.HW, hh: CAL.HH };
       // 磁场对通电导线的作用：盒子就是那块木板（±108 × −50~56）。
       // 立体斜视木板与蹄形磁铁的包围盒；两根接线柱仍落在木板范围内。
-      case 'ampforce': return { hw: 118, hh: 66 };
+      case 'ampforce': return { hw: 118, hh: 84 };
       // 表头：整台仪器的包围盒（表壳 + 底座）。接线柱在 POST_Y，
       // 故意落在盒子【外面】——导线夹在柱子上，不该被当成穿体。
       // 所以 hh 有【上限 70】：表壳为了放下大量程那排数字往上长到了 −104（见 MET），
