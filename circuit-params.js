@@ -326,6 +326,19 @@
       {k:'B', t:'select', label:'磁场', options:['weak','mid','strong'],
        labels:{weak:'弱（0.1T）', mid:'中（0.2T）', strong:'强（0.4T）'}},
       {k:'R', t:'range', label:'导体棒', unit:'Ω', min:0.5, max:10, step:0.5}],
+    // 电磁感应：同一副磁铁硬件，但多两个【驱动棒运动】的操作量。
+    //   motion = 停 / 向左 / 向右：棒不动就没有感应电流，这是本实验的对照态；
+    //   speed  = 切割速率 m/s：越快 E=B·L·v 越大，指针偏得越多。
+    // 磁极 / 磁场 / 棒阻与 ampforce 共用同一组旋钮，口径一致。
+    induction: [
+      {k:'poles', t:'select', label:'磁极', options:['NS','SN'],
+       labels:{NS:'N 在上 · S 在下', SN:'S 在上 · N 在下'}},
+      {k:'B', t:'select', label:'磁场', options:['weak','mid','strong'],
+       labels:{weak:'弱（0.1T）', mid:'中（0.2T）', strong:'强（0.4T）'}},
+      {k:'motion', t:'select', label:'棒运动', options:['stop','left','right'],
+       labels:{stop:'静止（不切割）', left:'向左运动', right:'向右运动'}},
+      {k:'speed', t:'range', label:'速率', unit:'m/s', min:0.2, max:2, step:0.1},
+      {k:'R', t:'range', label:'导体棒', unit:'Ω', min:0.5, max:10, step:0.5}],
     // 灯泡多一个【单独的选项】：灯丝电阻随温度升高而增大。
     //   勾上（默认）= 真灯泡，R 随自身功率变，小电压下 R 掉到 1Ω 出头；
     //   取消 = 当定值电阻，R 恒为额定电阻 U额²/P额（课本「不计温度影响」那一步）。
@@ -411,6 +424,8 @@
     // 磁场对通电导线的作用：卡片上放不下全名，缩成「磁场对电流」+
     // 悬停 title 带全名（和恒温箱同一个办法）。
     ampforce: '通电导线·磁场',
+    // 电磁感应：卡片短名「磁生电·导体棒」，悬停 title 带全名。
+    induction: '磁生电·导体棒',
     // 恒温箱：卡片上只放得下「恒温箱」三个字，全名（含「内置小灯泡」）
     // 在 TYPE_LABEL 里，卡片悬停时的 title 会把它带出来。
     thermobox: '恒温箱',
@@ -450,6 +465,7 @@
     // 磁场对通电导线的作用：电路图里就是一段导体（一条 R 支路），
     // 名字写全，学生一看就知道这条支路接的是哪件器材。
     ampforce:'磁场对通电导线的作用',
+    induction:'电磁感应（磁生电）',
     // 铅笔芯：课本图 16.4-1 那根自动铅笔芯。名字就用课本上的叫法。
     pencil:'铅笔芯',
     // 恒温箱：灯泡装在恒温箱里，箱体把灯丝温度钳住 ⇒ 电阻不随电压变。

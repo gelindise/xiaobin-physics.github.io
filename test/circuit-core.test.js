@@ -55,7 +55,7 @@ function invariants(res, tag) {
   var sum = 0, mag = 0;
   for (i = 0; i < ids.length; i++) {
     var c = res.components[ids[i]];
-    var sign = (c.type === 'battery') ? -1 : 1;   // 电源用非无源符号约定
+    var sign = (c.type === 'battery' || c.type === 'induction') ? -1 : 1;   // 电源/发电机用非无源符号约定
     var p = c.p;                                   // 必须用 rec.p，不能现算 v*i
     sum += sign * p;
     mag += Math.abs(p);
@@ -2028,6 +2028,60 @@ test('T28 安培力：大小 = BIL，方向由电流×磁场符号定，且不�
   truthy(C.ampforcePoles(bare({})) === 'NS', 'T28 磁极缺省 N 在上');
   truthy(C.ampforceR(bare({ R: 0 })) > 0, 'T28 0Ω 棒必须兜底成正阻值（不能短路）');
   truthy(isFinite(C.ampforceForce(bare({}), -2)), 'T28 非法参数下力仍是有限数');
+});
+
+// T29 电磁感应：E = B·L·v，棒停无电流；方向由【运动×磁极】两符号乘积定
+// ------------------------------------------------------------
+// 用户 2026-12-06：把图17.5-2 / 图20.5-1 那台「磁生电」演示器加进器材库，
+// 学生外接灵敏电流计组成回路。这一组锁住：
+//   ① 大小 E=B·L·v，接表后 i=E/(R+r表)；棒停 v=0 ⇒ E=0 ⇒ i=0（指针回零）；
+//   ② 运动反向 / 磁极对调 ⇒ 电流反向；两者都反 ⇒ 不变；
+//   ③ 速率 / 磁场档按比例改 E；改棒阻只改 i 不改 E；
+//   ④ 满偏 ±30mA 的灵敏电流计在最大档不被打表。
+test('T29 电磁感应：E=B·L·v，停棒回零，方向由运动×磁极符号定', function () {
+  var L = C.AMP_DEMO.L, B = C.AMP_DEMO.B;
+  function circuit(poles, Bk, R, v) {
+    var em = comp('EM', 'induction', { R: R, B: Bk, poles: poles });
+    em.__indV = v;
+    var g = comp('G', 'galvanometer', {});
+    var res = run([em, g], [W('EM', 0, 'G', 0), W('EM', 1, 'G', 1)], 'T29');
+    return { em: res.components.EM, g: res.components.G };
+  }
+  // ① 静止：无电动势、无电流（对照态）
+  var stop = circuit('NS', 'mid', 1, 0);
+  truthy(Math.abs(stop.em.emf) < 1e-12, 'T29 棒停 E=0：' + stop.em.emf);
+  truthy(Math.abs(stop.em.i) < 1e-12 && Math.abs(stop.g.i) < 1e-12, 'T29 棒停回路无电流（指针回零）');
+  // 运动：E=B·L·v，i=E/(R+2)
+  var go = circuit('NS', 'mid', 1, 1);
+  truthy(Math.abs(go.em.emf - B.mid * L * 1) < 1e-12, 'T29 E=B·L·v=20mV：' + go.em.emf);
+  truthy(Math.abs(Math.abs(go.g.i) - (B.mid * L * 1) / 3) < 1e-9, 'T29 接表电流=E/(R+r表)=6.67mA：' + go.g.i);
+  truthy(Math.abs(Math.abs(go.g.i) - Math.abs(go.em.i)) < 1e-9, 'T29 串联回路表与棒电流同大小');
+  // ② 方向：两符号乘积
+  var rev = circuit('NS', 'mid', 1, -1);
+  truthy(rev.em.emf * go.em.emf < 0, 'T29 运动反向 ⇒ 电动势反向');
+  truthy(rev.g.i * go.g.i < 0, 'T29 运动反向 ⇒ 表针反偏');
+  var sn = circuit('SN', 'mid', 1, 1);
+  truthy(sn.em.emf * go.em.emf < 0, 'T29 磁极对调 ⇒ 电动势反向');
+  truthy(sn.g.i * go.g.i < 0, 'T29 磁极对调 ⇒ 表针反偏');
+  var both = circuit('SN', 'mid', 1, -1);
+  truthy(both.em.emf * go.em.emf > 0, 'T29 运动与磁极同时反向 ⇒ 方向不变');
+  truthy(Math.abs(both.em.emf - go.em.emf) < 1e-12, 'T29 同时反向大小也不变');
+  // ③ 比例：速率 / 磁场档改 E；棒阻只改 i
+  var fast = circuit('NS', 'mid', 1, 2);
+  truthy(Math.abs(fast.em.emf / go.em.emf - 2) < 1e-9, 'T29 速率翻倍 E 翻倍');
+  var strong = circuit('NS', 'strong', 1, 1);
+  truthy(Math.abs(strong.em.emf / go.em.emf - B.strong / B.mid) < 1e-9, 'T29 磁场档按比例改 E');
+  var r5 = circuit('NS', 'mid', 5, 1);
+  truthy(Math.abs(r5.em.emf - go.em.emf) < 1e-12, 'T29 改棒阻不改 E');
+  truthy(Math.abs(Math.abs(r5.g.i) - (B.mid * L) / 7) < 1e-9, 'T29 改棒阻 i=E/(5+2)');
+  // ④ 最大档不打表：0.4T×0.1m×2m/s=80mV，i=80/3≈26.7mA < 30mA
+  var max = circuit('NS', 'strong', 1, 2);
+  truthy(Math.abs(max.g.i) < 0.03, 'T29 最大档仍在 ±30mA 内（不打表）：' + max.g.i);
+  // ⑤ 兜底
+  var bareI = function (p2) { return { type: 'induction', params: p2 }; };
+  truthy(C.inductionV({}) === 0, 'T29 缺省棒速=0（静止）');
+  truthy(C.inductionR(bareI({ R: 0 })) > 0, 'T29 0Ω 棒兜底成正阻值');
+  truthy(isFinite(C.inductionEmf({ type: 'induction', params: { B: 'xx' }, __indV: 1 })), 'T29 非法磁场档 E 仍有限');
 });
 
 // ============================================================

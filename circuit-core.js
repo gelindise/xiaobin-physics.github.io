@@ -202,6 +202,21 @@
       //    磁场、时间，不是把棒锯短。L 放在 AMP_DEMO.L 里当常量。
       defaults: { R: 1, B: 'mid', poles: 'NS' },
     },
+    // ── 电磁感应演示器（图 17.5-2 / 图 20.5-1）────────────────────
+    // 和 ampforce 同一副「蹄形磁铁 + 导轨 + 导体棒 ab + 两接线柱」的硬件，
+    // 但【没有电源】：它是发电机。棒被外力推着切割磁感线时产生感应电动势
+    // E = B·L·v，学生再从器材库接上灵敏电流计 / 小灯泡 / 电阻和导线，
+    // 就组成完整回路 —— 「磁生电」这件事由外接的电表指针偏转来证明。
+    // 电学上 = 一条「电动势 E 串棒阻 R」的电压源支路（和电池同构）。
+    // 🔴 v 不是参数而是【运行时量】comp.__indV（m/s，带符号）：由页面按棒
+    //    的真实运动写入。棒停 ⇒ v=0 ⇒ E=0 ⇒ 回路电流 0，指针回零。
+    //    把 v 做成参数滑条的话，「棒不动也有电流」这种鬼现象就挡不住了。
+    // motion / speed 只是【驱动棒运动】的操作量（停 / 向左 / 向右 + 速率），
+    // 它们不直接进矩阵，进矩阵的只有由它们积分出来的 __indV。
+    induction: {
+      label: '电磁感应演示器', terminals: 2, termNames: ['a', 'b'],
+      defaults: { R: 1, B: 'mid', poles: 'NS', motion: 'stop', speed: 1 },
+    },
     // ── 导体板（探究电阻的影响因素）────────────────────────
     // 一块贴在小木板上的金属条，两个接线柱。它把「电阻的大小与材料、长度、
     // 横截面积有关」这句话变成三个能拧的旋钮：材料（换 ρ）、长度 L、
@@ -1057,6 +1072,31 @@
   }
 
   // ============================================================
+  // 电磁感应演示器（见 TYPES.induction）
+  // ------------------------------------------------------------
+  // 复用 AMP_DEMO 的 B 三档与棒长 L：同一副磁铁硬件，ampforce 讲「电生力」、
+  // induction 讲「动生电」，两件器材的磁场口径必须一致，不能各编一套数。
+  // 🔴 与 ampforce 相反：这里磁场【要】进矩阵 —— 它以感应电动势 E=B·L·v
+  //    的形式成为一条电压源支路。棒不动 v=0 ⇒ E=0，回路自然无电流。
+  // ============================================================
+  function inductionR(comp) {
+    var v = num(paramsOf(comp).R, 1);
+    return v > 0 ? v : 1;
+  }
+  // 棒的实时速度（m/s，带符号：+ = 沿 +x / 画布右）。运行时量，缺省 0 = 静止。
+  function inductionV(comp) {
+    var v = num(comp && comp.__indV, 0);
+    return Math.abs(v) > 1e-9 ? v : 0;
+  }
+  // 感应电动势（V，带符号）。E = B·L·v，再乘磁极符号：
+  // 「运动反向 ⇒ 电流反向」「磁极对调 ⇒ 电流反向」「两者都反 ⇒ 不变」，
+  // 和 ampforceDir 同一个「两符号相乘」的口径，右手 / 左手定则在一维下自洽。
+  function inductionEmf(comp) {
+    var sB = ampforcePoles(comp) === 'NS' ? 1 : -1;
+    return ampforceB(comp) * AMP_DEMO.L * inductionV(comp) * sB;
+  }
+
+  // ============================================================
   // 敏感电阻（见 TYPES.sensor）
   // ------------------------------------------------------------
   // 一件器材、六种探头。下面每个函数就是【一种探头的器件模型】，数字全部
@@ -1611,6 +1651,14 @@
       // 的话，学生一换磁极就会发现电流也跟着变了，而这台仪器不该有这种耦合。
       case 'ampforce':
         addR(N(0), N(1), ampforceR(comp));
+        break;
+
+      // 电磁感应演示器：一条「感应电动势 E 串棒阻 R」的电压源支路（发电机）。
+      // E 由棒的实时速度算（inductionEmf）；棒停 E=0，退化成一条纯 R 支路，
+      // 外接电表读数自然回零。和电池共用 kind:'V' 的装配路径。
+      case 'induction':
+        out.push({ kind: 'V', comp: comp, p: N(0), q: N(1),
+                   V: inductionEmf(comp), Rs: inductionR(comp) });
         break;
 
       // 导体板：R = ρ·L/S（见 plateR）。它和定值电阻在电路上完全同构，
@@ -2875,6 +2923,29 @@
           rec.ampPoles = ampforcePoles(c);
           rec.f = ampforceForce(c, afI);
           rec.fdir = ampforceDir(c, afI);
+          break;
+        }
+
+        // 电磁感应：一条「E 串 R」的电源支路 + 一个【感应电动势】。
+        // E 必须在这里算完写进 rec：读数框印「感应电动势 xx mV」、参数面板
+        // 印同一行、电路图铭牌也印它 —— 三处各算一遍迟早对不上。
+        // ⚠️ rec.emf 是感应电动势（V），rec.indV 是棒速（m/s）；棒停两者皆 0。
+        case 'induction': {
+          var inR = inductionR(c), inV = 0, inI = 0;
+          if (bs.length) {
+            inV = nV(sol, bs[0].p) - nV(sol, bs[0].q);
+            // 与电池同一套符号：bI 是「充电方向」，对外供电取负，
+            // 这样 rec.p = v·i 才是输出功率，Tellegen 里按电源记 −1。
+            inI = bs[0].kind === 'V' ? -bI(sol, bs[0]) : inV / bs[0].R;
+          }
+          rec.R = inR; rec.v = inV; rec.i = inI;
+          rec.p = inV * inI;
+          rec.emf = inductionEmf(c);
+          rec.indV = inductionV(c);
+          rec.indB = ampforceB(c);
+          rec.indBLabel = ampforceBLabel(c);
+          rec.indL = AMP_DEMO.L;
+          rec.indPoles = ampforcePoles(c);
           break;
         }
 
@@ -4340,6 +4411,11 @@
     ampforcePoles: ampforcePoles,
     ampforceForce: ampforceForce,
     ampforceDir: ampforceDir,
+    // 电磁感应：棒阻 / 棒速 / 感应电动势。绘制层的速度箭头、读数框的 mV、
+    // 测试的 E=B·L·v 都读【同一份】，不各抄一遍。
+    inductionR: inductionR,
+    inductionV: inductionV,
+    inductionEmf: inductionEmf,
     // 敏感电阻：六种探头的名字 / 此刻的阻值 / 条件文案 / 器件模型常量。
     // 导出是为了让绘制层（板上印什么字、按哪种外形画）和测试（断言
     // 「10 lx 该是多少欧」）读【同一份】数字，而不是各自再抄一遍 ——

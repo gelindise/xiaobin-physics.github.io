@@ -314,7 +314,7 @@
     // 磁场对通电导线的作用：两根柱在实物上都钉在木板右侧（x = 92、y = −6/30），
     // 照抄的话整只符号会往右下掉、主回路那一横在它这里断开 —— 和电阻箱、
     // 量热瓶、恒温箱踩的是同一个坑，必须拉回轴线（±HALF, y = 0）。
-    if (type === 'ampforce') {
+    if (type === 'ampforce' || type === 'induction') {
       var ha = (D && D.HALF != null) ? D.HALF : 70;
       return [{ x: -ha, y: 0 }, { x: ha, y: 0 }];
     }
@@ -467,7 +467,7 @@
       case 'rheoboard': return { x0: -60, y0: -16, x1: 60, y1: 16 };
       // 磁场对通电导线的作用：矩形（±56 × ±13）+ 上下两道磁极线（y = ±20）
       // + 极面旁的 N/S。框要把磁极线罩住，否则导线会从磁极上穿过去。
-      case 'ampforce': return { x0: -60, y0: -28, x1: 60, y1: 28 };
+      case 'ampforce': case 'induction': return { x0: -60, y0: -28, x1: 60, y1: 28 };
       // 敏感电阻：和定值电阻【同一个矩形】（±56 × ±13）再加一点线宽 ——
       // 它在电路上就是一只电阻，教材上也这么画；六档的区别在矩形里那个小记号。
       case 'sensor': return { x0: -60, y0: -16, x1: 60, y1: 16 };
@@ -1427,6 +1427,13 @@
         var aF = (rec && rec.f != null) ? +rec.f : null;
         return num(aR) + ' Ω' + (aF == null ? '' : ' · F = ' + num(aF * 1000) + ' mN');
       }
+      // 电磁感应：铭牌写【阻值 + 此刻的感应电动势】。棒停 E=0，
+      // 图上直接读出「不动就没有电动势」这条对照结论。
+      case 'induction': {
+        var iR = (rec && rec.R != null) ? +rec.R : (core && core.inductionR ? core.inductionR(c) : 1);
+        var iE = (rec && rec.emf != null) ? +rec.emf : null;
+        return num(iR) + ' Ω' + (iE == null ? '' : ' · E = ' + num(iE * 1000) + ' mV');
+      }
       case 'joule': {
         var jR = [0, 1].map(function (i) {
           if (rec && rec.boxes && rec.boxes[i]) return +rec.boxes[i].R;
@@ -2085,7 +2092,7 @@
       // 是「通电导线 + 磁场」，也就想不到去查它的受力方向。
       // 🔴 N/S 的上下位置跟着【磁极设置】走（poles='SN' 时 N 在下面）：
       //    电路图和实物对不上时，学生对调完磁极会以为图没变。
-      case 'ampforce': {
+      case 'ampforce': case 'induction': {
         var ampNS = (c.params && c.params.poles === 'SN') ? 'SN' : 'NS';
         lead(ctx, T[0], -56); lead(ctx, T[1], 56);
         ctx.beginPath();

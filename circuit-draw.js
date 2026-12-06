@@ -839,6 +839,8 @@
     // 磁场对通电导线的作用演示器：两根柱都钉在木板【右侧】，一根对着远导轨、
     // 两个接线柱分别落在远、近导轨右端的弯脚处；坐标 = ampP(92, ±30, 2)。
     ampforce: [{ x: 76.4, y: -14.2 }, { x: 107.6, y: 6.2 }],
+    // 电磁感应：同一副 bench，接线柱坐标与 ampforce 完全一致。
+    induction: [{ x: 76.4, y: -14.2 }, { x: 107.6, y: 6.2 }],
     joule: [{ x: -(JOULE.BOX_X + JOULE.POST_DX), y: JOULE.POST_Y },
             { x: -(JOULE.BOX_X - JOULE.POST_DX), y: JOULE.POST_Y },
             { x: (JOULE.BOX_X - JOULE.POST_DX), y: JOULE.POST_Y },
@@ -1629,6 +1631,7 @@
     calorimeter: { x0: -68, y0: -166, x1: 68, y1: 146 },
     // 立体蹄形磁铁最高点约 −71，木板近侧面到 +26；右侧接线柱也要包进来。
     ampforce: { x0: -128, y0: -84, x1: 126, y1: 48 },
+    induction: { x0: -128, y0: -84, x1: 126, y1: 48 },
   };
   var ICON_VIEW_DEF = { x0: -80, y0: -80, x1: 80, y1: 80 };
   // 把一件器材画进 w×h 的小格子里（ rec 传 null = 只画外形，不带读数 ）。
@@ -1917,6 +1920,7 @@
       // 磁场对通电导线的作用：盒子就是那块木板（±108 × −50~56）。
       // 立体斜视木板与蹄形磁铁的包围盒；两根接线柱仍落在木板范围内。
       case 'ampforce': return { hw: 118, hh: 84 };
+      case 'induction': return { hw: 118, hh: 84 };
       // 表头：整台仪器的包围盒（表壳 + 底座）。接线柱在 POST_Y，
       // 故意落在盒子【外面】——导线夹在柱子上，不该被当成穿体。
       // 所以 hh 有【上限 70】：表壳为了放下大量程那排数字往上长到了 −104（见 MET），
@@ -4997,46 +5001,69 @@
     silk(ctx, 'F', x1 + dir * 8, y, 11, '#b91c1c', 'rgba(255,255,255,0.9)');
   }
 
-  function drawAmpforce(ctx, comp, rec) {
+  // 速度箭头（电磁感应）：蓝色、标 v，长度随棒速。和受力箭头（红、标 F）
+  // 区分开：一件是「电生力」、一件是「动生电」，箭头颜色即语义。
+  function ampVelArrow(ctx, sx, v) {
+    if (!(Math.abs(v) > 1e-9)) return;
+    var A = AMP, p = ampP(sx, 0, A.ARROW_Z), y = p.y;
+    var dir = v > 0 ? 1 : -1;
+    var len = 14 + 32 * Math.min(1, Math.abs(v) / 2);
+    var x0 = p.x + dir * 6, x1 = x0 + dir * len;
+    if (dir > 0) x1 = Math.min(x1, 102); else x1 = Math.max(x1, -104);
+    var head = 7.5, shaft = 2.6;
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1 - dir * head * 0.7, y);
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = shaft + 3.2; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1 - dir * head * 0.7, y);
+    ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = shaft; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x1, y);
+    ctx.lineTo(x1 - dir * head, y - head * 0.62); ctx.lineTo(x1 - dir * head, y + head * 0.62);
+    ctx.closePath(); ctx.fillStyle = '#1d4ed8';
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.fill();
+    ctx.restore();
+    silk(ctx, 'v', x1 + dir * 8, y, 11, '#1e40af', 'rgba(255,255,255,0.9)');
+  }
+
+  // 共用的「磁铁 + 导轨 + 导体棒 + 接线柱」bench。ampforce 与 induction 是
+  // 同一副硬件，几何只画一份；区别只在外接电路和那支箭头（F 红 / v 蓝）。
+  function drawMagBench(ctx, comp, sx, live, drawArrow) {
     var A = AMP;
     var P = comp.params || {};
-    // 磁极朝向：'NS' = N 在上（红在上），'SN' = 对调（红在下）。
-    var poles = P.poles === 'SN' ? 'SN' : 'NS';
-    var nOnTop = poles === 'NS';
-    // 棒的位置由页面按真实 dt 积分后写进 comp.__ampS（非枚举属性，
-    // 存档 / 撤销快照看不见它，所以读不到就是 0 = 停在正中）。
-    var sx = Number.isFinite(comp.__ampS) ? Math.max(-A.TRAVEL, Math.min(A.TRAVEL, comp.__ampS)) : 0;
-    var i = rec ? (rec.i || 0) : 0;
-    var f = rec ? (rec.f || 0) : 0;
-    var dir = rec ? (rec.fdir || 0) : 0;
-    var live = Math.abs(i) > 1e-9;
-
+    var nOnTop = (P.poles === 'SN' ? 'SN' : 'NS') === 'NS';
     ctx.save();
     ctx.translate(comp.x, comp.y);
     ctx.rotate((comp.rot || 0) * Math.PI / 180);
     ctx.scale(scaleOf(comp), scaleOf(comp));
-
-    // 下磁极顶面 z=10，两根导轨 z=14，导体棒 z=18。
-    // 远导轨左端藏在磁铁后面；磁铁后再画露出段，近导轨整体在前景。
     ampBoard(ctx);
     ampRail(ctx, A.RAIL_FAR, A.RAIL_X0, A.MAG.GAP);
     ampMagnet(ctx, nOnTop);
     ampRail(ctx, A.RAIL_FAR, A.MAG.GAP, A.RAIL_X1);
     ampRail(ctx, A.RAIL_NEAR, A.RAIL_X0, A.RAIL_X1);
     ampRod(ctx, sx, live);
-    ampForceArrow(ctx, sx, dir, f);
+    if (drawArrow) drawArrow(ctx, sx);
     var pa = ampP(sx, A.ROD_Y1, A.ROD_Z), pb = ampP(sx, A.ROD_Y0, A.ROD_Z);
     silk(ctx, 'a', pa.x + 8, pa.y + 10, 12, '#202830', 'rgba(255,255,255,0.82)');
     silk(ctx, 'b', pb.x + 8, pb.y - 5, 12, '#202830', 'rgba(255,255,255,0.82)');
     ctx.restore();
-
-    // ⑩ 接线柱。放大到 1.5、柱颈 8：这件器材的柱子就是全部接线入口，
-    // 小到和导轨端头的螺钉分不开时，学生接线根本找不到「柱」在哪。
-    // 🔴 必须在【已经退出 translate(comp.x, comp.y)】的上下文里调：
-    //    posts() 内部走 terminalWorld() 拿的是含 comp.x/y 的绝对坐标，
-    //    写在局部变换里会被再平移一次（柱子画到 (2·x, 2·y) 去，直接飞出画布，
-    //    画面上看起来就是「这件器材根本没有柱子」—— 这一条踩过一次）。
     posts(ctx, comp, ['neutral', 'neutral'], 1.5, 8);
+  }
+
+  function drawAmpforce(ctx, comp, rec) {
+    var A = AMP;
+    var sx = Number.isFinite(comp.__ampS) ? Math.max(-A.TRAVEL, Math.min(A.TRAVEL, comp.__ampS)) : 0;
+    var i = rec ? (rec.i || 0) : 0;
+    var f = rec ? (rec.f || 0) : 0;
+    var dir = rec ? (rec.fdir || 0) : 0;
+    drawMagBench(ctx, comp, sx, Math.abs(i) > 1e-9, function (c, s) { ampForceArrow(c, s, dir, f); });
+  }
+
+  // 电磁感应：棒位置来自页面按真实 dt 积分的 comp.__indS；箭头是速度 v（蓝）。
+  function drawInduction(ctx, comp, rec) {
+    var A = AMP;
+    var sx = Number.isFinite(comp.__indS) ? Math.max(-A.TRAVEL, Math.min(A.TRAVEL, comp.__indS)) : 0;
+    var i = rec ? (rec.i || 0) : 0;
+    var v = rec ? (rec.indV || 0) : 0;
+    drawMagBench(ctx, comp, sx, Math.abs(i) > 1e-9, function (c, s) { ampVelArrow(c, s, v); });
   }
 
   function drawPencil(ctx, comp, rec) {
@@ -9103,6 +9130,7 @@
       case 'joule': drawJoule(ctx, comp, rec, opts); break;
       case 'calorimeter': drawCalorimeter(ctx, comp, rec); break;
       case 'ampforce': drawAmpforce(ctx, comp, rec); break;
+      case 'induction': drawInduction(ctx, comp, rec); break;
       case 'pencil': drawPencil(ctx, comp, rec); break;
       case 'junction': drawJunction(ctx, comp); break;
       default: throw new Error('未知元件类型: ' + comp.type);
@@ -9110,7 +9138,7 @@
   }
   // 「这个元件会不会自己动」——宿主靠它决定哪些元件必须每帧重画，
   // 不能扔进静态缓存层。开关的刀片、灯泡的亮度都只跟状态走，不算「会动」。
-  function isAnimated(type) { return type === 'motor' || type === 'bell' || type === 'joule' || type === 'ampforce'; }
+  function isAnimated(type) { return type === 'motor' || type === 'bell' || type === 'joule' || type === 'ampforce' || type === 'induction'; }
 
   function drawBackground(ctx, W, H) {
     ctx.fillStyle = PALETTE.bench;
@@ -9163,6 +9191,7 @@
     // 各自再抄一套数字，等于把「几何改了、断言还绿」这个洞留着。
     AMP: AMP,
     ampArrowLen: ampArrowLen,
+    drawInduction: drawInduction,
     // flipOf —— 「对调极性」的单一真值（读 comp.params.flip）。绘制、命中、
     //          测试都该问它，别各自去翻 params。
     // endWorld —— 解【导线端点】的唯一入口：元件还在就走端子坐标，元件被删了
