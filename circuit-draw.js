@@ -729,6 +729,9 @@
            LO0: 2, LO1: 11, HI0: 52, HI1: 70, GAP: -22 },
     ROD_Y0: -48, ROD_Y1: 48, ROD_Z: 18, ROD_W: 6.4,
     TRAVEL: 30, ARROW_Z: 31,
+    // 上下行程：棒默认 z=18，下磁极顶 z=11、上磁极底 z=52，
+    // 棒在缝里上下抬落不碰磁极（-6 → z=12，+22 → z=40）。
+    VZ0: -6, VZ1: 22, PXM: 40,
     FM: 0.24
   };
   function ampP(x, y, z) {
@@ -4951,8 +4954,9 @@
   }
 
   // 导体棒沿 y 方向斜跨两根导轨；sx 只改变 x，所以运动严格沿导轨。
-  function ampRod(ctx, sx, live) {
-    var A = AMP, p0 = ampP(sx, A.ROD_Y0, A.ROD_Z), p1 = ampP(sx, A.ROD_Y1, A.ROD_Z);
+  function ampRod(ctx, sx, live, sz) {
+    var A = AMP, z = A.ROD_Z + (sz || 0);
+    var p0 = ampP(sx, A.ROD_Y0, z), p1 = ampP(sx, A.ROD_Y1, z);
     ctx.save(); ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(p0.x + 2, p0.y + 3); ctx.lineTo(p1.x + 2, p1.y + 3);
     ctx.strokeStyle = 'rgba(38,32,25,0.25)'; ctx.lineWidth = 8; ctx.stroke();
@@ -5024,12 +5028,35 @@
     silk(ctx, 'v', x1 + dir * 8, y, 11, '#1e40af', 'rgba(255,255,255,0.9)');
   }
 
+  // 上下运动的速度箭头（竖直蓝箭头）。上下是【顺着磁感线】走，不切割，
+  // 所以这支箭头只表示"棒在动"，回路里并没有电流 —— 和左右那支形成对照。
+  function ampVelArrowV(ctx, sx, sz, vz) {
+    if (!(Math.abs(vz) > 1e-9)) return;
+    var A = AMP, p = ampP(sx, 0, A.ROD_Z + (sz || 0));
+    var dir = vz > 0 ? -1 : 1;   // 屏幕 y 向下为正；向上运动 vz>0 → 箭头朝上
+    var len = 12 + 22 * Math.min(1, Math.abs(vz) / 2);
+    var y0 = p.y + dir * 6, y1 = y0 + dir * len;
+    var head = 7, shaft = 2.6;
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(p.x, y0); ctx.lineTo(p.x, y1 - dir * head * 0.7);
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = shaft + 3.2; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p.x, y0); ctx.lineTo(p.x, y1 - dir * head * 0.7);
+    ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = shaft; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p.x, y1);
+    ctx.lineTo(p.x - head * 0.62, y1 - dir * head); ctx.lineTo(p.x + head * 0.62, y1 - dir * head);
+    ctx.closePath(); ctx.fillStyle = '#1d4ed8';
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.fill();
+    ctx.restore();
+    silk(ctx, 'v', p.x + 10, y1, 11, '#1e40af', 'rgba(255,255,255,0.9)');
+  }
+
   // 共用的「磁铁 + 导轨 + 导体棒 + 接线柱」bench。ampforce 与 induction 是
   // 同一副硬件，几何只画一份；区别只在外接电路和那支箭头（F 红 / v 蓝）。
-  function drawMagBench(ctx, comp, sx, live, drawArrow) {
+  function drawMagBench(ctx, comp, sx, live, drawArrow, sz) {
     var A = AMP;
     var P = comp.params || {};
     var nOnTop = (P.poles === 'SN' ? 'SN' : 'NS') === 'NS';
+    sz = sz || 0;
     ctx.save();
     ctx.translate(comp.x, comp.y);
     ctx.rotate((comp.rot || 0) * Math.PI / 180);
@@ -5039,9 +5066,9 @@
     ampMagnet(ctx, nOnTop);
     ampRail(ctx, A.RAIL_FAR, A.MAG.GAP, A.RAIL_X1);
     ampRail(ctx, A.RAIL_NEAR, A.RAIL_X0, A.RAIL_X1);
-    ampRod(ctx, sx, live);
-    if (drawArrow) drawArrow(ctx, sx);
-    var pa = ampP(sx, A.ROD_Y1, A.ROD_Z), pb = ampP(sx, A.ROD_Y0, A.ROD_Z);
+    ampRod(ctx, sx, live, sz);
+    if (drawArrow) drawArrow(ctx, sx, sz);
+    var pa = ampP(sx, A.ROD_Y1, A.ROD_Z + sz), pb = ampP(sx, A.ROD_Y0, A.ROD_Z + sz);
     silk(ctx, 'a', pa.x + 8, pa.y + 10, 12, '#202830', 'rgba(255,255,255,0.82)');
     silk(ctx, 'b', pb.x + 8, pb.y - 5, 12, '#202830', 'rgba(255,255,255,0.82)');
     ctx.restore();
@@ -5061,9 +5088,29 @@
   function drawInduction(ctx, comp, rec) {
     var A = AMP;
     var sx = Number.isFinite(comp.__indS) ? Math.max(-A.TRAVEL, Math.min(A.TRAVEL, comp.__indS)) : 0;
+    var sz = Number.isFinite(comp.__indZ) ? Math.max(A.VZ0, Math.min(A.VZ1, comp.__indZ)) : 0;
     var i = rec ? (rec.i || 0) : 0;
     var v = rec ? (rec.indV || 0) : 0;
-    drawMagBench(ctx, comp, sx, Math.abs(i) > 1e-9, function (c, s) { ampVelArrow(c, s, v); });
+    var vz = rec ? (rec.indVZ || 0) : 0;
+    drawMagBench(ctx, comp, sx, Math.abs(i) > 1e-9, function (c, s, z) {
+      if (Math.abs(v) > 1e-9) ampVelArrow(c, s, v);
+      else ampVelArrowV(c, s, z, vz);
+    }, sz);
+  }
+
+  // 命中导体棒（画布拖棒用）：返回指针是否落在棒身附近。
+  // 棒是一条斜线段（沿 y），用点到线段距离判，容差 9px 够手指/鼠标抓。
+  function indRodHit(comp, lx, ly) {
+    var A = AMP;
+    var sx = Number.isFinite(comp.__indS) ? comp.__indS : 0;
+    var sz = Number.isFinite(comp.__indZ) ? comp.__indZ : 0;
+    var z = A.ROD_Z + sz;
+    var p0 = ampP(sx, A.ROD_Y0, z), p1 = ampP(sx, A.ROD_Y1, z);
+    var dx = p1.x - p0.x, dy = p1.y - p0.y;
+    var L2 = dx * dx + dy * dy || 1;
+    var t = Math.max(0, Math.min(1, ((lx - p0.x) * dx + (ly - p0.y) * dy) / L2));
+    var qx = p0.x + t * dx, qy = p0.y + t * dy;
+    return Math.hypot(lx - qx, ly - qy) < 9;
   }
 
   function drawPencil(ctx, comp, rec) {
@@ -9192,6 +9239,7 @@
     AMP: AMP,
     ampArrowLen: ampArrowLen,
     drawInduction: drawInduction,
+    indRodHit: indRodHit,
     // flipOf —— 「对调极性」的单一真值（读 comp.params.flip）。绘制、命中、
     //          测试都该问它，别各自去翻 params。
     // endWorld —— 解【导线端点】的唯一入口：元件还在就走端子坐标，元件被删了

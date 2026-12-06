@@ -251,6 +251,9 @@
     // 拖铅笔芯的移动夹 {id, dx, moved}。dx = 按下那一刻「夹口 x − 鼠标局部 x」，
     // 每一帧都用它把夹口摆回鼠标下面 —— 抓住夹子的哪一头都不会跳。
     var clipDrag = null;
+    // 拖电磁感应的导体棒 {id, lx, ly, t, moved}。lx/ly = 上一帧指针局部坐标，
+    // t = 上一帧时刻：速度由「位移/真实 dt」现算，松手归零（指针回零）。
+    var rodDrag = null;
     var psuKnob = null;       // 拧学生电源的电压旋钮 {id, moved}
     // 拖旋转钮 {id, a0, r0, moved}：a0 = 按下那一刻鼠标相对元件中心的角度，
     // r0 = 按下那一刻的角度。每一帧都从 r0 + 角度差重算，而不是在上一帧的结果上
@@ -477,7 +480,18 @@
       }
       return null;
     }
-    // 夹到 0~1，并对齐参数面板 range 的 step=0.01：不对齐的话面板滑块会
+    // 抓电磁感应的导体棒：棒身是一条斜线段，命中判据交给绘制层 indRodHit
+    // （和画棒用同一套几何，不会"画在这、抓在那"）。排在搬走整件器材之前。
+    function hitIndRod(p) {
+      var cs = getScene().comps;
+      for (var i = cs.length - 1; i >= 0; i--) {
+        var c = cs[i];
+        if (c.type !== 'induction') continue;
+        var l = D.toLocal(c, p.x, p.y);
+        if (D.indRodHit(c, l.x, l.y)) return c;
+      }
+      return null;
+    }
     // 和画布上的滑片显示不一致（面板显示 0.42，画布其实在 0.4237）。
     function slideClamp(v) {
       return Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
@@ -1390,6 +1404,21 @@
         return;
       }
 
+      // 拖电磁感应的导体棒：排在「搬走整件演示器」前面 —— 棒长在 bench 上，
+      // 先判本体的话这一下永远被当成拖元件，棒就白画了。抓住棒 = 外力推动它，
+      // 水平拖切割磁感线（有电流）、竖直拖顺磁感线（无电流）。
+      var ir = hitIndRod(p);
+      if (ir) {
+        beginEdit();
+        select({ kind: 'comp', id: ir.id });
+        var il0 = D.toLocal(ir, p.x, p.y);
+        ir.__indHold = true;
+        rodDrag = { id: ir.id, lx: il0.x, ly: il0.y, t: nowMs(), moved: false };
+        canvas.setPointerCapture && canvas.setPointerCapture(ev.pointerId);
+        changed();
+        return;
+      }
+
       // 转电位器的滑片：同样要排在「搬走整件器材」前面 —— 滑片臂长在机身里，
       // 先判本体的话这一下永远被当成拖元件，滑片就白画了。
       var pa = hitPotArm(p);
@@ -1520,6 +1549,28 @@
           return;
         }
         slider = null;
+      }
+      if (rodDrag) {
+        var rc = byId(rodDrag.id);
+        if (rc) {
+          var rl = D.toLocal(rc, p.x, p.y);
+          var rdt = Math.max(8, nowMs() - rodDrag.t);
+          var rds = rl.x - rodDrag.lx, rdz = -(rl.y - rodDrag.ly);
+          var RA = D.AMP;
+          var ns = Math.max(-RA.TRAVEL, Math.min(RA.TRAVEL, (rc.__indS || 0) + rds));
+          var nz = Math.max(RA.VZ0, Math.min(RA.VZ1, (rc.__indZ || 0) + rdz));
+          var nv = Math.max(-2, Math.min(2, rds / rdt * 1000 / RA.PXM));
+          var nvz = Math.max(-2, Math.min(2, rdz / rdt * 1000 / RA.PXM));
+          if (!rodDrag.moved && (Math.abs(rds) > 0.5 || Math.abs(rdz) > 0.5)) {
+            rodDrag.moved = true; commitEdit();
+          }
+          rc.__indS = ns; rc.__indZ = nz; rc.__indV = nv; rc.__indVZ = nvz;
+          rc.__indHoldT = nowMs();
+          rodDrag.lx = rl.x; rodDrag.ly = rl.y; rodDrag.t = nowMs();
+          onChange();
+          return;
+        }
+        rodDrag = null;
       }
       if (clipDrag) {
         var cc = byId(clipDrag.id);
@@ -1920,6 +1971,15 @@
         // 同上：拖动了才留撤销记录，单纯点一下 = 选中这件器材
         if (!clipDrag.moved) discardEdit();
         clipDrag = null;
+        changed();
+        return;
+      }
+      if (rodDrag) {
+        // 松手 = 外力撤掉：速度归零 ⇒ E=0 ⇒ 指针回零。拖动了才留撤销记录。
+        var ruc = byId(rodDrag.id);
+        if (ruc) { ruc.__indHold = false; ruc.__indV = 0; ruc.__indVZ = 0; }
+        if (!rodDrag.moved) discardEdit();
+        rodDrag = null;
         changed();
         return;
       }

@@ -335,8 +335,9 @@
        labels:{NS:'N 在上 · S 在下', SN:'S 在上 · N 在下'}},
       {k:'B', t:'select', label:'磁场', options:['weak','mid','strong'],
        labels:{weak:'弱（0.1T）', mid:'中（0.2T）', strong:'强（0.4T）'}},
-      {k:'motion', t:'select', label:'棒运动', options:['stop','left','right'],
-       labels:{stop:'静止（不切割）', left:'向左运动', right:'向右运动'}},
+      {k:'motion', t:'select', label:'棒运动', options:['stop','left','right','up','down'],
+       labels:{stop:'静止（不切割）', left:'向左（切割）', right:'向右（切割）',
+               up:'向上（顺磁感线）', down:'向下（顺磁感线）'}},
       {k:'speed', t:'range', label:'速率', unit:'m/s', min:0.2, max:2, step:0.1},
       {k:'R', t:'range', label:'导体棒', unit:'Ω', min:0.5, max:10, step:0.5}],
     // 灯泡多一个【单独的选项】：灯丝电阻随温度升高而增大。

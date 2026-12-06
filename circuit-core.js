@@ -2942,6 +2942,8 @@
           rec.p = inV * inI;
           rec.emf = inductionEmf(c);
           rec.indV = inductionV(c);
+          rec.indVZ = Number.isFinite(c.__indVZ) ? c.__indVZ : 0;
+          rec.indZ = Number.isFinite(c.__indZ) ? c.__indZ : 0;
           rec.indB = ampforceB(c);
           rec.indBLabel = ampforceBLabel(c);
           rec.indL = AMP_DEMO.L;
