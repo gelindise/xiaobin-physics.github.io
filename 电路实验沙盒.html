@@ -1050,7 +1050,7 @@
        （上一批是 core 23 / draw 37 / editor 28 / params 5 / schematic 17，
          这一轮五个文件都动了：世界加宽 + 电表放大 + 读数牌搬家 + 单刀双掷开关。） -->
 <script src="circuit-core.js?build=66"></script>
-<script src="circuit-draw.js?build=94"></script>
+<script src="circuit-draw.js?build=101"></script>
 <!-- ════════════════════════════════════════════════════════════════════
      【教材版本皮肤 · 已从线上撤下】2026-10-12
      人教版元件外观（circuit-skin*.js 共 5 个文件）暂不在线上启用，学生看到的
@@ -1066,7 +1066,7 @@
 <!-- <script src="circuit-skin-renjiao-img2-data.js?build=2"></script> -->
 <!-- <script src="circuit-skin-renjiao-img3-data.js?build=1"></script> -->
 <!-- <script src="circuit-skin-renjiao.js?build=6"></script> -->
-<script src="circuit-editor.js?build=59"></script>
+<script src="circuit-editor.js?build=61"></script>
 <!-- 参数面板规格 + 读数显示格式。从本页内联抽出，与 3D 版沙盒（电路实验沙盒3D）
      共用同一份真值：面板规格、小数位、极性显示规则改一处两边都变。 -->
 <script src="circuit-params.js?build=37"></script>
@@ -2503,7 +2503,7 @@ var calThermal = new WeakMap();
 var ampMotion = new WeakMap();
 // 电磁感应：棒的位置 / 速度按元件对象记（和 ampMotion 同一套路）。
 var indMotion = new WeakMap();
-var IND_PX_PER_M = 40;   // 1 m/s = 40 px/s；±30px 行程 = 0.75 m
+var IND_PX_PER_M = (D.IND && D.IND.PXM) || 40;   // 1 m/s = 40 px/s；±30px 行程 = 0.75 m
 // 演示器秒表状态：按元件对象记，撤销 / 读档换成新对象后从 0 开始。
 // elapsed 只累加「真的在通电且没有暂停」的时间，所以它就是产热时间，
 // 不是挂钟时间；暂停期间无论停多久，秒表和液面都不会自己往前走。
@@ -2814,7 +2814,7 @@ function syncIndMotion(dt){
     var P = c.params || {};
     var st = indMotion.get(c);
     if (!st) { st = { s: 0, v: 0, z: 0, vz: 0 }; indMotion.set(c, st); }
-    var A = D.AMP;
+    var A = D.IND;
     if (c.__indHold) {
       // 画布正拖着棒：位置/速度都由编辑器按真实 dt 写好了，这里只接管状态，
       // 不做自动积分，否则面板的 motion 会和手拖打架。
@@ -2834,6 +2834,7 @@ function syncIndMotion(dt){
     var speed = Math.max(0.2, Math.min(2, +P.speed || 1));
     var target = dir * speed;
     var vtarget = vdir * speed;
+    var prevZ = st.z, prevVZ = st.vz;
     if (st.s >= A.TRAVEL - 1e-6 && target > 0) target = 0;
     if (st.s <= -A.TRAVEL + 1e-6 && target < 0) target = 0;
     if (st.z >= A.VZ1 - 1e-6 && vtarget > 0) vtarget = 0;
@@ -2847,6 +2848,9 @@ function syncIndMotion(dt){
       if (st.z < A.VZ0) { st.z = A.VZ0; vtarget = 0; }
     }
     if (target !== st.v) needSolve = true;
+    // 竖直运动只改位置/速度，水平速度一直是 0：不补这一条，内核就不会重算，
+    // 读数框会一直印「棒静止」、结果表里的 indVZ/indZ 也停在旧值。
+    if (vtarget !== prevVZ || Math.abs(st.z - prevZ) > 0.01) needSolve = true;
     st.v = target; st.vz = vtarget;
     c.__indS = st.s;
     c.__indV = target;      // 只有水平速度切割磁感线进 E=B·L·v
@@ -2860,7 +2864,7 @@ function syncIndMotion(dt){
     var r = results && results.components && results.components[o.c.id];
     if (r) {
       r.indS = o.st.s; r.indZ = o.st.z; r.indVZ = o.st.vz;
-      r.indAtEnd = Math.abs(o.st.s) >= D.AMP.TRAVEL - 0.01;
+      r.indAtEnd = Math.abs(o.st.s) >= D.IND.TRAVEL - 0.01;
     }
   });
   return moving;

@@ -734,6 +734,28 @@
     VZ0: -6, VZ1: 22, PXM: 40,
     FM: 0.24
   };
+  // 电磁感应（图17.5-2）：这套器材【不是】棒搁在导轨上，而是铁架台把棒吊起来。
+  // 吊着的棒随时能上下左右动，两端导线直接引出 —— 这是它与 ampforce 的本质区别：
+  // 导轨方案里棒一旦离开导轨就断路，「上下移动」的对照实验根本做不成。
+  var IND = {
+    X0: 14,               // 棒静止时的 x（磁极开口正中）
+    TRAVEL: 20,           // 左右摆幅：±20 保证棒不出磁极开口
+    VZ0: -9, VZ1: 11,     // 上下行程：z 15…35，在磁极缝之内
+    PXM: 40,              // 1 m/s = 40 px/s
+    ROD_Y0: -50, ROD_Y1: 50, ROD_Z: 24, ROD_W: 6.6,
+    // 🔴 这套器材的磁铁比「通电导线」那台【小一号】：图17.5-2 里磁铁是桌上一只
+    //    小蹄形磁体，主角是铁架台和吊起来的棒。不缩小的话，磁铁会把铁架台
+    //    整个盖住，图标和画布上都看不出「铁架台吊棒」这件事。
+    //    缩放锚点钉在磁铁底面 (X0, z=2)：放小以后磁铁仍【坐在木板上】，
+    //    不会悬空；磁极缝跟着变成 z 8.5…38。
+    MAG: { S: 0.72, AX: 14, AZ: 2 },
+    BOARD: { X0: -146, X1: 100, Y0: -48, Y1: 48, Z: 0, T: 9 },
+    BASE: { X0: -128, X1: -80, Y0: -34, Y1: 8, Z: 14 },
+    POST: { X: -104, Y: -13, R: 5.6, Z0: 14, Z1: 106 },
+    ARM: { Z: 94, R: 3.6 },              // 立柱 → 横杆（沿 x）
+    BAR: { Y0: -44, Y1: 44, R: 3.2 },    // 横杆（沿 y），钉在 x = X0
+    CLAMP: { W: 16, H: 13 }
+  };
   function ampP(x, y, z) {
     return { x: x + AMP.KX * y, y: AMP.KY * y - z };
   }
@@ -1634,7 +1656,7 @@
     calorimeter: { x0: -68, y0: -166, x1: 68, y1: 146 },
     // 立体蹄形磁铁最高点约 −71，木板近侧面到 +26；右侧接线柱也要包进来。
     ampforce: { x0: -128, y0: -84, x1: 126, y1: 48 },
-    induction: { x0: -128, y0: -84, x1: 126, y1: 48 },
+    induction: { x0: -182, y0: -122, x1: 130, y1: 54 },
   };
   var ICON_VIEW_DEF = { x0: -80, y0: -80, x1: 80, y1: 80 };
   // 把一件器材画进 w×h 的小格子里（ rec 传 null = 只画外形，不带读数 ）。
@@ -1923,7 +1945,8 @@
       // 磁场对通电导线的作用：盒子就是那块木板（±108 × −50~56）。
       // 立体斜视木板与蹄形磁铁的包围盒；两根接线柱仍落在木板范围内。
       case 'ampforce': return { hw: 118, hh: 84 };
-      case 'induction': return { hw: 118, hh: 84 };
+      // 电磁感应：铁架台的立柱顶到 z=102（屏幕 y≈−102），比磁铁还高一头。
+      case 'induction': return { hw: 160, hh: 102 };
       // 表头：整台仪器的包围盒（表壳 + 底座）。接线柱在 POST_Y，
       // 故意落在盒子【外面】——导线夹在柱子上，不该被当成穿体。
       // 所以 hh 有【上限 70】：表壳为了放下大量程那排数字往上长到了 −104（见 MET），
@@ -4810,13 +4833,15 @@
     ctx.strokeStyle = stroke || '#303844'; ctx.lineWidth = width || 1.15; ctx.stroke();
   }
   // 教材立体插画的木板：顶面、正面、右侧面三个面，共用 ampP 投影。
-  function ampBoard(ctx) {
-    var B = AMP.BOARD;
+  function ampBoard(ctx, BB) {
+    var B = BB || AMP.BOARD;
     var a = ampP(B.X0, B.Y0, B.Z), b = ampP(B.X1, B.Y0, B.Z);
     var c = ampP(B.X1, B.Y1, B.Z), d = ampP(B.X0, B.Y1, B.Z);
     var c0 = ampP(B.X1, B.Y1, -B.T), d0 = ampP(B.X0, B.Y1, -B.T);
     var b0 = ampP(B.X1, B.Y0, -B.T);
-    softShadow(ctx, -120, -22, 238, 58, 12, 8);
+    // 白底卡按【木板实宽】铺：ampforce 与 induction 木板宽度不同，写死 -118
+    // 会让窄板露出白边、宽板把木头戳到卡外（看着像木板断成两截）。
+    softShadow(ctx, B.X0 - 26, -22, (B.X1 - B.X0) + 46, 58, 12, 8);
     ampPoly(ctx, [d, c, c0, d0], '#a9793f', '#513b27', 1.3); // 近侧面
     ampPoly(ctx, [b, c, c0, b0], '#8d6234', '#513b27', 1.15); // 右侧面
     ampPoly(ctx, [a, b, c, d], linGrad(ctx, 0, -18, 0, 20,
@@ -4954,15 +4979,15 @@
   }
 
   // 导体棒沿 y 方向斜跨两根导轨；sx 只改变 x，所以运动严格沿导轨。
-  function ampRod(ctx, sx, live, sz) {
-    var A = AMP, z = A.ROD_Z + (sz || 0);
-    var p0 = ampP(sx, A.ROD_Y0, z), p1 = ampP(sx, A.ROD_Y1, z);
+  function ampRod(ctx, sx, live, sz, R) {
+    var A = AMP, r = R || A, z = r.ROD_Z + (sz || 0);
+    var p0 = ampP(sx, r.ROD_Y0, z), p1 = ampP(sx, r.ROD_Y1, z);
     ctx.save(); ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(p0.x + 2, p0.y + 3); ctx.lineTo(p1.x + 2, p1.y + 3);
     ctx.strokeStyle = 'rgba(38,32,25,0.25)'; ctx.lineWidth = 8; ctx.stroke();
     ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y);
-    ctx.strokeStyle = '#38444e'; ctx.lineWidth = A.ROD_W + 2; ctx.stroke();
-    ctx.strokeStyle = live ? '#d7dde0' : '#b7c2c8'; ctx.lineWidth = A.ROD_W; ctx.stroke();
+    ctx.strokeStyle = '#38444e'; ctx.lineWidth = r.ROD_W + 2; ctx.stroke();
+    ctx.strokeStyle = live ? '#d7dde0' : '#b7c2c8'; ctx.lineWidth = r.ROD_W; ctx.stroke();
     ctx.strokeStyle = '#f8fbfc'; ctx.lineWidth = 1.5; ctx.stroke();
     [p0, p1].forEach(function (p) {
       ctx.beginPath(); ctx.arc(p.x, p.y, 3.6, 0, 6.284);
@@ -5007,9 +5032,9 @@
 
   // 速度箭头（电磁感应）：蓝色、标 v，长度随棒速。和受力箭头（红、标 F）
   // 区分开：一件是「电生力」、一件是「动生电」，箭头颜色即语义。
-  function ampVelArrow(ctx, sx, v) {
+  function ampVelArrow(ctx, sx, v, zAt) {
     if (!(Math.abs(v) > 1e-9)) return;
-    var A = AMP, p = ampP(sx, 0, A.ARROW_Z), y = p.y;
+    var A = AMP, p = ampP(sx, 0, zAt == null ? A.ARROW_Z : zAt), y = p.y;
     var dir = v > 0 ? 1 : -1;
     var len = 14 + 32 * Math.min(1, Math.abs(v) / 2);
     var x0 = p.x + dir * 6, x1 = x0 + dir * len;
@@ -5050,6 +5075,139 @@
     silk(ctx, 'v', p.x + 10, y1, 11, '#1e40af', 'rgba(255,255,255,0.9)');
   }
 
+  // ── 电磁感应的铁架台与悬线 ─────────────────────────────────────
+  // 一根钢杆：投影后两端点画圆头粗线，深色描边 + 本体 + 一条偏上的高光。
+  // 立柱 / 横臂 / 横杆都是它，只是半径不同。
+  function indBar(ctx, p0, p1, r, tone) {
+    ctx.save(); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y);
+    ctx.strokeStyle = '#2b323a'; ctx.lineWidth = r * 2 + 2.2; ctx.stroke();
+    ctx.strokeStyle = tone || '#b6c0c8'; ctx.lineWidth = r * 2; ctx.stroke();
+    // 高光：往左上偏 1px 的细亮线，钢件才有圆柱感（教材插画那条白边）
+    ctx.beginPath(); ctx.moveTo(p0.x - 1.1, p0.y - 1.1); ctx.lineTo(p1.x - 1.1, p1.y - 1.1);
+    ctx.strokeStyle = 'rgba(255,255,255,0.72)'; ctx.lineWidth = Math.max(1, r * 0.55); ctx.stroke();
+    ctx.restore();
+  }
+  function indStand(ctx) {
+    var S = IND, B = S.BASE;
+    // ① 底座：一块配重铁板（顶面 / 前面 / 右侧面三个面，和木板同一套投影）
+    var t0 = ampP(B.X0, B.Y0, B.Z), t1 = ampP(B.X1, B.Y0, B.Z);
+    var t2 = ampP(B.X1, B.Y1, B.Z), t3 = ampP(B.X0, B.Y1, B.Z);
+    var f1 = ampP(B.X1, B.Y1, 0), f2 = ampP(B.X0, B.Y1, 0);
+    var r1 = ampP(B.X1, B.Y0, 0);
+    // 底座直接压在木板上：只在【脚下】铺一条接触阴影。
+    // 这里不能用 softShadow()——它是「先铺白底再被本体盖住」的用法，
+    // 铁座比它自己的白卡窄，白边会从座子两侧漏出来，木板看着像断成两截。
+    var sh = [ampP(B.X0 + 3, B.Y0 + 3, 0.2), ampP(B.X1 + 8, B.Y0 + 3, 0.2),
+              ampP(B.X1 + 8, B.Y1 + 3, 0.2), ampP(B.X0 + 3, B.Y1 + 3, 0.2)];
+    ampPoly(ctx, sh, 'rgba(58,44,28,0.22)', null, 0);
+    ampPoly(ctx, [t0, t1, t2, t3],
+      linGrad(ctx, 0, -10, 0, 14, [[0, '#7f8a95'], [1, '#5a656f']]), '#232a31', 1.1);
+    ampPoly(ctx, [t3, t2, f1, f2],
+      linGrad(ctx, 0, t3.y, 0, f1.y + 2, [[0, '#5b666f'], [1, '#39424b']]), '#232a31', 1.1);
+    ampPoly(ctx, [t1, t2, f1, r1], '#4b555e', '#232a31', 1.1);
+    // 底座上的两颗压紧螺栓：一眼看出这是「配重铁座」，不是一块纸片
+    [[B.X0 + 12, B.Y1 - 7], [B.X1 - 12, B.Y1 - 7]].forEach(function (q) {
+      var bp = ampP(q[0], q[1], B.Z + 0.4);
+      ctx.beginPath(); ctx.arc(bp.x, bp.y, 2.5, 0, 6.284);
+      ctx.fillStyle = '#aab4bc'; ctx.fill();
+      ctx.strokeStyle = '#333b43'; ctx.lineWidth = 0.9; ctx.stroke();
+    });
+    // ② 立柱：从底座立起来
+    var pb = ampP(S.POST.X, S.POST.Y, S.POST.Z0), pt = ampP(S.POST.X, S.POST.Y, S.POST.Z1);
+    indBar(ctx, pb, pt, S.POST.R);
+    // 立柱顶端的小圆帽
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, S.POST.R + 1.4, 0, 6.284);
+    ctx.fillStyle = '#cfd7dc'; ctx.fill(); ctx.strokeStyle = '#2b323a'; ctx.lineWidth = 1; ctx.stroke();
+    // ③ 横臂：立柱 → 横杆中段（沿 x）
+    var a0 = ampP(S.POST.X, S.POST.Y, S.ARM.Z), a1 = ampP(S.X0, S.POST.Y, S.ARM.Z);
+    indBar(ctx, a0, a1, S.ARM.R);
+    // ④ 十字夹（立柱上那个夹块）
+    var c0 = ampP(S.POST.X, S.POST.Y - 9, S.ARM.Z + S.CLAMP.H / 2);
+    ctx.save();
+    roundRect(ctx, c0.x - S.CLAMP.W / 2, c0.y, S.CLAMP.W, S.CLAMP.H + 6, 2.5);
+    ctx.fillStyle = '#3d464f'; ctx.fill();
+    ctx.strokeStyle = '#1f252b'; ctx.lineWidth = 1.1; ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(c0.x - S.CLAMP.W / 2 + 2, c0.y + 4); ctx.lineTo(c0.x + S.CLAMP.W / 2 - 2, c0.y + 4);
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+    // ⑤ 横杆：沿 y 的一根圆杆，两根悬线就挂在它两头
+    indBar(ctx, ampP(S.X0, S.BAR.Y0, S.ARM.Z), ampP(S.X0, S.BAR.Y1, S.ARM.Z), S.BAR.R, '#c3ccd3');
+  }
+  // 悬线：一根细而直的线（吊着棒）。上端挂在横杆上，下端系在棒端，
+  // 所以棒一移动它就跟着倾斜 —— 这正是「吊着」的样子。
+  function indThread(ctx, p0, p1) {
+    ctx.save(); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2.6; ctx.stroke();
+    ctx.strokeStyle = '#3a4149'; ctx.lineWidth = 1.35; ctx.stroke();
+    // 上端的系扣
+    ctx.beginPath(); ctx.arc(p0.x, p0.y, 2.1, 0, 6.284);
+    ctx.fillStyle = '#4a535c'; ctx.fill();
+    ctx.restore();
+  }
+  // 棒端引出的软导线（课本里那两根红线）：二次曲线带一点下垂，
+  // 松手时不会像钢条那样硬邦邦地吊着。
+  function indLead(ctx, p0, p1, sag) {
+    ctx.save(); ctx.lineCap = 'round';
+    var mx = (p0.x + p1.x) / 2, my = (p0.y + p1.y) / 2 + (sag || 0);
+    ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.quadraticCurveTo(mx, my, p1.x, p1.y);
+    ctx.strokeStyle = 'rgba(255,255,255,0.82)'; ctx.lineWidth = 4.4; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.quadraticCurveTo(mx, my, p1.x, p1.y);
+    ctx.strokeStyle = '#b7312c'; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.quadraticCurveTo(mx, my, p1.x, p1.y);
+    ctx.strokeStyle = 'rgba(255,180,170,0.55)'; ctx.lineWidth = 0.9; ctx.stroke();
+    ctx.restore();
+  }
+  // 电磁感应那副 bench：铁架台 + 悬线 + 吊着的棒 + 蹄形磁铁 + 两根引线。
+  // 没有导轨 —— 棒是吊起来的，上下移动不会脱开电路。
+  function drawIndBench(ctx, comp, sx, sz, live, drawArrow) {
+    var S = IND, P = comp.params || {};
+    var nOnTop = (P.poles === 'SN' ? 'SN' : 'NS') === 'NS';
+    var rx = S.X0 + sx, rz = S.ROD_Z + (sz || 0);
+    var rodR = { ROD_Y0: S.ROD_Y0, ROD_Y1: S.ROD_Y1, ROD_Z: S.ROD_Z, ROD_W: S.ROD_W };
+    ctx.save();
+    ctx.translate(comp.x, comp.y);
+    ctx.rotate((comp.rot || 0) * Math.PI / 180);
+    ctx.scale(scaleOf(comp), scaleOf(comp));
+
+    ampBoard(ctx, S.BOARD);
+    indStand(ctx);
+    // 远侧悬线：在磁铁【后面】，先画，让磁极臂自然盖住它穿过的那一段
+    indThread(ctx, ampP(S.X0, S.BAR.Y0 + 3, S.ARM.Z), ampP(rx, S.ROD_Y0, rz));
+    // 磁铁按 IND.MAG 缩小（锚点 = 磁铁底面中心，见常量注释）
+    var magA = ampP(S.MAG.AX, 0, S.MAG.AZ);
+    ctx.save();
+    ctx.translate(magA.x, magA.y);
+    ctx.scale(S.MAG.S, S.MAG.S);
+    ctx.translate(-magA.x, -magA.y);
+    ampMagnet(ctx, nOnTop);
+    ctx.restore();
+    // 近侧悬线：在磁铁【前面】，磁极臂压不住它
+    indThread(ctx, ampP(S.X0, S.BAR.Y1 - 3, S.ARM.Z), ampP(rx, S.ROD_Y1, rz));
+    ampRod(ctx, rx, live, sz, rodR);
+    if (drawArrow) drawArrow(ctx, rx, rz);
+    // 棒两端 A（近端/左下）B（远端/右上）：课本就是这么标的
+    var pA = ampP(rx, S.ROD_Y0, rz), pB = ampP(rx, S.ROD_Y1, rz);
+    silk(ctx, 'A', pA.x - 13, pA.y + 12, 12, '#202830', 'rgba(255,255,255,0.86)');
+    silk(ctx, 'B', pB.x + 9, pB.y + 11, 12, '#202830', 'rgba(255,255,255,0.86)');
+    ctx.restore();
+
+    // 两根引线：从棒端直接接到接线柱（课本里的红线）。远端那根从磁铁背后
+    // 绕过来，所以在 posts() 之前、按世界坐标再画一遍会盖住磁铁 —— 这里
+    // 用同一套局部坐标画，顺序上放在最后，让它压在木板与磁铁前面：
+    // 学生看到的是「两根线各自从棒的一端引出去」，正是参考图的接法。
+    ctx.save();
+    ctx.translate(comp.x, comp.y);
+    ctx.rotate((comp.rot || 0) * Math.PI / 180);
+    ctx.scale(scaleOf(comp), scaleOf(comp));
+    indLead(ctx, ampP(rx, S.ROD_Y0, rz), { x: TERMINALS.induction[0].x - 2, y: TERMINALS.induction[0].y - 8 }, 10);
+    indLead(ctx, ampP(rx, S.ROD_Y1, rz), { x: TERMINALS.induction[1].x - 2, y: TERMINALS.induction[1].y - 9 }, -6);
+    ctx.restore();
+    posts(ctx, comp, ['neutral', 'neutral'], 1.5, 8);
+  }
+
   // 共用的「磁铁 + 导轨 + 导体棒 + 接线柱」bench。ampforce 与 induction 是
   // 同一副硬件，几何只画一份；区别只在外接电路和那支箭头（F 红 / v 蓝）。
   function drawMagBench(ctx, comp, sx, live, drawArrow, sz) {
@@ -5086,26 +5244,26 @@
 
   // 电磁感应：棒位置来自页面按真实 dt 积分的 comp.__indS；箭头是速度 v（蓝）。
   function drawInduction(ctx, comp, rec) {
-    var A = AMP;
-    var sx = Number.isFinite(comp.__indS) ? Math.max(-A.TRAVEL, Math.min(A.TRAVEL, comp.__indS)) : 0;
-    var sz = Number.isFinite(comp.__indZ) ? Math.max(A.VZ0, Math.min(A.VZ1, comp.__indZ)) : 0;
+    var S = IND;
+    var sx = Number.isFinite(comp.__indS) ? Math.max(-S.TRAVEL, Math.min(S.TRAVEL, comp.__indS)) : 0;
+    var sz = Number.isFinite(comp.__indZ) ? Math.max(S.VZ0, Math.min(S.VZ1, comp.__indZ)) : 0;
     var i = rec ? (rec.i || 0) : 0;
     var v = rec ? (rec.indV || 0) : 0;
     var vz = rec ? (rec.indVZ || 0) : 0;
-    drawMagBench(ctx, comp, sx, Math.abs(i) > 1e-9, function (c, s, z) {
-      if (Math.abs(v) > 1e-9) ampVelArrow(c, s, v);
-      else ampVelArrowV(c, s, z, vz);
-    }, sz);
+    drawIndBench(ctx, comp, sx, sz, Math.abs(i) > 1e-9, function (c, x, z) {
+      if (Math.abs(v) > 1e-9) ampVelArrow(c, x, v, z + 13);
+      else ampVelArrowV(c, x, z - AMP.ROD_Z, vz);
+    });
   }
 
   // 命中导体棒（画布拖棒用）：返回指针是否落在棒身附近。
   // 棒是一条斜线段（沿 y），用点到线段距离判，容差 9px 够手指/鼠标抓。
   function indRodHit(comp, lx, ly) {
-    var A = AMP;
+    var S = IND;
     var sx = Number.isFinite(comp.__indS) ? comp.__indS : 0;
     var sz = Number.isFinite(comp.__indZ) ? comp.__indZ : 0;
-    var z = A.ROD_Z + sz;
-    var p0 = ampP(sx, A.ROD_Y0, z), p1 = ampP(sx, A.ROD_Y1, z);
+    var z = S.ROD_Z + sz;
+    var p0 = ampP(S.X0 + sx, S.ROD_Y0, z), p1 = ampP(S.X0 + sx, S.ROD_Y1, z);
     var dx = p1.x - p0.x, dy = p1.y - p0.y;
     var L2 = dx * dx + dy * dy || 1;
     var t = Math.max(0, Math.min(1, ((lx - p0.x) * dx + (ly - p0.y) * dy) / L2));
@@ -9237,6 +9395,7 @@
     // 几何去点极板 / 棒 / 柱，探针要断言「力大箭头长」——
     // 各自再抄一套数字，等于把「几何改了、断言还绿」这个洞留着。
     AMP: AMP,
+    IND: IND,
     ampArrowLen: ampArrowLen,
     drawInduction: drawInduction,
     indRodHit: indRodHit,

@@ -176,7 +176,7 @@
     // 落在框【里面】是有意的 —— 柱长在木板上（和量热瓶、学生电源同一类），
     // onDown 里 hitTerminal 排在 hitComp 之前，从柱子上拉线那一下先被端子接走。
     ampforce: [118, 84],
-    induction: [118, 84],
+    induction: [160, 102],
     // 两只表的仪器本体全部落在导线【上方】（三个接线柱在底部探出来），
     // 所以高只有表壳+底座这一截，不是上下对称的。
     ammeter:   [100, 70],
@@ -1556,7 +1556,7 @@
           var rl = D.toLocal(rc, p.x, p.y);
           var rdt = Math.max(8, nowMs() - rodDrag.t);
           var rds = rl.x - rodDrag.lx, rdz = -(rl.y - rodDrag.ly);
-          var RA = D.AMP;
+          var RA = D.IND;
           var ns = Math.max(-RA.TRAVEL, Math.min(RA.TRAVEL, (rc.__indS || 0) + rds));
           var nz = Math.max(RA.VZ0, Math.min(RA.VZ1, (rc.__indZ || 0) + rdz));
           var nv = Math.max(-2, Math.min(2, rds / rdt * 1000 / RA.PXM));
