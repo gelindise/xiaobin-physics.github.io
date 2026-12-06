@@ -90,22 +90,23 @@ var SERIF='"Songti SC","STSong","SimSun",serif';
 
 /* ---------- 机构几何（逐像素实测自课本图20.5-5） ---------- */
 // 轴 X̂ 朝滑环（屏幕左下）；θ=0 时线圈宽边水平（含磁感线，峰值面）
-var C={x:289.5,y:164.5};
-var XH={x:-36,y:38.5};          // 半轴长（屏幕投影）
+var C={x:287.5,y:164.5};
+var XH={x:-39,y:39};            // 半轴长（屏幕投影）：a(233,124)→b(155,202) 实测
 var W0={x:93.5,y:1.5};          // 半宽（θ=0，水平）
-var WY={x:6,y:-26};             // 宽边转向（中性面方向，透视缩短）
+var WY={x:9,y:-44};             // 宽边转向（中性面方向，透视缩短）
+function wvec(th){var cz=Math.cos(th),sy=Math.sin(th);return {x:cz*W0.x+sy*WY.x,y:cz*W0.y+sy*WY.y};}
 function coilCorners(th){
-  var cz=Math.cos(th), sy=Math.sin(th);
-  var w={x:cz*W0.x+sy*WY.x, y:cz*W0.y+sy*WY.y};
-  function pt(sx,sign){
-    return {x:C.x+sx*XH.x+sign*w.x, y:C.y+sx*XH.y+sign*w.y};
-  }
+  var w=wvec(th);
+  function pt(sx,sign){return {x:C.x+sx*XH.x+sign*w.x, y:C.y+sx*XH.y+sign*w.y};}
   var r={a:pt(-1,-1), b:pt(1,-1), c:pt(1,1), d:pt(-1,1)};
-  r.b.y+=2.5; r.c.y+=2.5; // 近边透视略低（照原图）
+  r.b.y+=1.5; r.c.y+=1.5; // 近边透视略低（照原图）
   return r;
 }
-var SHAFT_TOP={x:210,y:238}, SHAFT_BOT={x:140,y:315};
-var RING_K={x:187,y:266}, RING_L={x:137,y:312};
+/* 转子上的刚性点：M 为两根引线汇合处（随线圈转），S 为轴上定点（不转） */
+function leadM(th){var w=wvec(th);return {x:C.x+XH.x-0.28*w.x, y:C.y+XH.y-0.28*w.y+1.5};}
+var SHAFT_S={x:236,y:218}, SHAFT_E={x:128,y:322};
+var RING_K={x:187,y:266}, RING_L={x:140,y:310};
+var RING_ROT=-0.35;
 var BRUSH_A={x1:208,y1:255,x2:246,y2:281};
 var BRUSH_B={x1:160,y1:305,x2:196,y2:330};
 var WIRE_TOP_Y=278, WIRE_BOT_Y=326, LAMP={x:418,y:302,r:13};
@@ -126,18 +127,20 @@ function hollow(pts,w){ // 空心导线：黑描边+白芯
 function solid(pts,w){ poly(pts,w,INK,false); }
 function lerp(p,q,f){return {x:p.x+(q.x-p.x)*f, y:p.y+(q.y-p.y)*f};}
 
-/* ---------- 磁铁 ---------- */
+/* ---------- 磁铁（逐行实测：正面右边界向左凹，顶面/极面分界为右上→(122,167) 斜线） ---------- */
 function drawN(){
   ctx.fillStyle=PINK; ctx.strokeStyle=INK; ctx.lineWidth=2.6; ctx.lineJoin='round';
   ctx.beginPath();
   ctx.moveTo(42,167); ctx.lineTo(140,75); ctx.lineTo(223,74);
-  ctx.quadraticCurveTo(200,120,222,165);
+  ctx.bezierCurveTo(203,88,206,150,222,165);   // 极面外缘：向左凹的弧，末端回到尖端 (222,165)
   ctx.lineTo(123,253); ctx.lineTo(42,255); ctx.closePath();
   ctx.fill(); ctx.stroke();
-  // 内部棱线
+  // 正面顶棱
   line(42,167,120,168,2.2);
-  ctx.beginPath(); ctx.moveTo(120,168); ctx.quadraticCurveTo(133,210,123,253); ctx.lineWidth=2.2; ctx.strokeStyle=INK; ctx.stroke();
-  line(120,168,222,165,2.2);
+  // 正面右边界：与极面同心的左凹弧
+  ctx.beginPath(); ctx.moveTo(120,168); ctx.quadraticCurveTo(108,210,123,253); ctx.lineWidth=2.2; ctx.strokeStyle=INK; ctx.stroke();
+  // 顶面与极面的分界斜线：右上角 → 正面顶棱右端
+  line(223,74,121,167,2.2);
   ctx.fillStyle=INK; ctx.font='27px '+SERIF; ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillText('N',73,216);
 }
@@ -154,37 +157,40 @@ function drawS(){
   ctx.fillText('S',378,216);
 }
 
-/* ---------- 线圈 + 引线 ---------- */
-function drawCoil(cc, glow){
-  var m1=lerp(cc.b,cc.c,0.36); m1.y+=1; // 近边白半段略下垂（照原图）
-  var m2=lerp(cc.a,cc.d,0.38);
+/* ---------- 线圈 + 引线（引线是转子的刚性部分，随线圈一起转） ---------- */
+function drawCoil(cc){
+  var m1=lerp(cc.b,cc.c,0.40);   // bc 边空心段终点（原图 x≈228）
+  var m1b=lerp(cc.b,cc.c,0.52);  // bc 边实心段起点（原图 x≈250，中间留出引线出口）
+  var m2=lerp(cc.a,cc.d,0.40);   // ad 边空心段终点（原图 x≈307）
   // cd 边（右侧，大部分被 S 遮住）实心黑
   solid([[cc.c.x,cc.c.y],[cc.d.x,cc.d.y]],7);
-  // bc 边：b→m1 空心，m1→c 实心
+  // bc 边：b→m1 空心，m1b→c 实心
   hollow([[cc.b.x,cc.b.y],[m1.x,m1.y]],3.0);
-  solid([[m1.x,m1.y],[cc.c.x,cc.c.y]],7);
+  solid([[m1b.x,m1b.y],[cc.c.x,cc.c.y]],7);
   // da 边：a→m2 空心，m2→d 实心
   hollow([[cc.a.x,cc.a.y],[m2.x,m2.y]],3.0);
   solid([[m2.x,m2.y],[cc.d.x,cc.d.y]],7);
   // ab 边（左侧）空心
   hollow([[cc.a.x,cc.a.y],[cc.b.x,cc.b.y]],3.0);
-  // 两根引线汇到轴顶
-  hollow([[cc.b.x,cc.b.y],[SHAFT_TOP.x-3,SHAFT_TOP.y]],3);
-  hollow([[m1.x,m1.y],[SHAFT_TOP.x+3,SHAFT_TOP.y]],3);
+  // 引线①：b → M（随线圈转）→ S（轴上定点）
+  var M=leadM(theta);
+  hollow([[cc.b.x,cc.b.y],[M.x,M.y],[SHAFT_S.x,SHAFT_S.y]],3.0);
 }
+/* ---------- 轴、滑环（随线圈转）、电刷（固定） ---------- */
 function drawShaftRings(){
-  ring(RING_K,21,18); ring(RING_L,22,20);
-  // 轴（黑带）+ 两根白色引线，压在环面上
-  line(SHAFT_TOP.x,SHAFT_TOP.y,SHAFT_BOT.x,SHAFT_BOT.y,9,INK);
-  var dx=SHAFT_BOT.x-SHAFT_TOP.x, dy=SHAFT_BOT.y-SHAFT_TOP.y, L=Math.hypot(dx,dy);
+  // 轴（黑带）从 S 到末端，固定不动
+  line(SHAFT_S.x,SHAFT_S.y,SHAFT_E.x,SHAFT_E.y,9,INK);
+  var dx=SHAFT_E.x-SHAFT_S.x, dy=SHAFT_E.y-SHAFT_S.y, L=Math.hypot(dx,dy);
   var nx=-dy/L*2.2, ny=dx/L*2.2;
-  line(SHAFT_TOP.x+nx,SHAFT_TOP.y+ny,RING_K.x+nx,RING_K.y+ny,1.5,'#fff');
-  line(SHAFT_TOP.x-nx,SHAFT_TOP.y-ny,RING_L.x-nx,RING_L.y-ny,1.5,'#fff');
-  ringOutline(RING_K,21,18); ringOutline(RING_L,22,20);
+  // 引线②沿轴到 L（穿过 K），引线①到 K —— 白芯线画在轴带里
+  line(SHAFT_S.x-nx,SHAFT_S.y-ny,RING_L.x-nx,RING_L.y-ny,1.5,'#fff');
+  line(SHAFT_S.x+nx,SHAFT_S.y+ny,RING_K.x+nx,RING_K.y+ny,1.5,'#fff');
+  ring(RING_K,21,19,11,8,103); ring(RING_L,22,20,11,8,47);
   brush(BRUSH_A); brush(BRUSH_B);
 }
-function ring(c,rx,ry){
-  var rot=-0.35, bx=c.x+12, by=c.y-15;
+/* 滑环：环体固定在轴上，环面接点随线圈转（θ 同步） */
+function ring(c,rx,ry,r1,r2,phi0){
+  var rot=RING_ROT, bx=c.x+12, by=c.y-15;
   ctx.strokeStyle=INK; ctx.lineWidth=2.4;
   ctx.beginPath(); ctx.ellipse(bx,by,rx,ry,rot,0,7); ctx.stroke();
   var ox=Math.cos(rot)*rx, oy=Math.sin(rot)*rx;
@@ -192,9 +198,13 @@ function ring(c,rx,ry){
   line(c.x+ox,c.y+oy,bx+ox,by+oy,2.4);
   ctx.fillStyle='#fff';
   ctx.beginPath(); ctx.ellipse(c.x,c.y,rx,ry,rot,0,7); ctx.fill();
-}
-function ringOutline(c,rx,ry){
-  var rot=-0.35;
+  // 接点：在环面内绕环心转动（与线圈同向：右侧向上）
+  var ph=theta+phi0*Math.PI/180;
+  var em={x:Math.cos(rot),y:Math.sin(rot)}, en={x:-Math.sin(rot),y:Math.cos(rot)};
+  var px=c.x+r1*Math.cos(ph)*em.x-r2*Math.sin(ph)*en.x;
+  var py=c.y+r1*Math.cos(ph)*em.y-r2*Math.sin(ph)*en.y;
+  ctx.fillStyle=INK; ctx.beginPath(); ctx.arc(px,py,3.2,0,7); ctx.fill();
+  // 环面双勾线
   ctx.strokeStyle=INK; ctx.lineWidth=2.6;
   ctx.beginPath(); ctx.ellipse(c.x,c.y,rx,ry,rot,0,7); ctx.stroke();
   ctx.lineWidth=1.4;
@@ -235,8 +245,8 @@ function drawExternal(bright){
 var dotPhase=0;
 function drawDots(cc,i){
   if(NODOTS||Math.abs(i)<0.03) return;
-  var m1=lerp(cc.b,cc.c,0.36); m1.y+=1;
-  var m2=lerp(cc.a,cc.d,0.38);
+  var m1=lerp(cc.b,cc.c,0.40);
+  var m2=lerp(cc.a,cc.d,0.40);
   var path=[cc.a,cc.b,m1,cc.c,cc.d,m2,cc.a];
   var ext=[{x:246,y:278},{x:417,y:278},{x:417,y:289},{x:417,y:315},{x:417,y:326},{x:196,y:326}];
   var dir=i>0?1:-1;
@@ -283,7 +293,7 @@ function draw(){
   var i=current(), bright=i*i;
   var cc=coilCorners(theta);
   drawN();
-  drawCoil(cc,bright);
+  drawCoil(cc);
   drawS();
   drawShaftRings();
   drawExternal(bright);
