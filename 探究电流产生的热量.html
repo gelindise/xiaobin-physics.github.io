@@ -28,6 +28,7 @@
     .tool-bar { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; align-items: center; background: rgba(255,255,255,.94); border: 1px solid #dbe4ec; border-radius: 10px; padding: 4px 7px; line-height: 1.2; box-shadow: 0 1px 4px rgba(15,40,60,.06); }
     .tool-bar button { border: none; background: transparent; color: #33475b; font-size: 14px; min-width: 26px; height: 24px; border-radius: 6px; cursor: pointer; }
     .tool-bar button:hover { background: #eef4f8; }
+    .tool-bar button.on { background: #e2f6ef; color: #0f766e; }
     .tool-bar .txt { width: auto; padding: 0 8px; font-size: 12px; color: #5b6b7b; }
     .tool-bar .sep { width: 1px; height: 16px; background: #e2e8f0; margin: 0 3px; }
     .hint-strip { margin-top: 9px; padding: 9px 12px; background: #f7fbfd; border: 1px solid #e3edf3; border-radius: 9px; font-size: 12.5px; color: #5b7285; line-height: 1.7; }
@@ -186,11 +187,13 @@
             <button id="zoomFit" title="还原">□</button>
             <button id="zoomIn" title="放大">+</button>
             <div class="sep"></div>
+            <button class="txt" id="btnPause" title="暂停计时、液面变化和动画，方便观察高度差">⏸ 暂停</button>
+            <div class="sep"></div>
             <button class="txt" id="clearWires">清导线</button>
           </div>
         </div>
         <div class="hint-strip">
-          点<b>开关</b>合闸开始通电计时，再点一下断开——液面差会自己慢慢回落到相平；从<b>接线柱</b>按住拖出导线可自行连线（手怎么拖线就怎么弯），连点两下导线可拆除；点容器可换电阻丝阻值（先断开开关）。右侧「<b>实验参数</b>」里调参数、记录每次数据，「<b>放大查看</b>」把数据表铺满屏幕；点「<b>全屏</b>」把画面铺满屏幕做实验。
+          点<b>开关</b>合闸开始通电计时，再点一下断开——液面差会自己慢慢回落到相平；点「<b>暂停</b>」可冻结计时、液面和动画，方便观察高度差，再点「<b>继续</b>」恢复；从<b>接线柱</b>按住拖出导线可自行连线（手怎么拖线就怎么弯），连点两下导线可拆除；点容器可换电阻丝阻值（先断开开关）。右侧「<b>实验参数</b>」里调参数、记录每次数据，「<b>放大查看</b>」把数据表铺满屏幕；点「<b>全屏</b>」把画面铺满屏幕做实验。
         </div>
       </div>
 
@@ -350,6 +353,7 @@
   var S = {
     mode: 'res',
     closed: false,
+    paused: false,
     wires: [],
     t: 0,
     Q: { L: 0, R: 0 },
@@ -494,6 +498,7 @@
   }
   function resetRun(clearWires) {
     S.closed = false;
+    S.paused = false;
     S.t = 0; S.Q.L = 0; S.Q.R = 0;
     S.lastI.L = 0; S.lastI.R = 0; S.lastI.P = 0;
     S.peak.L = null; S.peak.R = null;
@@ -546,6 +551,7 @@
   function $(id) { return document.getElementById(id); }
   function statusText() {
     if (S.short) return { t: '电源短路', c: 'warn' };
+    if (S.paused) return { t: '实验已暂停', c: 'on' };
     if (powered()) return { t: '正在通电', c: 'on' };
     if (!S.wires.length) return { t: '等待接线', c: '' };
     var was = S.closed; S.closed = true; solve();
@@ -581,8 +587,13 @@
     buildChips($('chipR2b'), [0].concat(R_CHOICES), P.R2b, 'Ω', function (v) { cycleTo('R2b', v); });
     document.querySelectorAll('.chips button').forEach(function (b) { b.disabled = S.closed; });
 
-    $('swState').textContent = S.closed ? '闭合（通电中）' : '断开';
+    $('swState').textContent = S.paused
+      ? (S.closed ? '闭合（已暂停）' : '断开（已暂停）')
+      : (S.closed ? '闭合（通电中）' : '断开');
     $('timeVal').textContent = S.t.toFixed(1);
+    $('btnPause').textContent = S.paused ? '▶ 继续' : '⏸ 暂停';
+    $('btnPause').classList.toggle('on', S.paused);
+    $('btnPause').title = S.paused ? '继续实验，从当前状态恢复' : '暂停计时、液面变化和动画，方便观察高度差';
 
     var h = heat();
     var rows = [
@@ -1080,6 +1091,12 @@
     h.onclick = function () { h.parentNode.classList.toggle('folded'); };
   });
   $('btnRecord').onclick = record;
+  $('btnPause').onclick = function () {
+    S.paused = !S.paused;
+    // 主循环仍持续刷新画面，但暂停期间不推进任何物理时间；恢复时也不会补算暂停的时长。
+    last = performance.now();
+    syncUI();
+  };
   $('btnClearRec').onclick = function () { S.records = []; syncUI(); };
   $('btnReset').onclick = function () { resetRun(false); };
   $('clearWires').onclick = function () { resetRun(true); };
@@ -1138,6 +1155,7 @@
     // 不会出现「断了开关半天不回零」的假象；同时挡住切回页面时的时间跳变。
     var dt = Math.min(0.5, Math.max(0, (ts - last) / 1000));
     last = ts;
+    if (S.paused) return;  // 冻结计时、热量积累、冷却回落、电流光点和提示动画
     S.anim += dt;
     if (S.toastT > 0) S.toastT = Math.max(0, S.toastT - dt);
     var cooling = false, forceUI = false;
