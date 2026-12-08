@@ -1666,6 +1666,9 @@ import * as THREE from './assets/optics-three.min.js';
     $('roU').textContent=format(state.u);
     $('roV').textContent=state.screenRemoved?'已撤去':format(state.sd);
     $('roV').className=info.crisp?'hi ok':'hi';
+    // 折叠态只露出这一行：把最常看的两个量直接写进标题条，不展开也能读数。
+    const sum=$('roSummary');
+    if(sum)sum.textContent=`u ${format(state.u)} · v ${state.screenRemoved?'已撤去':format(state.sd)}`;
     // 像点相对屏心的位置：三心同高时就是「居中」；升降任一件器材，这里立刻读出一个偏移量，
     // 而且偏移量跟屏上看到的位置完全同步 —— 这就是"上下移动器材会怎样"的定量答案。
     if(!Number.isFinite(info.imgY)||state.screenRemoved){
@@ -2165,6 +2168,22 @@ import * as THREE from './assets/optics-three.min.js';
   }
   document.addEventListener('fullscreenchange',onFsChange);
   document.addEventListener('webkitfullscreenchange',onFsChange);
+
+  // ===== 左上角信息卡：默认折叠，点标题展开 =====
+  // 两块（操作提示 / 刻度读数）都常驻在舞台左上，展开时会把光具座左段和器材压住。
+  // 这里只切一个 class：折叠不改任何光学量，展开时看到的就是当前实时值。
+  for(const [btnId,boxId] of [['scaleHintToggle','scaleHint'],['readoutToggle','readout']]){
+    const btn=$(btnId),box=$(boxId);
+    if(!btn||!box)continue;
+    btn.addEventListener('click',e=>{
+      e.stopPropagation();
+      const open=!box.classList.contains('open');
+      box.classList.toggle('open',open);
+      btn.setAttribute('aria-expanded',open?'true':'false');
+    });
+    // 卡片压在画布上方：指针事件不能漏到舞台，否则点一下就被当成「开始拖场景」
+    box.addEventListener('pointerdown',e=>e.stopPropagation());
+  }
 
   // ===== 参数面板：可折叠，就住在实验画面里 =====
   // 参数多、又要和画面放一起，所以做成【默认收起】的浮层：收起时只剩一颗小药丸（不遮画面），
