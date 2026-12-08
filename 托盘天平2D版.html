@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>托盘天平2D版 · 测量小石块的密度</title>
+<style>
+:root{color-scheme:dark;--bg:#343941;--floor:#1d1c23;--panel:rgba(20,22,27,.94);--line:rgba(255,255,255,.13);--text:#e8e9eb;--muted:#a9adb5;--accent:#e9843d;--green:#78c7ae}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}button,input{font:inherit}button{color:inherit}
+#app{position:relative;width:100%;height:100%;isolation:isolate;background:var(--bg);user-select:none;-webkit-user-select:none}
+#lab{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:default}
+#lab.panning{cursor:grabbing}#lab.drawing{cursor:crosshair}
+.floor{position:absolute;z-index:-1;left:0;right:0;bottom:0;height:10%;background:var(--floor);pointer-events:none}
+.toolbar{position:absolute;left:0;top:0;width:72px;padding:10px 8px 13px;display:flex;flex-direction:column;gap:5px;background:rgba(17,18,21,.91);border-radius:0 0 17px 0;box-shadow:0 7px 22px rgba(0,0,0,.2);z-index:10}
+.tool{position:relative;width:56px;min-height:78px;padding:7px 2px 5px;border:0;background:transparent;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:#d6d7da;cursor:pointer;font-size:14px;line-height:1;transition:.15s}
+.tool:hover{background:rgba(255,255,255,.07)}.tool.active{color:var(--accent);background:rgba(233,132,61,.06)}.tool svg{width:31px;height:31px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.tool span{font-size:14px}.tool.paused{color:#80c9ae}
+.tools-menu{position:absolute;left:72px;top:170px;width:206px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:0 12px 12px 0;z-index:11;box-shadow:0 12px 35px rgba(0,0,0,.25)}
+.tools-menu[hidden]{display:none}.menu-title{font-size:13px;color:var(--muted);margin:0 0 9px}.menu-row{display:flex;gap:7px;margin-top:8px}.menu-row button,.small-btn{border:1px solid var(--line);background:#343840;border-radius:7px;padding:7px 9px;cursor:pointer;font-size:12px;flex:1}.menu-row button:hover,.small-btn:hover{background:#414751}.switch-row{display:flex;align-items:center;justify-content:space-between;color:#d7d9dd;font-size:12px;padding:6px 0}.switch-row input{accent-color:var(--accent)}
+.task-chip{position:absolute;left:86px;top:14px;z-index:5;display:flex;align-items:center;gap:9px;padding:8px 12px;background:rgba(25,28,33,.72);border:1px solid rgba(255,255,255,.09);border-radius:10px;color:#d9dce0;font-size:12px;pointer-events:none;backdrop-filter:blur(8px)}
+.task-chip b{font-weight:600;color:#fff}.state-dot{width:7px;height:7px;border-radius:50%;background:#dda45f;box-shadow:0 0 0 4px rgba(221,164,95,.1)}.state-dot.ok{background:var(--green);box-shadow:0 0 0 4px rgba(120,199,174,.12)}
+.props{position:absolute;right:18px;top:16px;width:260px;z-index:7;color:#d4d6da;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.2)}
+.props[hidden]{display:none}.props h2{font-size:20px;font-weight:500;margin:0 0 12px}.prop-line{font-size:14px;line-height:1.9;color:#bec2c8}.prop-line b{font-weight:500;color:#e7e9ec}.prop-actions{display:flex;gap:7px;margin-top:12px;pointer-events:auto}.prop-actions button{border:1px solid var(--line);background:rgba(24,26,31,.88);padding:6px 10px;border-radius:7px;font-size:12px;cursor:pointer}.prop-actions button:hover{background:#454a53}
+.param-form{margin-top:12px;padding:11px;background:rgba(20,22,27,.92);border:1px solid var(--line);border-radius:10px;pointer-events:auto;text-shadow:none}.param-form label{display:block;font-size:12px;margin:7px 0}.param-form input{width:100%;margin-top:4px;padding:6px 8px;border-radius:6px;border:1px solid #5a606a;background:#25292f;color:#fff}.param-form .menu-row{margin-top:10px}
+.bottom-help{position:absolute;left:86px;top:112px;bottom:auto;transform:none;z-index:5;max-width:calc(100% - 410px);padding:8px 13px;border-radius:9px;background:rgba(20,21,25,.68);border:1px solid rgba(255,255,255,.06);font-size:12px;color:#aeb3ba;white-space:normal;pointer-events:none}
+.bottom-help b{color:#e2e4e7;font-weight:500}
+.zoom{position:absolute;right:28px;bottom:25px;z-index:12;height:48px;display:flex;align-items:center;background:rgba(17,18,21,.91);border:1px solid rgba(255,255,255,.1);border-radius:11px;box-shadow:0 6px 20px rgba(0,0,0,.18);overflow:visible}
+.zoom button{height:100%;border:0;background:transparent;cursor:pointer;color:#dfe1e4}.zoom button:hover{background:rgba(255,255,255,.06)}#center-btn{width:48px;border-right:1px solid var(--line);font-size:22px}.zoom-input{width:72px;text-align:center;color:#f2f2f3;font-size:15px;background:transparent;border:0;outline:0}#zoom-toggle{width:38px;font-size:15px}.zoom-list{position:absolute;right:0;bottom:53px;width:112px;padding:6px;background:rgba(17,18,21,.97);border-radius:9px;border:1px solid var(--line);box-shadow:0 8px 25px rgba(0,0,0,.3)}.zoom-list[hidden]{display:none}.zoom-list button{display:block;width:100%;height:35px;border-radius:5px;font-size:13px}
+.record-fab{position:absolute;left:86px;top:68px;z-index:9;border:1px solid rgba(255,255,255,.13);background:rgba(21,23,27,.9);border-radius:10px;padding:11px 15px;color:#e2e4e7;font-size:13px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.16)}.record-fab:hover{background:#30343b}
+.draw-clear{position:absolute;left:86px;top:158px;z-index:8;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:7px 11px;font-size:12px;cursor:pointer}.draw-clear[hidden]{display:none}
+.toast{position:absolute;left:50%;top:74px;transform:translate(-50%,-8px);z-index:30;padding:10px 16px;border-radius:9px;background:rgba(18,20,24,.95);border:1px solid rgba(255,255,255,.13);box-shadow:0 9px 30px rgba(0,0,0,.28);color:#f2f3f4;font-size:13px;opacity:0;pointer-events:none;transition:.18s;max-width:min(560px,88vw);text-align:center}.toast.show{opacity:1;transform:translate(-50%,0)}.toast.good{border-color:rgba(120,199,174,.55);color:#c9f2e3}.toast.warn{border-color:rgba(233,167,82,.55);color:#ffe2b8}
+.record-panel{position:absolute;left:22px;bottom:82px;width:380px;max-height:calc(100% - 125px);overflow:auto;z-index:20;padding:17px;background:rgba(23,25,30,.97);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.38);user-select:text}.record-panel[hidden]{display:none}.record-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.record-head h2{font-size:17px;margin:0}.record-head button{border:0;background:transparent;color:#aeb2b8;font-size:21px;cursor:pointer}.record-intro{font-size:12px;line-height:1.7;color:#aeb3bb;margin:0 0 12px}.record-section{padding:11px 0;border-top:1px solid var(--line)}.record-section h3{font-size:13px;margin:0 0 8px;color:#e2e4e7}.record-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.record-field{font-size:11px;color:#9fa5ad}.record-field input{display:block;width:100%;margin-top:4px;padding:8px;border-radius:7px;border:1px solid #515761;background:#2c3138;color:#fff;font-size:14px}.record-actions{display:flex;gap:7px;margin-top:9px}.record-actions button{flex:1;border:1px solid #515761;background:#383e47;border-radius:7px;padding:7px 5px;font-size:11px;cursor:pointer}.record-actions button:hover{background:#454c56}.density-result{padding:11px;border-radius:9px;background:#2b3137;color:#c4c9cf;font-size:13px;line-height:1.8}.density-result b{color:#a9e3cf;font-size:19px}.record-table{width:100%;border-collapse:collapse;font-size:11px;color:#c5cad0}.record-table td,.record-table th{padding:6px 4px;border:1px solid #4c5159;text-align:center}.record-table th{color:#949ba4;font-weight:400}.record-foot{font-size:11px;color:#8f969f;line-height:1.65;margin:10px 0 0}
+#draw-layer{pointer-events:none}.annotation{fill:none;stroke:#ef9b63;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.object{cursor:grab}.object.dragging{cursor:grabbing}.interactive{pointer-events:all}.selected-outline{fill:none;stroke:#77bff0;stroke-width:1.5;stroke-dasharray:5 4;pointer-events:none}.pan-hot{fill:transparent;pointer-events:none}.water-label{font-size:13px;fill:#e8eaec}.scale-text{font-family:Arial,sans-serif;fill:#24272a}.no-select{user-select:none;pointer-events:none}
+@media(max-width:760px){.toolbar{width:58px;padding-left:4px;padding-right:4px}.tool{width:50px;min-height:65px}.tool svg{width:26px;height:26px}.tool span{font-size:12px}.tools-menu{left:58px;top:145px}.task-chip{left:66px;top:8px;font-size:10px;padding:7px 9px;max-width:calc(100% - 78px)}.props{right:10px;top:105px;width:215px}.props h2{font-size:16px}.prop-line{font-size:12px}.bottom-help{display:none}.zoom{right:12px;bottom:15px}.record-fab{left:66px;top:53px}.record-panel{left:10px;top:96px;bottom:auto;width:min(380px,calc(100% - 20px));max-height:calc(100% - 90px)}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="floor"></div>
+  <svg id="lab" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMax meet" role="img" aria-label="可交互托盘天平和石块密度实验">
+    <defs>
+      <linearGradient id="silver" x1="0" x2="1"><stop offset="0" stop-color="#70767c"/><stop offset=".12" stop-color="#d7dbdc"/><stop offset=".28" stop-color="#fafcfc"/><stop offset=".47" stop-color="#a5aaad"/><stop offset=".7" stop-color="#f1f3f2"/><stop offset="1" stop-color="#777d82"/></linearGradient>
+      <linearGradient id="silverV" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#60666c"/><stop offset=".17" stop-color="#e1e4e5"/><stop offset=".34" stop-color="#fcfdfd"/><stop offset=".58" stop-color="#b4b9bb"/><stop offset=".82" stop-color="#e5e7e7"/><stop offset="1" stop-color="#646a70"/></linearGradient>
+      <linearGradient id="baseGrad" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f1f2ef"/><stop offset=".42" stop-color="#b9bdba"/><stop offset="1" stop-color="#777d7b"/></linearGradient>
+      <linearGradient id="water" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#90b5c2" stop-opacity=".35"/><stop offset=".5" stop-color="#bdd6df" stop-opacity=".52"/><stop offset="1" stop-color="#779cab" stop-opacity=".32"/></linearGradient>
+      <radialGradient id="stoneGrad" cx="35%" cy="25%"><stop stop-color="#b5b4aa"/><stop offset=".5" stop-color="#85867e"/><stop offset="1" stop-color="#51564f"/></radialGradient>
+      <filter id="softShadow" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000" flood-opacity=".3"/></filter>
+      <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#8bd4b9" flood-opacity=".6"/></filter>
+    </defs>
+    <rect x="0" y="0" width="1280" height="650" fill="#343941"/>
+    <rect x="0" y="650" width="1280" height="70" fill="#1d1c23"/>
+    <g id="camera">
+      <g id="world">
+        <g id="balance" class="interactive" data-select="balance">
+          <ellipse cx="640" cy="626" rx="224" ry="12" fill="#15171a" opacity=".18"/>
+          <path d="M370 602 H910 L890 627 H390 Z" fill="url(#baseGrad)" stroke="#4d5355" stroke-width="2"/>
+          <rect x="350" y="594" width="580" height="17" rx="2" fill="url(#silver)" stroke="#515658" stroke-width="2"/>
+          <path d="M622 594 L626 431 H654 L658 594 Z" fill="url(#silverV)" stroke="#585e62" stroke-width="2"/>
+          <rect x="628" y="525" width="24" height="69" fill="url(#silverV)"/>
+          <path d="M617 594 H663 L670 602 H610 Z" fill="#c4c8c6" stroke="#656b6b"/>
+          <path d="M589 298 Q640 275 691 298 L680 332 Q640 318 600 332 Z" fill="#ecece7" stroke="#65696b" stroke-width="2"/>
+          <g id="dial-ticks"></g>
+          <path d="M612 332 Q640 341 668 332" fill="none" stroke="#8c9193"/>
+          <g id="needle"><path d="M640 480 L632 340 L640 300 L648 340 Z" fill="url(#silverV)" stroke="#555b60" stroke-width="1.6"/><path d="M640 475 V315" stroke="#f6f7f6" stroke-width="1.2" opacity=".7"/></g>
+          <g id="pan-supports"></g>
+          <g id="beam" transform="rotate(0 640 480)">
+            <path d="M300 490 H369" stroke="#aeb4b7" stroke-width="3"/><path d="M911 490 H980" stroke="#aeb4b7" stroke-width="3"/>
+            <path d="M300 490 l14 -4 v8 Z M980 490 l-14 -4 v8 Z" fill="#dce0e1" stroke="#666d71"/>
+            <path d="M363 461 H566 L583 470 H697 L714 461 H917 Q934 480 917 499 H714 L697 490 H583 L566 499 H363 Q345 480 363 461 Z" fill="url(#silver)" stroke="#555c60" stroke-width="2"/>
+            <path d="M566 461 L591 446 H613 L625 461 M655 461 L667 446 H689 L714 461" fill="url(#silver)" stroke="#60666a" stroke-width="2"/>
+            <path d="M376 470 H561 M719 470 H904" stroke="#fff" stroke-width="2" opacity=".65"/>
+            <rect x="518" y="470" width="244" height="44" rx="20" fill="#d7d9d5" stroke="#777d7d" stroke-width="1.5"/>
+            <path d="M532 476 H748" stroke="#f9faf7" stroke-width="2" opacity=".8"/>
+            <g id="ruler-ticks"></g>
+            <text x="759" y="505" font-size="11" class="scale-text">5g</text>
+            <g id="left-nut" class="interactive" data-nut="L" tabindex="0" role="slider" aria-label="左平衡螺母">
+              <rect x="-20" y="-25" width="40" height="91" rx="10" fill="url(#silverV)" stroke="#50575c" stroke-width="2"/>
+              <rect x="-15" y="-15" width="30" height="68" rx="8" fill="url(#silverV)"/>
+              <path d="M-11 -7 V43" stroke="#f8f9f9" stroke-width="3" opacity=".65"/>
+              <circle cx="0" cy="17" r="4" fill="#8e9497" stroke="#52595d"/><path d="M-2 17 H2" stroke="#444b50"/>
+              <rect x="-10" y="65" width="20" height="7" rx="2" fill="#abb0b1" stroke="#535a5e"/>
+            </g>
+            <g id="right-nut" class="interactive" data-nut="R" tabindex="0" role="slider" aria-label="右平衡螺母">
+              <rect x="-20" y="-25" width="40" height="91" rx="10" fill="url(#silverV)" stroke="#50575c" stroke-width="2"/>
+              <rect x="-15" y="-15" width="30" height="68" rx="8" fill="url(#silverV)"/>
+              <path d="M-11 -7 V43" stroke="#f8f9f9" stroke-width="3" opacity=".65"/>
+              <circle cx="0" cy="17" r="4" fill="#8e9497" stroke="#52595d"/><path d="M-2 17 H2" stroke="#444b50"/>
+              <rect x="-10" y="65" width="20" height="7" rx="2" fill="#abb0b1" stroke="#535a5e"/>
+            </g>
+            <g id="rider" class="interactive" data-rider tabindex="0" role="slider" aria-label="游码" aria-valuemin="0" aria-valuemax="5" aria-valuenow="1.4">
+              <rect x="-7" y="458" width="32" height="76" fill="transparent" stroke="none"/>
+              <path d="M0 466 H18 V518 H0 V509 H12 V476 H0 Z" fill="#343a3d" stroke="#111517" stroke-width="1.4"/>
+              <path d="M2 468 H15" stroke="#83898b" stroke-width="2"/>
+              <path d="M0 518 L9 527 L18 518" fill="#23282b" stroke="#111517"/>
+            </g>
+          </g>
+          <g id="pans"></g>
+        </g>
+        <g id="cylinder" class="interactive" data-select="cylinder">
+          <ellipse cx="178" cy="648" rx="55" ry="7" fill="#111318" opacity=".25"/>
+          <path d="M135 635 H221 L211 649 H145 Z" fill="#606a70" stroke="#343c42" stroke-width="2"/>
+          <path d="M152 380 H204 L200 625 Q178 635 156 625 Z" fill="#aab7bd" fill-opacity=".08" stroke="#77838a" stroke-width="2"/>
+          <path id="water-body" d="M158 510 H198 L196 620 Q178 627 160 620 Z" fill="url(#water)"/>
+          <path id="water-line" d="M158 510 Q178 505 198 510" fill="none" stroke="#aac6d0" stroke-width="1.4" opacity=".7"/>
+          <path d="M151 380 Q178 374 205 380" fill="none" stroke="#9ba8ae" stroke-width="3"/>
+          <path d="M160 386 L161 618 M197 386 L194 618" stroke="#dbe3e6" stroke-width="1.2" opacity=".28"/>
+          <g id="cylinder-ticks"></g>
+          <text x="178" y="402" text-anchor="middle" font-size="11" fill="#9ba6ac">50mL</text>
+          <text x="178" y="417" text-anchor="middle" font-size="8" fill="#87939a">20℃</text>
+          <text id="water-label" x="218" y="378" class="water-label">30.0mL</text>
+        </g>
+        <g id="shelf" class="interactive" data-select="weightbox">
+          <rect x="955" y="251" width="284" height="8" fill="#d7b685" stroke="#5e5140" stroke-width="1.5"/>
+          <path d="M958 259 V267 H1236 V259" fill="#9a805d" stroke="#554b3e"/>
+        </g>
+        <g id="objects"></g>
+        <g id="selection-layer"></g>
+      </g>
+    </g>
+    <g id="draw-layer"></g>
+  </svg>
+
+  <nav class="toolbar" aria-label="实验工具栏">
+    <button class="tool active" id="hand-btn" title="拖动器材；拖动空白处平移视角">
+      <svg viewBox="0 0 32 32"><path d="M10 16V7a2 2 0 0 1 4 0v7-9a2 2 0 0 1 4 0v9-8a2 2 0 0 1 4 0v9-5a2 2 0 0 1 4 0v10c0 6-3 9-8 9h-2c-3 0-5-2-7-4l-5-6a2 2 0 0 1 3-3l3 3"/></svg><span>挥动</span>
+    </button>
+    <button class="tool" id="draw-btn" title="在画面上标注">
+      <svg viewBox="0 0 32 32"><circle cx="7" cy="7" r="3"/><circle cx="25" cy="7" r="3"/><circle cx="16" cy="25" r="3"/><path d="M9 9l5 13M23 9l-5 13M10 7h12M18 24l9-9"/></svg><span>绘制</span>
+    </button>
+    <button class="tool" id="tools-btn" title="实验设置">
+      <svg viewBox="0 0 32 32"><rect x="4" y="9" width="24" height="18" rx="3"/><path d="M11 9V5h10v4M4 16h24M13 16v4h6v-4"/></svg><span>工具</span>
+    </button>
+    <button class="tool" id="pause-btn" title="暂停物理运动">
+      <svg viewBox="0 0 32 32" id="pause-icon"><circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="5" fill="currentColor" stroke="none"/></svg><span id="pause-text">暂停</span>
+    </button>
+  </nav>
+
+  <div class="tools-menu" id="tools-menu" hidden>
+    <p class="menu-title">实验工具</p>
+    <div class="switch-row"><span>显示操作提示</span><input id="hints-switch" type="checkbox" checked></div>
+    <div class="switch-row"><span>器材碰撞声音</span><input id="sound-switch" type="checkbox" checked></div>
+    <div class="menu-row"><button id="zero-btn">快速调零</button><button id="center-menu-btn">居中视图</button></div>
+    <div class="menu-row"><button id="reset-btn">重置实验</button><button id="clear-draw-btn">清除标注</button></div>
+  </div>
+  <div class="task-chip" id="task-chip"><i class="state-dot" id="state-dot"></i><span><b id="state-title">天平未调零</b> · <span id="state-detail">先把游码归零，再拖动平衡螺母</span></span></div>
+  <aside class="props" id="props" hidden></aside>
+  <div class="bottom-help" id="bottom-help"><b>操作：</b>拖器材到托盘 · 拖游码读数 · 拖两端圆柱调零 · 空白处拖动平移 / 滚轮缩放</div>
+  <button class="draw-clear" id="draw-clear-fab" hidden>清除标注</button>
+  <button class="record-fab" id="record-fab">▤ 实验记录与密度计算</button>
+  <div class="zoom">
+    <button id="center-btn" title="居中并恢复100%">⌖</button>
+    <input class="zoom-input" id="zoom-input" value="100%" inputmode="numeric" aria-label="画布缩放比例">
+    <button id="zoom-toggle" title="选择缩放比例">⌃</button>
+    <div class="zoom-list" id="zoom-list" hidden></div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <section class="record-panel" id="record-panel" hidden aria-label="实验记录">
+    <div class="record-head"><h2>测量小石块的密度</h2><button id="record-close" aria-label="关闭">×</button></div>
+    <p class="record-intro">先测质量，再测体积。平衡时：物体质量＝砝码总质量＋游码示数。量筒分度值 1 mL，读数时视线与凹液面最低处相平。</p>
+    <div class="record-section"><h3>① 小石块质量</h3><div class="record-field">质量 m / g<input id="mass-input" type="number" min="0" step="0.1" placeholder="平衡后填入读数"></div><div class="record-actions"><button id="fill-mass">记录当前天平读数</button><button id="fill-mass-50">选 50 g 石块</button></div></div>
+    <div class="record-section"><h3>② 排水法测体积</h3><div class="record-grid"><label class="record-field">水的体积 V₁ / mL<input id="v1-input" type="number" min="0" max="50" step="0.1"></label><label class="record-field">水＋石块 V₂ / mL<input id="v2-input" type="number" min="0" max="50" step="0.1"></label></div><div class="record-actions"><button id="fill-v1">记录当前量筒初读数</button><button id="fill-v2">记录当前量筒总读数</button></div></div>
+    <div class="record-section"><h3>③ 计算密度</h3><div class="density-result" id="density-result">填写 m、V₁、V₂ 后自动计算<br>ρ＝m / (V₂－V₁)</div></div>
+    <div class="record-section"><table class="record-table"><thead><tr><th>m / g</th><th>V₁ / mL</th><th>V₂ / mL</th><th>V / cm³</th><th>ρ / (g/cm³)</th></tr></thead><tbody><tr id="record-row"><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr></tbody></table></div>
+    <p class="record-foot">注意：先测质量再测体积。石块从水中取出后会沾水，立即称质量会使结果偏大；本实验保留了这一细节。</p>
+  </section>
+</div>
+<script>
+(function(){
+'use strict';
+const NS='http://www.w3.org/2000/svg';
+const $=id=>document.getElementById(id);
+const svg=$('lab'), camera=$('camera'), objectsLayer=$('objects'), pansLayer=$('pans');
+const pivot={x:640,y:480}, RIDER_X=540, RIDER_W=200, STEP=.2, FLOOR=648;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const round=(v,n=3)=>Number(v.toFixed(n));
+const el=(tag,attrs={},text)=>{const n=document.createElementNS(NS,tag);for(const k in attrs)n.setAttribute(k,attrs[k]);if(text!==undefined)n.textContent=text;return n};
+const initialWeights=[
+  {id:'w200',mass:200,x:980,homeX:980,w:39,h:68},{id:'w100a',mass:100,x:1024,homeX:1024,w:35,h:61},{id:'w100b',mass:100,x:1065,homeX:1065,w:35,h:61},{id:'w50',mass:50,x:1104,homeX:1104,w:31,h:54},{id:'w20a',mass:20,x:1138,homeX:1138,w:27,h:48},{id:'w20b',mass:20,x:1168,homeX:1168,w:27,h:48},{id:'w10',mass:10,x:1195,homeX:1195,w:24,h:42},{id:'w5',mass:5,x:1219,homeX:1219,w:21,h:37}
+];
+let weights=[],stones=[],rider=1.4,leftNut=-16,rightNut=6,intrinsic=-.4;
+let angle=0,angularVelocity=0,paused=false,selected=null,activeTool='hand',soundOn=true;
+let cameraState={scale:1,tx:0,ty:0},gesture=null,lastTime=performance.now(),toastTimer=0,audioCtx=null;
+let measuredZero=false,measurementStarted=false,procedureError=false,annotations=[],currentStroke=null;
+function resetData(){
+  weights=initialWeights.map(o=>({...o,type:'weight',name:o.mass+' g 砝码',location:'shelf',y:251,rotation:0,vx:0,vy:0}));
+  stones=[
+    {id:'stone50',type:'stone',name:'小矿石 A',mass:50,density:5,volume:10,shape:0,x:316,y:FLOOR,homeX:316,homeY:FLOOR,location:'floor',rotation:0,wet:false,vx:0,vy:0},
+    {id:'stone30',type:'stone',name:'小矿石 B',mass:30,density:4.3,volume:30/4.3,shape:4,x:386,y:FLOOR,homeX:386,homeY:FLOOR,location:'floor',rotation:0,wet:false,vx:0,vy:0}
+  ];
+  rider=1.4;leftNut=-16;rightNut=6;angle=0;angularVelocity=0;paused=false;selected=null;measuredZero=false;measurementStarted=false;procedureError=false;annotations=[];
+  $('record-panel').hidden=true;$('mass-input').value='';$('v1-input').value='';$('v2-input').value='';
+  updatePauseUI();clearDraw();renderAll();updateDensity();
+}
+function allObjects(){return [...weights,...stones]}
+function getObject(id){return allObjects().find(o=>o.id===id)}
+function massOf(o){return o.mass+(o.type==='stone'&&o.wet&&o.location!=='cylinder'?.2:0)}
+function sumPan(side){return allObjects().filter(o=>o.location===side).reduce((s,o)=>s+massOf(o),0)}
+function weightsTotal(){return allObjects().filter(o=>o.location==='rightPan'&&o.type==='weight').reduce((s,o)=>s+o.mass,0)}
+function torque(){return sumPan('rightPan')+rider-sumPan('leftPan')+.045*(leftNut+rightNut)+intrinsic}
+function isBalanced(){return Math.abs(torque())<=.1&&Math.abs(angle)<.65&&Math.abs(angularVelocity)<.5}
+function isZeroed(){return rider===0&&sumPan('leftPan')===0&&sumPan('rightPan')===0&&Math.abs(torque())<=.1}
+function cylinderVolume(){return 30+stones.filter(s=>s.location==='cylinder').reduce((v,s)=>v+s.volume,0)}
+function createTicks(){
+  const dial=$('dial-ticks');
+  for(let i=-8;i<=8;i++){
+    const a=i*2*Math.PI/180, r1=i===0?177:174,r2=i%2===0?157:163;
+    const x1=640+Math.sin(a)*r1,y1=480-Math.cos(a)*r1,x2=640+Math.sin(a)*r2,y2=480-Math.cos(a)*r2;
+    dial.appendChild(el('line',{x1,y1,x2,y2,stroke:i===0?'#313537':'#c75e61','stroke-width':i===0?2.2:1.4}));
+  }
+  const ruler=$('ruler-ticks');
+  for(let i=0;i<=25;i++){
+    const x=RIDER_X+i*RIDER_W/25,major=i%5===0;
+    ruler.appendChild(el('line',{x1:x,y1:475,x2:x,y2:major?496:487,stroke:'#353a3c','stroke-width':major?1.2:.8}));
+    if(major&&i<25)ruler.appendChild(el('text',{x:x+3,y:508,'font-size':11,'text-anchor':'middle',class:'scale-text'},String(i/5)));
+  }
+  const ticks=$('cylinder-ticks');
+  for(let i=0;i<=50;i++){
+    const y=610-i*3.7,major=i%10===0,mid=i%5===0;
+    ticks.appendChild(el('line',{x1:major?163:mid?169:174,y1:y,x2:190,y2:y,stroke:'#66747c','stroke-width':major?1.3:.8}));
+    if(major&&i>0)ticks.appendChild(el('text',{x:158,y:y+3,'font-size':8,'text-anchor':'end',fill:'#87949b'},String(i)));
+  }
+}
+function weightShape(o){
+  const g=el('g',{'class':'object interactive','data-id':o.id,tabindex:0,role:'button','aria-label':o.mass+'克砝码'});
+  const w=o.w,h=o.h;
+  g.appendChild(el('ellipse',{cx:0,cy:2,rx:w*.57,ry:4,fill:'#111',opacity:.2}));
+  g.appendChild(el('path',{d:`M${-w/2} 0 L${-w*.43} ${-h*.73} Q0 ${-h*.82} ${w*.43} ${-h*.73} L${w/2} 0 Z`,fill:'url(#silverV)',stroke:'#50575b','stroke-width':1.4}));
+  g.appendChild(el('ellipse',{cx:0,cy:-h*.73,rx:w*.43,ry:3.2,fill:'#d7dadd',stroke:'#656c70','stroke-width':1}));
+  g.appendChild(el('rect',{x:-w*.12,y:-h*.88,width:w*.24,height:h*.14,rx:2,fill:'url(#silverV)',stroke:'#5c6367','stroke-width':1}));
+  g.appendChild(el('ellipse',{cx:0,cy:-h*.9,rx:w*.18,ry:3.8,fill:'#c6cccf',stroke:'#596065','stroke-width':1}));
+  g.appendChild(el('path',{d:`M${-w*.25} ${-h*.66} V-5`,stroke:'#fff','stroke-width':2,opacity:.62}));
+  g.appendChild(el('text',{x:0,y:-h*.28,'text-anchor':'middle','font-size':o.mass>=100?10:9,fill:'#343a3e','font-family':'Arial',class:'no-select'},String(o.mass)));
+  g.appendChild(el('text',{x:w*.18,y:-h*.28,'font-size':6,fill:'#454b4e',class:'no-select'},'g'));
+  return g;
+}
+function stoneShape(o){
+  const g=el('g',{'class':'object interactive','data-id':o.id,tabindex:0,role:'button','aria-label':o.name});
+  const path=o.shape===0?'M-23 0 L-20 -13 L-8 -24 L7 -22 L23 -8 L18 -1 Z':'M-17 0 L-20 -23 L-10 -43 L0 -52 L10 -31 L19 -12 L14 0 Z';
+  g.appendChild(el('ellipse',{cx:0,cy:2,rx:o.shape===0?25:19,ry:4,fill:'#111',opacity:.22}));
+  g.appendChild(el('path',{d:path,fill:'url(#stoneGrad)',stroke:'#454b47','stroke-width':1.6}));
+  if(o.shape===0){g.appendChild(el('path',{d:'M-20 -13 L-4 -9 L-8 -24 M-4 -9 L18 -1 M-4 -9 L7 -22',fill:'none',stroke:'#c0c0b6','stroke-width':1,opacity:.55}));}
+  else{g.appendChild(el('path',{d:'M-20 -23 L0 -18 L0 -52 M0 -18 L19 -12 M0 -18 L14 0',fill:'none',stroke:'#b7b8af','stroke-width':1,opacity:.45}));}
+  if(o.wet)g.appendChild(el('path',{d:'M17 -25 C22 -18 22 -14 18 -13 C14 -14 14 -18 17 -25Z',fill:'#8fc5d7',stroke:'#d4eef5','stroke-width':.7}));
+  return g;
+}
+function renderObjects(){
+  objectsLayer.innerHTML='';
+  for(const o of allObjects()){
+    if(o.location==='deleted'||o.location==='cylinder')continue;
+    const g=o.type==='weight'?weightShape(o):stoneShape(o);
+    g.setAttribute('transform',`translate(${o.x} ${o.y}) rotate(${o.rotation||0})`);
+    g.setAttribute('data-location',o.location);
+    g.classList.toggle('dragging',gesture&&gesture.kind==='object'&&gesture.obj===o);
+    objectsLayer.appendChild(g);
+  }
+  for(const s of stones.filter(s=>s.location==='cylinder')){
+    const g=stoneShape(s);g.setAttribute('transform',`translate(${s.x} 625) scale(.72)`);g.dataset.inCylinder='1';g.dataset.location='cylinder';objectsLayer.appendChild(g);
+  }
+  renderSelection();
+}
+function panGeometry(){
+  const a=angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+  function point(x){const dx=x-pivot.x,dy=0;return{x:pivot.x+dx*c-dy*s,y:pivot.y+dx*s+dy*c}}
+  const L=point(400),R=point(880);
+  return {left:{x:L.x,y:L.y-70},right:{x:R.x,y:R.y-70},leftEnd:L,rightEnd:R};
+}
+function renderPans(){
+  const p=panGeometry();pansLayer.innerHTML='';$('pan-supports').innerHTML='';
+  for(const [side,pan,end] of [['left',p.left,p.leftEnd],['right',p.right,p.rightEnd]]){
+    const support=el('g');
+    support.appendChild(el('path',{d:`M${end.x} ${end.y+6} V${pan.y+7}`,stroke:'#656d72','stroke-width':7}));
+    support.appendChild(el('path',{d:`M${end.x-1} ${end.y+3} V${pan.y+7}`,stroke:'#e4e7e7','stroke-width':2,opacity:.8}));
+    $('pan-supports').appendChild(support);
+    const g=el('g',{'data-pan':side});
+    const hot=gesture&&gesture.kind==='object'&&gesture.obj&&pointInPan(gesture.obj.x,gesture.obj.y,side);
+    g.appendChild(el('ellipse',{cx:pan.x,cy:pan.y+7,rx:98,ry:9,fill:'#0c0e10',opacity:.2}));
+    g.appendChild(el('path',{d:`M${pan.x-96} ${pan.y} Q${pan.x} ${pan.y+16} ${pan.x+96} ${pan.y} L${pan.x+92} ${pan.y+8} Q${pan.x} ${pan.y+24} ${pan.x-92} ${pan.y+8} Z`,fill:hot?'#263b35':'#15191c',stroke:hot?'#8bd4b9':'#080a0c','stroke-width':hot?2.5:2,filter:hot?'url(#glow)':'url(#softShadow)'}));
+    g.appendChild(el('path',{d:`M${pan.x-87} ${pan.y+1} Q${pan.x} ${pan.y+9} ${pan.x+87} ${pan.y+1}`,fill:'none',stroke:'#3b4145','stroke-width':2}));
+    pansLayer.appendChild(g);
+  }
+  positionPanObjects(p);
+}
+function positionPanObjects(p){
+  for(const side of ['leftPan','rightPan']){
+    const list=allObjects().filter(o=>o.location===side),pan=side==='leftPan'?p.left:p.right;
+    list.forEach((o,i)=>{const row=Math.floor(i/5),col=i%5,n=Math.min(5,list.length-row*5);o.x=pan.x+(col-(n-1)/2)*39;o.y=pan.y-4-row*43;const node=objectsLayer.querySelector('[data-id="'+o.id+'"]');if(node)node.setAttribute('transform',`translate(${o.x} ${o.y}) rotate(${o.rotation||0})`);});
+  }
+}
+function renderBalance(){
+  $('beam').setAttribute('transform',`rotate(${angle} 640 480)`);
+  $('needle').setAttribute('transform',`rotate(${angle} 640 480)`);
+  $('left-nut').setAttribute('transform',`translate(${360+leftNut} 480)`);
+  $('right-nut').setAttribute('transform',`translate(${920+rightNut} 480)`);
+  $('rider').setAttribute('transform',`translate(${RIDER_X+rider/5*RIDER_W} 0)`);
+  $('rider').setAttribute('aria-valuenow',rider.toFixed(1));
+  $('left-nut').setAttribute('aria-valuenow',leftNut.toFixed(1));$('right-nut').setAttribute('aria-valuenow',rightNut.toFixed(1));
+  renderPans();
+}
+function renderCylinder(){
+  const v=cylinderVolume(),y=610-v*3.7;
+  $('water-body').setAttribute('d',`M158 ${y} H198 L196 620 Q178 627 160 620 Z`);
+  $('water-line').setAttribute('d',`M158 ${y} Q178 ${y-4} 198 ${y}`);
+  $('water-label').setAttribute('y',Math.max(370,y-8));$('water-label').textContent=v.toFixed(1)+'mL';
+}
+function renderSelection(){
+  const layer=$('selection-layer');layer.innerHTML='';if(!selected)return;
+  if(selected==='balance'){
+    layer.appendChild(el('rect',{x:286,y:276,width:708,height:365,class:'selected-outline'}));return;
+  }
+  if(selected==='cylinder'){layer.appendChild(el('rect',{x:128,y:367,width:100,height:287,class:'selected-outline'}));return;}
+  if(selected==='weightbox'){layer.appendChild(el('rect',{x:945,y:173,width:302,height:99,class:'selected-outline'}));return;}
+  const o=getObject(selected);if(!o||o.location==='deleted')return;
+  const w=o.type==='weight'?o.w+18:60,h=o.type==='weight'?o.h+22:65;
+  const y=o.location==='cylinder'?625:o.y;
+  layer.appendChild(el('rect',{x:o.x-w/2,y:y-h,width:w,height:h+8,class:'selected-outline',transform:`rotate(${o.rotation||0} ${o.x} ${y})`}));
+}
+function renderAll(){renderBalance();renderCylinder();renderObjects();updateStatus();updateProps()}
+function updateStatus(){
+  svg.dataset.stateRider=rider.toFixed(1);svg.dataset.torque=torque().toFixed(3);svg.dataset.angle=angle.toFixed(3);svg.dataset.balanced=String(isBalanced());svg.dataset.zeroed=String(isZeroed());svg.dataset.volume=cylinderVolume().toFixed(1);svg.dataset.paused=String(paused);svg.dataset.reading=(weightsTotal()+rider).toFixed(1);
+  const dot=$('state-dot'),title=$('state-title'),detail=$('state-detail');
+  const zero=isZeroed(),bal=isBalanced(),right=sumPan('rightPan')+rider,left=sumPan('leftPan');
+  if(zero){measuredZero=true;}
+  if(left>0||right>rider+0.0001)measurementStarted=true;
+  dot.classList.toggle('ok',bal);
+  if(sumPan('leftPan')>100||right>100){title.textContent='已超过天平量程';detail.textContent='量程 100 g，请减轻载荷';}
+  else if(bal&&(left>0||weightsTotal()>0)){title.textContent='天平平衡 · 可以读数';detail.textContent=`砝码 ${weightsTotal()} g + 游码 ${rider.toFixed(1)} g = ${(weightsTotal()+rider).toFixed(1)} g`;}
+  else if(left>0||weightsTotal()>0){title.textContent=torque()>0?'测量中 · 右盘较重':'测量中 · 左盘较重';detail.textContent=torque()>0?'减少砝码，或将游码向左移动':'由大到小加砝码，再移动游码';}
+  else if(zero){title.textContent='空载平衡';detail.textContent='调零完成，可放入小石块和砝码';}
+  else{title.textContent='天平未调零';detail.textContent=rider!==0?'先把游码拨到零刻线':'拖动平衡螺母，让指针稳定指中央';}
+}
+function selectThing(id){selected=id;renderSelection();updateProps()}
+function updateProps(){
+  const box=$('props');if(!selected){box.hidden=true;box.innerHTML='';return}box.hidden=false;
+  if(selected==='balance'){
+    box.innerHTML='<h2>天平</h2><div class="prop-line">最小分度值: <b>0.2 g</b></div><div class="prop-line">量程: <b>100 g</b></div><div class="prop-line">游码示数: <b>'+rider.toFixed(1)+' g</b></div><div class="prop-actions"><button data-action="rider-zero">游码归零</button><button data-action="zero">快速调零</button></div>';
+  }else if(selected==='cylinder'){
+    box.innerHTML='<h2>量筒</h2><div class="prop-line">量程: <b>50 mL</b></div><div class="prop-line">分度值: <b>1 mL</b></div><div class="prop-line">当前示数: <b>'+cylinderVolume().toFixed(1)+' mL</b></div><div class="prop-actions"><button data-action="fill-v1">记为 V₁</button><button data-action="fill-v2">记为 V₂</button></div>';
+  }else if(selected==='weightbox'){
+    box.innerHTML='<h2>砝码箱</h2><div class="prop-line">200 / 100 / 100 / 50 / 20 / 20 / 10 / 5 g</div><div class="prop-line">拖出砝码，松手后自由落下</div><div class="prop-actions"><button data-action="return-weights">砝码全部归盒</button></div>';
+  }else{
+    const o=getObject(selected);if(!o){box.hidden=true;return}
+    if(o.type==='weight')box.innerHTML='<h2>砝码</h2><div class="prop-line">质量: <b>'+o.mass+'.0 g</b></div><div class="prop-line">位置: '+locationName(o)+'</div><div class="prop-actions"><button data-action="rotate">旋转</button><button data-action="return-object">放回砝码盒</button><button data-action="delete">删除</button></div>';
+    else box.innerHTML='<h2>'+o.name+'</h2><div class="prop-line">质量: <b>'+o.mass.toFixed(1)+' g</b>'+(o.wet?' <span style="color:#9fd5e4">（已沾水）</span>':'')+'</div><div class="prop-line">密度: <b>'+o.density.toFixed(1)+' g/cm³</b></div><div class="prop-line">体积: <b>'+o.volume.toFixed(1)+' cm³</b></div><div class="prop-actions"><button data-action="rotate">旋转</button><button data-action="params">参数</button><button data-action="delete">删除</button></div>';
+  }
+}
+function locationName(o){return({shelf:'砝码盒',floor:'实验台',leftPan:'左盘',rightPan:'右盘',cylinder:'量筒内',falling:'下落中',drag:'拖动中'})[o.location]||''}
+function showParamForm(o){
+  const box=$('props');box.insertAdjacentHTML('beforeend','<form class="param-form" id="param-form"><b>修改石块参数</b><label>质量 / g<input name="mass" type="number" min="5" max="90" step="0.2" value="'+o.mass+'"></label><label>密度 / (g/cm³)<input name="density" type="number" min="1" max="8" step="0.1" value="'+o.density+'"></label><div class="menu-row"><button type="submit">应用</button><button type="button" data-action="close-params">取消</button></div></form>');
+  $('param-form').addEventListener('submit',e=>{e.preventDefault();const fd=new FormData(e.currentTarget),m=Number(fd.get('mass')),d=Number(fd.get('density'));if(m>=5&&m<=90&&d>=1&&d<=8){o.mass=round(m,1);o.density=round(d,1);o.volume=o.mass/o.density;o.wet=false;selected=null;toast('参数已更新');renderAll();updateDensity()}else toast('质量范围 5～90 g，密度范围 1～8 g/cm³','warn')});
+}
+function toast(msg,type=''){const t=$('toast');t.textContent=msg;t.className='toast show '+type;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.className='toast',2300)}
+function sound(freq=420,duration=.055){if(!soundOn)return;try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();osc.type='sine';osc.frequency.value=freq;gain.gain.setValueAtTime(.035,audioCtx.currentTime);gain.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+duration);osc.connect(gain).connect(audioCtx.destination);osc.start();osc.stop(audioCtx.currentTime+duration)}catch(e){}}
+function worldPoint(e){const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const q=p.matrixTransform(svg.getScreenCTM().inverse());return{x:(q.x-cameraState.tx)/cameraState.scale,y:(q.y-cameraState.ty)/cameraState.scale}}
+function rootPoint(e){const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse())}
+function localBeamPoint(p){const a=-angle*Math.PI/180,dx=p.x-pivot.x,dy=p.y-pivot.y;return{x:pivot.x+dx*Math.cos(a)-dy*Math.sin(a),y:pivot.y+dx*Math.sin(a)+dy*Math.cos(a)}}
+function pointInPan(x,y,side){const pan=side==='leftPan'?panGeometry().left:panGeometry().right;return Math.abs(x-pan.x)<108&&y>pan.y-125&&y<pan.y+30}
+function onPointerDown(e){
+  if(e.button!==undefined&&e.button!==0)return;
+  const target=e.target.closest?e.target.closest('[data-id],[data-rider],[data-nut],[data-select]'):null;
+  const p=worldPoint(e);
+  if(activeTool==='draw'){
+    const rp=rootPoint(e);currentStroke=[rp];gesture={kind:'draw',pointerId:e.pointerId};svg.setPointerCapture(e.pointerId);drawCurrent();e.preventDefault();return;
+  }
+  if(target&&target.dataset.id){
+    const o=getObject(target.dataset.id);if(!o)return;
+    if(o.location==='cylinder'){o.location='drag';o.y=625;}
+    else o.location='drag';
+    selectThing(o.id);gesture={kind:'object',obj:o,pointerId:e.pointerId,dx:o.x-p.x,dy:o.y-p.y,lastX:p.x,lastY:p.y,lastT:performance.now()};svg.setPointerCapture(e.pointerId);e.preventDefault();renderObjects();return;
+  }
+  if(target&&target.hasAttribute('data-rider')){
+    selectThing('balance');const local=localBeamPoint(p);gesture={kind:'rider',pointerId:e.pointerId,offset:local.x-(RIDER_X+rider/5*RIDER_W)};svg.setPointerCapture(e.pointerId);e.preventDefault();return;
+  }
+  if(target&&target.dataset.nut){
+    selectThing('balance');const side=target.dataset.nut,local=localBeamPoint(p);gesture={kind:'nut',side,pointerId:e.pointerId,startX:local.x,startValue:side==='L'?leftNut:rightNut};svg.setPointerCapture(e.pointerId);e.preventDefault();return;
+  }
+  if(target&&target.dataset.select){selectThing(target.dataset.select);return}
+  selectThing(null);gesture={kind:'pan',pointerId:e.pointerId,start:rootPoint(e),tx:cameraState.tx,ty:cameraState.ty};svg.setPointerCapture(e.pointerId);svg.classList.add('panning');e.preventDefault();
+}
+function onPointerMove(e){
+  if(!gesture||gesture.pointerId!==e.pointerId)return;
+  if(gesture.kind==='draw'){const p=rootPoint(e),last=currentStroke[currentStroke.length-1];if(Math.hypot(p.x-last.x,p.y-last.y)>2){currentStroke.push(p);drawCurrent()}return}
+  const p=worldPoint(e);
+  if(gesture.kind==='pan'){const rp=rootPoint(e);cameraState.tx=gesture.tx+rp.x-gesture.start.x;cameraState.ty=gesture.ty+rp.y-gesture.start.y;applyCamera();return}
+  if(gesture.kind==='rider'){moveRider(p,gesture.offset);return}
+  if(gesture.kind==='nut'){
+    const local=localBeamPoint(p),v=clamp(gesture.startValue+local.x-gesture.startX,-30,30);
+    if(gesture.side==='L')leftNut=round(v,1);else rightNut=round(v,1);
+    if(measurementStarted){procedureError=true;toast('测量过程中不应再调平衡螺母','warn');}
+    renderBalance();updateStatus();updateProps();return;
+  }
+  if(gesture.kind==='object'){
+    const o=gesture.obj,now=performance.now(),dt=Math.max(8,now-gesture.lastT);o.vx=(p.x-gesture.lastX)/dt*1000;o.vy=(p.y-gesture.lastY)/dt*1000;gesture.lastX=p.x;gesture.lastY=p.y;gesture.lastT=now;o.x=p.x+gesture.dx;o.y=p.y+gesture.dy;renderObjects();renderPans();return;
+  }
+}
+function onPointerUp(e){
+  if(!gesture||gesture.pointerId!==e.pointerId)return;
+  if(gesture.kind==='draw'){if(currentStroke&&currentStroke.length>1)annotations.push(currentStroke);currentStroke=null;drawAll();}
+  if(gesture.kind==='object')dropObject(gesture.obj);
+  gesture=null;svg.classList.remove('panning');try{svg.releasePointerCapture(e.pointerId)}catch(err){}renderAll();
+}
+function moveRider(p,offset=0){const local=localBeamPoint(p),raw=clamp((local.x-offset-RIDER_X)/RIDER_W*5,0,5);rider=round(Math.round(raw/STEP)*STEP,1);renderBalance();updateStatus();updateProps()}
+function dropObject(o){
+  o.vx=clamp(o.vx,-180,180);o.vy=clamp(o.vy,-80,240);
+  if(o.type==='weight'&&o.x>940&&o.x<1250&&o.y>160&&o.y<320){returnHome(o);return}
+  if(o.type==='stone'&&Math.abs(o.x-178)<65&&o.y>375&&o.y<635){
+    if(cylinderVolume()+o.volume>50){toast('量筒会溢出，请换较小的石块','warn');o.location='falling';}
+    else{o.location='cylinder';o.wet=true;o.x=178+(stones.filter(s=>s.location==='cylinder').length-1)*16;o.vx=o.vy=0;sound(280,.08);toast(o.name+'已浸没，水面上升');}return;
+  }
+  o.location='falling';o.vy=Math.max(30,o.vy);o.vx*=.18;
+}
+function returnHome(o){o.location=o.type==='weight'?'shelf':'floor';o.x=o.homeX;o.y=o.type==='weight'?251:o.homeY;o.rotation=0;o.vx=o.vy=0;sound(330);renderAll()}
+function physics(dt){
+  if(paused)return;
+  const t=torque(),target=clamp(t*1.55,-10,10);
+  const acc=(target-angle)*22-angularVelocity*7.2;angularVelocity+=acc*dt;angle+=angularVelocity*dt;
+  if(Math.abs(angle-target)<.002&&Math.abs(angularVelocity)<.005){angle=target;angularVelocity=0}
+  let changed=false;
+  for(const o of allObjects().filter(o=>o.location==='falling')){
+    o.vy+=760*dt;o.x+=o.vx*dt;o.y+=o.vy*dt;o.vx*=Math.pow(.2,dt);changed=true;
+    for(const side of ['leftPan','rightPan']){
+      const pan=side==='leftPan'?panGeometry().left:panGeometry().right;
+      if(o.vy>0&&Math.abs(o.x-pan.x)<91&&o.y>=pan.y-8&&o.y-o.vy*dt<pan.y+8){o.location=side;o.vx=o.vy=0;sound(o.type==='weight'?520:260);if(o.type==='stone')measurementStarted=true;if(selected===o.id)updateProps();changed=true;break}
+    }
+    if(o.location==='falling'&&o.y>=FLOOR){o.y=FLOOR;o.x=clamp(o.x,90,1240);if(Math.abs(o.vy)>120){o.vy=-o.vy*.16;sound(o.type==='weight'?390:220)}else{o.location='floor';o.vx=o.vy=0;if(selected===o.id)updateProps()}changed=true}
+    if(o.x<20||o.x>1260){o.x=clamp(o.x,20,1260);o.vx*=-.2}
+  }
+  if(changed){renderPans();renderObjects();renderCylinder();updateStatus()}
+}
+function frame(now){const dt=Math.min(.033,(now-lastTime)/1000||.016);lastTime=now;physics(dt);renderBalance();renderSelection();updateStatus();requestAnimationFrame(frame)}
+function applyCamera(){camera.setAttribute('transform',`translate(${cameraState.tx} ${cameraState.ty}) scale(${cameraState.scale})`);$('zoom-input').value=Math.round(cameraState.scale*100)+'%';svg.dataset.zoom=cameraState.scale.toFixed(3);svg.dataset.cameraX=cameraState.tx.toFixed(2);svg.dataset.cameraY=cameraState.ty.toFixed(2)}
+function setZoom(percent,focus){const ns=clamp(percent/100,.4,3),f=focus||{x:640,y:360},wx=(f.x-cameraState.tx)/cameraState.scale,wy=(f.y-cameraState.ty)/cameraState.scale;cameraState.tx=f.x-wx*ns;cameraState.ty=f.y-wy*ns;cameraState.scale=ns;applyCamera()}
+function centerView(){cameraState={scale:1,tx:0,ty:0};applyCamera()}
+function setTool(tool){activeTool=tool;$('hand-btn').classList.toggle('active',tool==='hand');$('draw-btn').classList.toggle('active',tool==='draw');svg.classList.toggle('drawing',tool==='draw');$('draw-clear-fab').hidden=tool!=='draw';if(tool==='draw')toast('在画面空白处拖动即可标注')}
+function drawCurrent(){const layer=$('draw-layer');layer.innerHTML='';drawAll(false);if(currentStroke&&currentStroke.length)layer.appendChild(el('polyline',{points:currentStroke.map(p=>p.x+','+p.y).join(' '),class:'annotation'}))}
+function drawAll(clear=true){const layer=$('draw-layer');if(clear)layer.innerHTML='';for(const pts of annotations)layer.appendChild(el('polyline',{points:pts.map(p=>p.x+','+p.y).join(' '),class:'annotation'}))}
+function clearDraw(){annotations=[];$('draw-layer').innerHTML=''}
+function updatePauseUI(){$('pause-btn').classList.toggle('paused',paused);$('pause-btn').classList.toggle('active',paused);$('pause-text').textContent=paused?'继续':'暂停';$('pause-btn').title=paused?'继续物理运动':'暂停物理运动';$('pause-icon').innerHTML=paused?'<circle cx="16" cy="16" r="13"/><path d="M13 10l9 6-9 6Z" fill="currentColor"/>':'<circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="5" fill="currentColor" stroke="none"/>'}
+function quickZero(){
+  for(const o of allObjects()){if(o.type==='weight')returnHome(o);else if(o.location!=='cylinder'){o.location='floor';o.x=o.homeX;o.y=FLOOR}}
+  rider=0;leftNut=0;rightNut=round(-intrinsic/.045,1);angle=0;angularVelocity=0;measuredZero=true;measurementStarted=false;procedureError=false;toast('已自动完成空载调零','good');renderAll();
+}
+function fillMass(){
+  const leftObjects=allObjects().filter(o=>o.location==='leftPan'),rightObjects=allObjects().filter(o=>o.location==='rightPan');
+  const leftStones=leftObjects.filter(o=>o.type==='stone');
+  if(leftObjects.length!==1||leftStones.length!==1){toast('请只在左盘放一个小石块','warn');return}
+  if(rightObjects.some(o=>o.type!=='weight')){toast('右盘只能放砝码，请取下其他物体','warn');return}
+  if(!isBalanced()){toast('请等指针稳定指向分度盘中央再读数','warn');return}
+  if(!measuredZero){toast('请先完成空载调零，再进行测量','warn');return}
+  if(procedureError){toast('测量中调过平衡螺母，请重新调零后测量','warn');return}
+  if(weightsTotal()<=0){toast('右盘需要放入砝码','warn');return}
+  $('mass-input').value=(weightsTotal()+rider).toFixed(1);updateDensity();toast('质量已记录：'+$('mass-input').value+' g','good');
+}
+function updateDensity(){
+  const m=Number($('mass-input').value),v1=Number($('v1-input').value),v2=Number($('v2-input').value),v=v2-v1;
+  let html='填写 m、V₁、V₂ 后自动计算<br>ρ＝m / (V₂－V₁)',rho='—';
+  if(m>0&&v1>=0&&v2>v1){rho=(m/v).toFixed(2);html='V＝V₂－V₁＝'+v.toFixed(1)+' cm³<br>ρ＝m/V＝<b>'+rho+' g/cm³</b>'}
+  else if(v2>0&&v2<=v1)html='V₂ 应大于 V₁，请检查量筒读数';
+  $('density-result').innerHTML=html;const cells=$('record-row').children;cells[0].textContent=m>0?m.toFixed(1):'—';cells[1].textContent=$('v1-input').value?v1.toFixed(1):'—';cells[2].textContent=$('v2-input').value?v2.toFixed(1):'—';cells[3].textContent=v>0&&$('v2-input').value?v.toFixed(1):'—';cells[4].textContent=rho;
+}
+function propAction(action){
+  if(action==='rider-zero'){rider=0;renderAll();return}if(action==='zero'){quickZero();return}
+  if(action==='fill-v1'){$('v1-input').value=cylinderVolume().toFixed(1);$('record-panel').hidden=false;updateDensity();return}
+  if(action==='fill-v2'){$('v2-input').value=cylinderVolume().toFixed(1);$('record-panel').hidden=false;updateDensity();return}
+  if(action==='return-weights'){weights.forEach(w=>{if(w.location!=='deleted')returnHome(w)});return}
+  const o=getObject(selected);if(!o)return;
+  if(action==='rotate'){o.rotation=((o.rotation||0)+15)%360;renderObjects();sound(300)}
+  if(action==='return-object')returnHome(o);
+  if(action==='delete'){o.location='deleted';selected=null;renderAll();toast('器材已移除，可通过“重置实验”恢复')}
+  if(action==='params')showParamForm(o);
+  if(action==='close-params')updateProps();
+}
+function bindUI(){
+  svg.addEventListener('pointerdown',onPointerDown);svg.addEventListener('pointermove',onPointerMove);svg.addEventListener('pointerup',onPointerUp);svg.addEventListener('pointercancel',onPointerUp);
+  svg.addEventListener('wheel',e=>{e.preventDefault();const p=rootPoint(e);setZoom(cameraState.scale*100*(e.deltaY>0?.92:1.087),p)},{passive:false});
+  $('hand-btn').onclick=()=>setTool('hand');$('draw-btn').onclick=()=>setTool(activeTool==='draw'?'hand':'draw');
+  $('tools-btn').onclick=()=>{$('tools-menu').hidden=!$('tools-menu').hidden;$('tools-btn').classList.toggle('active',!$('tools-menu').hidden)};
+  $('pause-btn').onclick=()=>{paused=!paused;updatePauseUI();toast(paused?'物理运动已暂停，仍可拖放器材':'物理运动已继续')};
+  $('hints-switch').onchange=e=>$('bottom-help').style.display=e.target.checked?'':'none';$('sound-switch').onchange=e=>soundOn=e.target.checked;
+  $('zero-btn').onclick=quickZero;$('reset-btn').onclick=()=>{resetData();centerView();toast('实验已恢复到初始状态')};$('center-menu-btn').onclick=centerView;
+  $('clear-draw-btn').onclick=clearDraw;$('draw-clear-fab').onclick=clearDraw;
+  $('center-btn').onclick=centerView;
+  $('zoom-toggle').onclick=()=>$('zoom-list').hidden=!$('zoom-list').hidden;
+  [50,75,100,125,150,200,250,300].forEach(v=>{const b=document.createElement('button');b.textContent=v+'%';b.onclick=()=>{setZoom(v);$('zoom-list').hidden=true};$('zoom-list').appendChild(b)});
+  $('zoom-input').addEventListener('change',e=>{const v=parseFloat(e.target.value);if(v>=40&&v<=300)setZoom(v);else{$('zoom-input').value=Math.round(cameraState.scale*100)+'%';toast('缩放范围 40%～300%','warn')}});
+  $('record-fab').onclick=()=>$('record-panel').hidden=!$('record-panel').hidden;$('record-close').onclick=()=>$('record-panel').hidden=true;
+  $('fill-mass').onclick=fillMass;$('fill-mass-50').onclick=()=>{$('mass-input').value='50.0';updateDensity()};
+  $('fill-v1').onclick=()=>{$('v1-input').value=cylinderVolume().toFixed(1);updateDensity()};$('fill-v2').onclick=()=>{$('v2-input').value=cylinderVolume().toFixed(1);updateDensity()};
+  ['mass-input','v1-input','v2-input'].forEach(id=>$(id).addEventListener('input',updateDensity));
+  $('props').addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b)propAction(b.dataset.action)});
+  document.addEventListener('keydown',e=>{
+    if(e.target.matches('input'))return;
+    if(e.key==='Escape'){selected=null;activeTool='hand';setTool('hand');$('record-panel').hidden=true;$('tools-menu').hidden=true;renderAll()}
+    if(e.key===' '){e.preventDefault();paused=!paused;updatePauseUI()}
+    if(e.key==='Delete'&&selected&&getObject(selected)){getObject(selected).location='deleted';selected=null;renderAll()}
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+      const d=e.key==='ArrowLeft'?-1:1;if(selected==='balance'){rider=clamp(round(rider+d*.2,1),0,5);renderAll();e.preventDefault()}
+    }
+  });
+}
+createTicks();bindUI();resetData();centerView();requestAnimationFrame(frame);
+window.__lab={
+  getState:()=>({rider,leftNut,rightNut,angle,angularVelocity,torque:torque(),balanced:isBalanced(),zeroed:isZeroed(),paused,selected,zoom:cameraState.scale,cylinderVolume:cylinderVolume(),weights:weights.map(o=>({id:o.id,mass:o.mass,location:o.location,x:o.x,y:o.y})),stones:stones.map(o=>({id:o.id,mass:o.mass,volume:o.volume,wet:o.wet,location:o.location,x:o.x,y:o.y})),weightsTotal:weightsTotal(),reading:weightsTotal()+rider}),
+  project:(x,y)=>{const m=svg.getScreenCTM();const p=svg.createSVGPoint();p.x=x*cameraState.scale+cameraState.tx;p.y=y*cameraState.scale+cameraState.ty;const q=p.matrixTransform(m);return{x:q.x,y:q.y}}
+};
+})();
+</script>
+</body>
+</html>
