@@ -150,6 +150,31 @@ import * as THREE from './assets/optics-three.min.js';
     return { P0, dir, P1, P2, d1, d2 };
   }
 
+  /* 激光笔用的追迹：光线可以【从左往右】也可以【从右往左】——
+     光路可逆就靠它：同一套球面、同一条 Snell 定律，只是先撞哪个面反过来。
+     返回 { hit:false } 表示没碰到镜片（光线直着穿过去）。 */
+  function traceRayDir(P0, dir, L) {
+    const forward = dir.x > 0;
+    const sA = forward ? { c: L.c1, R: L.R1 } : { c: L.c2, R: L.R2 };   // 先撞到的面
+    const sB = forward ? { c: L.c2, R: L.R2 } : { c: L.c1, R: L.R1 };   // 玻璃里再撞到的面
+    const t1 = intersectSphere(P0, dir, sA.c, sA.R);
+    if (t1 === null) return { hit: false, P0, dir };
+    const P1 = P0.clone().addScaledVector(dir, t1);
+    if (Math.hypot(P1.y, P1.z) > L.aperture + 1e-9) return { hit: false, P0, dir };  // 从镜片边上擦过去
+    let N1 = P1.clone().sub(new THREE.Vector3(sA.c, 0, 0)).normalize();
+    if (N1.dot(dir) > 0) N1.negate();
+    const d1 = snell(dir, N1, 1 / N_GLASS);
+    if (!d1) return { hit: false, P0, dir, P1, blocked: true };
+    const t2 = intersectSphere(P1, d1, sB.c, sB.R);
+    if (t2 === null) return { hit: false, P0, dir, P1, blocked: true };
+    const P2 = P1.clone().addScaledVector(d1, t2);
+    let N2 = P2.clone().sub(new THREE.Vector3(sB.c, 0, 0)).normalize();
+    if (N2.dot(d1) > 0) N2.negate();
+    const d2 = snell(d1, N2, N_GLASS);
+    if (!d2) return { hit: false, P0, dir, P1, blocked: true };
+    return { hit: true, P0, dir, P1, P2, d1, d2 };
+  }
+
   // 两条出射光线的交点（都在 xy 平面内）。
   // 🔴 这里【不能】用「全部光线的最小二乘交点」：一束平行光的出射方向彼此只差几度，
   //    法方程 Σ[I − d·dᵀ] 接近奇异，解会跑偏（实测凹透镜虚焦点被算成 +10.6 cm，
@@ -174,6 +199,9 @@ import * as THREE from './assets/optics-three.min.js';
     rayCount: 12, beamRadius: 3.6, beamWanted: 3.6, incidence: 0,
     rayMode: 'all', singleHeight: 2.4,
     showFocal: true, showAxis: true, showVirtual: true, showBeam: true,
+    parallelOn: true,          // 关掉入射平行光，只看激光笔
+    laserVirtual: true,        // 凹透镜时给激光补反向延长线
+    lasers: [], selectedLaser: null, laserSeq: 0,
     yaw: VIEWS.perspective[0], pitch: VIEWS.perspective[1], zoom: 1.0,
     view: 'perspective',   // 当前视角档名（applyView 维护；只此一处写初值）
     records: []
@@ -625,6 +653,7 @@ import * as THREE from './assets/optics-three.min.js';
   function rebuildRays() {
     const L = lens();
     const beamOnly = state.rayMode === 'beam';   // 「只看光柱」档：一条光线都不画
+    const parallelOn = state.parallelOn !== false;   // 关掉平行光：只留激光笔
     clearGroup(rayGroup);
     clearGroup(beamGroup);
     drawn.rays = [];
@@ -632,7 +661,7 @@ import * as THREE from './assets/optics-three.min.js';
 
     // 选要追迹的光线
     let samples;
-    if (beamOnly) {
+    if (!parallelOn || beamOnly) {
       // 「只看光柱」：画面上只剩体积光柱本身。焦点照算（不依赖画了哪几条）。
       samples = [];
     } else if (state.rayMode === 'special') {
@@ -683,7 +712,7 @@ import * as THREE from './assets/optics-three.min.js';
       const rr = Math.abs(t.s.y);
       if (rr > hOuter) hOuter = rr;
     }
-    if (beamOnly) hOuter = state.beamRadius;  // 只看光柱：光锥底面半径就是它
+    if (beamOnly && parallelOn) hOuter = state.beamRadius;  // 只看光柱：光锥底面半径就是它
     if (!(hOuter > hNear + 0.05)) hOuter = hNear;
     const fOuter = focusPair(hOuter) || fNear;
     drawn.focus = fOuter ? { x: fOuter.x, y: fOuter.y, z: 0 } : null;
@@ -702,7 +731,7 @@ import * as THREE from './assets/optics-three.min.js';
     // 画光线（「只看光柱」这一档一条都不画 —— 画面上只剩体积光柱）
     drawn.virtualFocus = null;
     if (!isConvex && drawn.focus) drawn.virtualFocus = { x: drawn.focus.x, y: drawn.focus.y, z: 0 };
-    if (!beamOnly) {
+    if (!beamOnly && parallelOn) {
       for (const t of traced) {
         const { r, s } = t;
         const endX = RAY_X1;
@@ -738,7 +767,7 @@ import * as THREE from './assets/optics-three.min.js';
     /* ---- 体积光柱 ----
        'soft'：和光线一起看，一层淡淡的壳，帮眼睛把「一束光」和「一条线」分开。
        'full'：「只看光柱」的主角 —— 入射光柱 → 会聚光锥 → 过焦点后再张开成发散光锥。 */
-    const beamOn = (state.showBeam && state.rayMode === 'all') || beamOnly;
+    const beamOn = parallelOn && ((state.showBeam && state.rayMode === 'all') || beamOnly);
     if (beamOn) buildBeam(beamOnly ? 'full' : 'soft');
 
     // 焦点标记
@@ -766,6 +795,409 @@ import * as THREE from './assets/optics-three.min.js';
     axisGroup.visible = state.showAxis;
 
     updateReadouts();
+  }
+
+  /* ================= 激光笔 =================
+     一支激光笔 = 一个出光口位置 (x, y) + 一个出射方向 angle + 一个颜色 + 开关。
+     光线照样走【真实追迹】：打到镜面就按 Snell 定律折射两次，没打到就直着穿过去。
+     方向可以是任意角度（从右往左也行）⇒ 「光路可逆」不是画出来的，是算出来的。 */
+  const LASER_COLORS = ['#ff4d4d', '#35f28c', '#4da6ff', '#ffe04d', '#ff6be8', '#f8fafc'];
+  const LASER_BOX = { x0: -29, x1: 33, y0: -5.6, y1: 8.5 };   // 出光口可摆放的范围（cm）
+  const LASER_CLEAR = 2.6;                                     // 不许把激光笔塞进镜片里
+  const laserModelGroup = new THREE.Group(); scene.add(laserModelGroup);
+  const laserBeamGroup = new THREE.Group(); scene.add(laserBeamGroup);
+  const Y_AXIS = new THREE.Vector3(0, 1, 0);
+  const raycaster = new THREE.Raycaster();
+  const pickNdc = new THREE.Vector2();
+  const matProxy = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+  const matLaserBody = mat('#232c36', .55, .45);
+  const matLaserNozzle = mat('#c9d3da', .7, .25);
+  const matLaserSel = new THREE.MeshBasicMaterial({ color: '#22d3ee', transparent: true, opacity: .9, toneMapped: false });
+
+  const laserById = (id) => state.lasers.find((l) => l.id === id) || null;
+  const aimDeg = (x, y, tx, ty) => Math.atan2(ty - y, tx - x) / RAD;
+
+  function clampLaser(l) {
+    l.x = clamp(l.x, LASER_BOX.x0, LASER_BOX.x1);
+    l.y = clamp(l.y, LASER_BOX.y0, LASER_BOX.y1);
+    if (Math.abs(l.x) < LASER_CLEAR) l.x = (l.x >= 0 ? 1 : -1) * LASER_CLEAR;
+    l.angle = ((l.angle + 180) % 360 + 360) % 360 - 180;
+    if (l.angle === -180) l.angle = 180;
+    return l;
+  }
+
+  // 沿 x 轴的圆柱 / 圆台：cx 是圆柱中心，radiusTop 那一端朝 +x
+  function cylX(rTop, rBot, len, cx, material, parent) {
+    const o = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, len, 24), material);
+    o.rotation.z = -Math.PI / 2;
+    o.position.set(cx, 0, 0);
+    parent.add(o);
+    return o;
+  }
+
+  function disposeLaserModel(l) {
+    if (!l.model) return;
+    laserModelGroup.remove(l.model);
+    const shared = new Set([matProxy, matLaserSel, matLaserBody, matLaserNozzle]);
+    l.model.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      const m = o.material;
+      if (m && !shared.has(m)) {
+        if (m.isSpriteMaterial && m.map && m.map !== glowTex) m.map.dispose();
+        m.dispose();
+      }
+    });
+    l.model = null;
+  }
+
+  function buildLaserModel(l) {
+    disposeLaserModel(l);
+    const g = new THREE.Group();
+    const col = new THREE.Color(l.color);
+    const mBand = new THREE.MeshBasicMaterial({ color: col, toneMapped: false });
+    // 光束核心也走透明通道 + 高 renderOrder：画在体积光柱【之后】，颜色才不会被白光冲淡
+    const mCore = new THREE.MeshBasicMaterial({ color: col, transparent: true, toneMapped: false });
+    const mGlow = new THREE.MeshBasicMaterial({
+      color: col, transparent: true, opacity: .32, depthWrite: false,
+      blending: THREE.AdditiveBlending, toneMapped: false
+    });
+    const mGlass = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .55, depthWrite: false, toneMapped: false });
+    const mDash = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .7, depthWrite: false, toneMapped: false });
+    l.mats = { band: mBand, core: mCore, glow: mGlow, glass: mGlass, dash: mDash };
+
+    // 笔身：出光口在局部原点，光朝 +x 射出去
+    cylX(.62, .62, 4.0, -2.5, matLaserBody, g);
+    cylX(.5, .5, .3, -4.65, matLaserNozzle, g);
+    cylX(.66, .66, .4, -1.35, mBand, g);
+    cylX(.3, .62, .5, -.25, matLaserNozzle, g);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(.26, 16, 12), mBand);
+    tip.position.set(.02, 0, 0); g.add(tip);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: col, transparent: true, depthWrite: false, depthTest: false,
+      blending: THREE.AdditiveBlending, opacity: .95
+    }));
+    halo.scale.set(2.8, 2.8, 1); halo.position.set(.15, 0, 0); g.add(halo);
+    // 瞄准环 + 指向箭头：激光关着时也看得出它朝哪边（拖这个环可以转方向）
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(.95, .05, 10, 40), mGlow);
+    ring.rotation.y = Math.PI / 2; g.add(ring);
+    cylX(.05, .05, 1.1, 1.15, mGlow, g);
+    cylX(0, .2, .42, 1.9, mGlow, g);
+    // 选中框
+    const sel = new THREE.Mesh(new THREE.TorusGeometry(1.3, .05, 10, 40), matLaserSel);
+    sel.rotation.y = Math.PI / 2; sel.position.set(-2.5, 0, 0); sel.visible = false; g.add(sel);
+    // 拾取代理（看不见，但点得中 —— 笔身太小，不加代理很难点）
+    const pBody = new THREE.Mesh(new THREE.BoxGeometry(5.4, 2.0, 2.0), matProxy);
+    pBody.position.set(-2.6, 0, 0); pBody.userData = { laserId: l.id, part: 'body' }; g.add(pBody);
+    const pAim = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 10), matProxy);
+    pAim.position.set(1.1, 0, 0); pAim.userData = { laserId: l.id, part: 'aim' }; g.add(pAim);
+    const tag = label('激光' + l.id, l.color, 5.2);
+    tag.position.set(-2.6, 1.55, 0); g.add(tag);
+
+    g.scale.setScalar(1.25);          // 笔身放大一点，好点也好认
+    l.parts = { tip, halo, sel };
+    l.model = g;
+    laserModelGroup.add(g);
+    syncLaserModel(l);
+  }
+
+  function syncLaserModel(l) {
+    if (!l.model) return;
+    l.model.position.set(l.x, l.y, 0);
+    l.model.rotation.z = l.angle * RAD;
+    const on = !!l.on;
+    l.parts.halo.visible = on;
+    l.parts.tip.scale.setScalar(on ? 1.25 : .8);
+    l.parts.sel.visible = state.selectedLaser === l.id;
+  }
+
+  // 光线出画框的位置：沿方向走多远会碰到场景边界
+  function clipT(P, d) {
+    let t = Infinity;
+    if (d.x > 1e-9) t = Math.min(t, (LASER_BOX.x1 + 1.5 - P.x) / d.x);
+    if (d.x < -1e-9) t = Math.min(t, (LASER_BOX.x0 - 1.5 - P.x) / d.x);
+    if (d.y > 1e-9) t = Math.min(t, (LASER_BOX.y1 + 1.0 - P.y) / d.y);
+    if (d.y < -1e-9) t = Math.min(t, (LASER_BOX.y0 - 0.2 - P.y) / d.y);
+    return Number.isFinite(t) && t > 0 ? t : 0;
+  }
+
+  function traceLaser(l) {
+    const a = l.angle * RAD;
+    const dir = new THREE.Vector3(Math.cos(a), Math.sin(a), 0);
+    const P0 = new THREE.Vector3(l.x, l.y, 0);
+    const r = traceRayDir(P0, dir, lens());
+    if (!r.hit) {
+      const P3 = P0.clone().addScaledVector(dir, clipT(P0, dir));
+      return { hit: false, P0, dir, P1: r.P1 || null, blocked: !!r.blocked, P3, outDeg: l.angle };
+    }
+    const P3 = r.P2.clone().addScaledVector(r.d2, clipT(r.P2, r.d2));
+    return {
+      hit: true, P0, dir, P1: r.P1, P2: r.P2, d1: r.d1, d2: r.d2, P3,
+      outDeg: Math.atan2(r.d2.y, r.d2.x) / RAD
+    };
+  }
+
+  function laserBeamSeg(p1, p2, core, glow, k = 1) {
+    const len = p1.distanceTo(p2);
+    if (!(len > 1e-3)) return;
+    const d = p2.clone().sub(p1).multiplyScalar(1 / len);
+    for (const [r, m] of [[.11 * k, core], [.3 * k, glow]]) {
+      if (!m) continue;
+      const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10, 1, true), m);
+      o.position.copy(p1).add(p2).multiplyScalar(.5);
+      o.quaternion.setFromUnitVectors(Y_AXIS, d);
+      o.renderOrder = 10;                       // 画在体积光柱之后，颜色不被冲淡
+      laserBeamGroup.add(o);
+    }
+  }
+
+  // 虚线（反向延长线）：一段一段的小圆柱，比 1px 的线看得清
+  function laserDashSeg(p1, p2, m) {
+    const len = p1.distanceTo(p2);
+    if (!(len > 0.5)) return;
+    const d = p2.clone().sub(p1).multiplyScalar(1 / len);
+    for (let s = 0; s < len; s += 1.25) {
+      const a = p1.clone().addScaledVector(d, s);
+      const b = p1.clone().addScaledVector(d, Math.min(len, s + .7));
+      const o = new THREE.Mesh(new THREE.CylinderGeometry(.055, .055, a.distanceTo(b), 6, 1, true), m);
+      o.position.copy(a).add(b).multiplyScalar(.5);
+      o.quaternion.setFromUnitVectors(Y_AXIS, d);
+      o.renderOrder = 10;                       // 画在体积光柱之后，颜色不被冲淡
+      laserBeamGroup.add(o);
+    }
+  }
+
+  function buildLaserBeams() {
+    while (laserBeamGroup.children.length) {
+      const c = laserBeamGroup.children[0];
+      laserBeamGroup.remove(c);
+      if (c.geometry) c.geometry.dispose();
+    }
+    for (const l of state.lasers) {
+      l.trace = l.on ? traceLaser(l) : null;
+      syncLaserModel(l);
+      if (!l.trace) continue;
+      const t = l.trace;
+      if (!t.hit) {
+        // 没打到镜片：直着穿过去；被镜面挡住（极少见）就画到镜面为止
+        laserBeamSeg(t.P0, t.blocked && t.P1 ? t.P1 : t.P3, l.mats.core, l.mats.glow);
+        continue;
+      }
+      laserBeamSeg(t.P0, t.P1, l.mats.core, l.mats.glow);
+      laserBeamSeg(t.P1, t.P2, l.mats.glass, null, .8);          // 玻璃里那一段
+      laserBeamSeg(t.P2, t.P3, l.mats.core, l.mats.glow);
+      for (const p of [t.P1, t.P2]) {                            // 两次折射的入射点
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(.17, 12, 10), l.mats.core);
+        dot.position.copy(p);
+        dot.renderOrder = 10;
+        laserBeamGroup.add(dot);
+      }
+      if (state.laserVirtual && state.kind === 'concave' && Math.abs(t.d2.x) > 1e-6) {
+        // 凹透镜：出射光向外发散，反向延长线交于入射侧 —— 画成虚线
+        const back = Math.min(14, Math.max(0, (t.P2.x - (LASER_BOX.x0 - 1.5)) / t.d2.x));
+        if (back > 1) laserDashSeg(t.P2, t.P2.clone().addScaledVector(t.d2, -back), l.mats.dash);
+      }
+    }
+  }
+
+  /* 让出射光【平行于主光轴】的入射瞄准点：
+     凸透镜在物侧焦点（x<0），凹透镜在像侧虚焦点（x>0）。数值求，不是抄公式。 */
+  function exitSlope(xF, h) {
+    const dir = new THREE.Vector3(Math.abs(xF), xF < 0 ? h : -h, 0).normalize();
+    if (Math.abs(dir.x) < 1e-6) return null;
+    const P0 = new THREE.Vector3(RAY_X0, h + RAY_X0 * dir.y / dir.x, 0);
+    const r = traceRayDir(P0, dir, lens());
+    return r.hit ? r.d2.y : null;
+  }
+  function parallelAimX(h) {
+    const sgn = state.kind === 'convex' ? -1 : 1;
+    let lo = null, loV = 0, hi = null, hiV = 0, prevX = null, prevV = null;
+    for (let i = 0; i <= 80; i++) {
+      const x = sgn * (0.6 + i * 0.5);
+      const v = exitSlope(x, h);
+      if (v === null) { prevX = null; continue; }
+      if (prevV !== null && (prevV > 0) !== (v > 0)) { lo = prevX; loV = prevV; hi = x; hiV = v; break; }
+      prevX = x; prevV = v;
+    }
+    if (lo === null) return sgn * Math.abs(lens().fTheory);     // 兜底
+    for (let i = 0; i < 40; i++) {
+      const m = (lo + hi) / 2, v = exitSlope(m, h);
+      if (v === null) break;
+      if ((v > 0) === (loV > 0)) { lo = m; loV = v; } else { hi = m; hiV = v; }
+    }
+    return (lo + hi) / 2;
+  }
+
+  function addLaser(o = {}) {
+    const n = (state.laserSeq = (state.laserSeq || 0) + 1);
+    const stagger = [2.4, -2.4, 0, 1.2, -1.2, 3.6];
+    const l = Object.assign({
+      id: n, x: -24, y: stagger[(n - 1) % stagger.length], angle: 0,
+      color: LASER_COLORS[(n - 1) % LASER_COLORS.length],
+      on: false                      // 新加的激光笔默认熄灭：点一下激光灯才发光
+    }, o);
+    clampLaser(l);
+    state.lasers.push(l);
+    state.selectedLaser = l.id;
+    buildLaserModel(l);
+    return l;
+  }
+
+  function removeLaser(id) {
+    const i = state.lasers.findIndex((l) => l.id === id);
+    if (i < 0) return;
+    disposeLaserModel(state.lasers[i]);
+    state.lasers.splice(i, 1);
+    if (state.selectedLaser === id) state.selectedLaser = null;
+  }
+
+  function clearLasers() {
+    state.lasers.forEach(disposeLaserModel);
+    state.lasers = [];
+    state.selectedLaser = null;
+  }
+
+  /* 光路可逆：在【出射光】上放一支反向的激光笔。
+     它的光会原路退回 —— 同一段光路，一支从左往右走，一支从右往左走。 */
+  function reverseLaser(id) {
+    const l = laserById(id);
+    if (!l) return null;
+    if (!l.trace) l.trace = traceLaser(l);
+    const t = l.trace;
+    if (!t || !t.hit) return null;
+    let dist = Math.min(18, Math.max(6, clipT(t.P2, t.d2) * .85));
+    let pos = t.P2.clone().addScaledVector(t.d2, dist);
+    for (let i = 0; i < 20 && Math.abs(pos.x) < LASER_CLEAR; i++) {
+      dist += 1; pos = t.P2.clone().addScaledVector(t.d2, dist);
+    }
+    const used = new Set(state.lasers.map((x) => x.color));
+    const color = LASER_COLORS.find((c) => !used.has(c)) || l.color;
+    return addLaser({
+      x: pos.x, y: pos.y, angle: Math.atan2(-t.d2.y, -t.d2.x) / RAD,
+      color: color === l.color ? LASER_COLORS[(LASER_COLORS.indexOf(l.color) + 1) % LASER_COLORS.length] : color,
+      on: true
+    });
+  }
+
+  function laserPreset(name) {
+    const list = [];
+    if (name === 'parallel') {
+      [-2.4, 0, 2.4].forEach((y) => list.push({ x: -24, y, angle: 0, on: true }));
+    } else if (name === 'center') {
+      list.push({ x: -24, y: 2.6, angle: aimDeg(-24, 2.6, 0, 0), on: true });
+    } else if (name === 'focus' || name === 'reverse') {
+      // 过焦点入射 ⇒ 出射光平行于主光轴；'reverse' 再在出射光上放一支反向激光笔
+      const h = 1.8, xF = parallelAimX(h), x = -20;
+      // 光线要同时过「焦点 (xF, 0)」和「镜面处高度 h」这两点，激光笔就摆在这条线上
+      const y = xF < 0 ? h * (1 - Math.abs(x) / Math.abs(xF)) : h * (1 + Math.abs(x) / Math.abs(xF));
+      list.push({ x, y, angle: aimDeg(x, y, xF, 0), on: true });
+    }
+    clearLasers();
+    list.forEach((o) => addLaser(o));
+    if (name === 'reverse' && state.lasers[0]) reverseLaser(state.lasers[0].id);
+  }
+
+  /* ---------- 画布上的拾取 / 拖拽 ---------- */
+  function pointerPlanePoint(e) {
+    const rect = canvas.getBoundingClientRect();
+    pickNdc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    cameraPosition();
+    camera.updateMatrixWorld();
+    raycaster.setFromCamera(pickNdc, camera);
+    const o = raycaster.ray.origin, d = raycaster.ray.direction;
+    if (Math.abs(d.z) < 1e-6) return null;
+    const t = -o.z / d.z;
+    if (!(t > 0)) return null;
+    return new THREE.Vector3(o.x + t * d.x, o.y + t * d.y, 0);
+  }
+
+  function pickLaser(e) {
+    if (!state.lasers.length) return null;
+    const rect = canvas.getBoundingClientRect();
+    pickNdc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    cameraPosition();
+    camera.updateMatrixWorld();
+    scene.updateMatrixWorld();
+    raycaster.setFromCamera(pickNdc, camera);
+    const hits = raycaster.intersectObjects(laserModelGroup.children, true);
+    for (const h of hits) {
+      const ud = h.object.userData;
+      if (ud && ud.laserId) return { id: ud.laserId, part: ud.part };
+    }
+    return null;
+  }
+
+  function selectLaser(id) {
+    state.selectedLaser = id;
+    state.lasers.forEach(syncLaserModel);
+  }
+
+  /* ---------- 侧栏激光笔面板 ---------- */
+  function renderLaserPanel() {
+    const box = $('laserList');
+    if (!box) return;
+    if (!state.lasers.length) {
+      box.innerHTML = '<div class="laser-empty">还没有激光笔。点「+ 添加激光笔」，再点一下画面里的激光灯，它就发光。</div>';
+      return;
+    }
+    box.innerHTML = state.lasers.map((l) =>
+      '<div class="laser-row" data-id="' + l.id + '">' +
+        '<div class="laser-head">' +
+          '<span class="laser-dot"></span><strong>激光 ' + l.id + '</strong>' +
+          '<span class="laser-btns">' +
+            '<button type="button" data-act="toggle" title="开 / 关这束激光">开关</button>' +
+            '<button type="button" data-act="reverse" title="在这束光的出射光路上放一支反向激光笔（光路可逆）">↔ 反向</button>' +
+            '<button type="button" data-act="remove" title="删除这支激光笔">✕</button>' +
+          '</span>' +
+        '</div>' +
+        '<div class="laser-info"></div>' +
+        '<div class="laser-fields">' +
+          '<label>颜色<input type="color" data-act="color" value="' + l.color + '"><output></output></label>' +
+          '<label>角度<input type="range" data-act="angle" min="-180" max="180" step="1" value="' + l.angle.toFixed(0) + '"><output></output></label>' +
+          '<label>前后<input type="range" data-act="x" min="' + LASER_BOX.x0 + '" max="' + LASER_BOX.x1 + '" step="0.1" value="' + l.x.toFixed(1) + '"><output></output></label>' +
+          '<label>高度<input type="range" data-act="y" min="' + LASER_BOX.y0 + '" max="' + LASER_BOX.y1 + '" step="0.1" value="' + l.y.toFixed(1) + '"><output></output></label>' +
+        '</div>' +
+      '</div>'
+    ).join('');
+    syncLaserPanel();
+  }
+
+  function syncLaserPanel() {
+    const box = $('laserList');
+    if (!box) return;
+    box.querySelectorAll('.laser-row').forEach((row) => {
+      const l = laserById(+row.dataset.id);
+      if (!l) return;
+      row.classList.toggle('sel', state.selectedLaser === l.id);
+      row.classList.toggle('off', !l.on);
+      const dot = row.querySelector('.laser-dot');
+      if (dot) { dot.style.background = l.color; dot.style.color = l.color; }
+      const set = (act, val, text) => {
+        const inp = row.querySelector('input[data-act="' + act + '"]');
+        if (!inp) return;
+        if (act !== 'color' && document.activeElement !== inp) inp.value = val;
+        const out = inp.parentElement.querySelector('output');
+        if (out) out.textContent = text;
+      };
+      set('color', l.color, l.on ? '发光中' : '已熄灭');
+      set('angle', l.angle.toFixed(0), (l.angle >= 0 ? '+' : '') + l.angle.toFixed(0) + '°');
+      set('x', l.x.toFixed(1), l.x.toFixed(1) + ' cm');
+      set('y', l.y.toFixed(1), l.y.toFixed(1) + ' cm');
+      const info = row.querySelector('.laser-info');
+      if (info) {
+        if (!l.on) info.textContent = '已熄灭 · 点激光灯点亮';
+        else if (!l.trace) info.textContent = '';
+        else if (!l.trace.hit) info.textContent = '没打到透镜 · 沿 ' + l.angle.toFixed(0) + '° 直射';
+        else info.textContent = '折射后出射 ' + (l.trace.outDeg >= 0 ? '+' : '') + l.trace.outDeg.toFixed(1) + '°';
+      }
+      const tg = row.querySelector('button[data-act="toggle"]');
+      if (tg) tg.classList.toggle('active', !!l.on);
+    });
+  }
+
+  function refreshLasers() {
+    buildLaserBeams();
+    syncLaserPanel();
+    render();
   }
 
   /* ================= 读数 ================= */
@@ -831,23 +1263,69 @@ import * as THREE from './assets/optics-three.min.js';
     syncBeamRange();          // 光束半径上限跟着焦距走（贴口径的光线追不出来）
     buildLens(lens());
     rebuildRays();
+    buildLaserBeams();        // 透镜或焦距一变，激光笔的光路跟着重算
+    syncLaserPanel();
     render();
   }
 
-  /* ================= 交互：相机 ================= */
-  let dragging = false, prev = null;
+  /* ================= 交互：相机 + 激光笔 ================= */
+  let dragging = false, prev = null, laserDrag = null, downPos = null;
   canvas.addEventListener('pointerdown', (e) => {
-    dragging = true; prev = { x: e.clientX, y: e.clientY };
+    prev = { x: e.clientX, y: e.clientY };
+    downPos = { x: e.clientX, y: e.clientY };
+    const hit = pickLaser(e);
+    if (hit) {
+      // 按在激光笔上：不转相机，改成「点一下开关 / 拖动」
+      const l = laserById(hit.id);
+      const p = pointerPlanePoint(e);
+      laserDrag = {
+        id: hit.id, part: hit.part, moved: false,
+        grab: p ? { dx: l.x - p.x, dy: l.y - p.y } : { dx: 0, dy: 0 }
+      };
+      selectLaser(hit.id);
+      syncLaserPanel();
+      render();
+    } else {
+      dragging = true;
+    }
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    state.yaw += (e.clientX - prev.x) * .006;
-    state.pitch = clamp(state.pitch + (prev.y - e.clientY) * .005, -1.5, 1.5);
-    prev = { x: e.clientX, y: e.clientY };
-    render();
+    if (laserDrag) {
+      if (!laserDrag.moved && Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) < 4) return;
+      laserDrag.moved = true;
+      const l = laserById(laserDrag.id);
+      const p = pointerPlanePoint(e);
+      if (!l || !p) return;
+      if (laserDrag.part === 'aim') l.angle = aimDeg(l.x, l.y, p.x, p.y);   // 拖瞄准环：转方向
+      else { l.x = p.x + laserDrag.grab.dx; l.y = p.y + laserDrag.grab.dy; } // 拖笔身：搬位置
+      clampLaser(l);
+      refreshLasers();
+      return;
+    }
+    if (dragging) {
+      state.yaw += (e.clientX - prev.x) * .006;
+      state.pitch = clamp(state.pitch + (prev.y - e.clientY) * .005, -1.5, 1.5);
+      prev = { x: e.clientX, y: e.clientY };
+      render();
+      return;
+    }
+    // 没按着：悬停时给个手势提示
+    const hit = pickLaser(e);
+    canvas.style.cursor = hit ? (hit.part === 'aim' ? 'crosshair' : 'pointer') : '';
   });
-  const endDrag = (e) => { dragging = false; try { canvas.releasePointerCapture(e.pointerId); } catch (_) {} };
+  const endDrag = (e) => {
+    if (laserDrag) {
+      // 没拖动 ⇒ 这是一次「点击」：切换激光灯开关
+      if (!laserDrag.moved) {
+        const l = laserById(laserDrag.id);
+        if (l) { l.on = !l.on; refreshLasers(); }
+      }
+      laserDrag = null;
+    }
+    dragging = false;
+    try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+  };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
   canvas.addEventListener('wheel', (e) => {
@@ -931,6 +1409,69 @@ import * as THREE from './assets/optics-three.min.js';
     });
   });
 
+  /* ---------- 激光笔面板 ---------- */
+  if ($('parallelOn')) $('parallelOn').addEventListener('change', (e) => { state.parallelOn = e.target.checked; rebuildAll(); });
+  if ($('laserVirtual')) $('laserVirtual').addEventListener('change', (e) => { state.laserVirtual = e.target.checked; refreshLasers(); });
+
+  const addLaserUI = () => { addLaser(); renderLaserPanel(); refreshLasers(); };
+  if ($('addLaser')) $('addLaser').addEventListener('click', addLaserUI);
+  if ($('addLaserStage')) $('addLaserStage').addEventListener('click', addLaserUI);
+  if ($('clearLasers')) $('clearLasers').addEventListener('click', () => { clearLasers(); renderLaserPanel(); refreshLasers(); });
+  if ($('lasersAll')) $('lasersAll').addEventListener('click', () => {
+    if (!state.lasers.length) return;
+    const allOn = state.lasers.every((l) => l.on);
+    state.lasers.forEach((l) => { l.on = !allOn; });
+    refreshLasers();
+  });
+  if ($('laserPresets')) $('laserPresets').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-p]');
+    if (!b) return;
+    laserPreset(b.dataset.p);
+    renderLaserPanel();
+    refreshLasers();
+  });
+
+  if ($('laserList')) {
+    $('laserList').addEventListener('input', (e) => {
+      const row = e.target.closest('.laser-row');
+      if (!row) return;
+      const l = laserById(+row.dataset.id);
+      const act = e.target.dataset.act;
+      if (!l || !act) return;
+      if (act === 'angle') l.angle = +e.target.value;
+      else if (act === 'x') l.x = +e.target.value;
+      else if (act === 'y') l.y = +e.target.value;
+      else if (act === 'color') l.color = e.target.value;
+      else return;
+      clampLaser(l);
+      state.selectedLaser = l.id;
+      if (act === 'color') buildLaserModel(l);      // 颜色变了，笔身色环跟着换
+      refreshLasers();
+    });
+    $('laserList').addEventListener('click', (e) => {
+      const row = e.target.closest('.laser-row');
+      if (!row) return;
+      const l = laserById(+row.dataset.id);
+      if (!l) return;
+      const btn = e.target.closest('button[data-act]');
+      if (!btn) { selectLaser(l.id); syncLaserPanel(); render(); return; }
+      const act = btn.dataset.act;
+      if (act === 'toggle') l.on = !l.on;
+      else if (act === 'remove') { removeLaser(l.id); renderLaserPanel(); refreshLasers(); return; }
+      else if (act === 'reverse') {
+        if (!reverseLaser(l.id)) {
+          const info = $('laserHint');
+          if (info) info.textContent = '这支激光没打到透镜，没有出射光路可以反向放置。';
+          return;
+        }
+        state.selectedLaser = state.lasers[state.lasers.length - 1].id;
+        renderLaserPanel(); refreshLasers(); return;
+      }
+      state.selectedLaser = l.id;
+      refreshLasers();
+    });
+  }
+
   function measure() {
     const mf = drawn.measuredFocal;
     if (!Number.isFinite(mf)) return;
@@ -994,16 +1535,19 @@ import * as THREE from './assets/optics-three.min.js';
     Object.assign(state, {
       kind: 'convex', f: 12, rayCount: 12, beamRadius: 3.6, beamWanted: 3.6, incidence: 0,
       rayMode: 'all', singleHeight: 2.4,
-      showFocal: true, showAxis: true, showVirtual: true, showBeam: true
+      showFocal: true, showAxis: true, showVirtual: true, showBeam: true,
+      parallelOn: true, laserVirtual: true
     });
+    clearLasers();
     applyView('perspective');   // 机位唯一真源（原来自写一遍 VIEWS.perspective）
     $('focalLength').value = 12; $('focalValue').textContent = '12.0 cm';
     $('beamRadius').value = 3.6; $('beamValue').textContent = '3.6 cm';
     $('incidence').value = 0; $('angleValue').textContent = '0°';
     $('singleHeight').value = 2.4; $('singleValue').textContent = '2.4 cm';
-    ['showFocal', 'showAxis', 'showVirtual', 'showBeam'].forEach(id => { $(id).checked = true; });
+    ['showFocal', 'showAxis', 'showVirtual', 'showBeam', 'parallelOn', 'laserVirtual'].forEach(id => { if ($(id)) $(id).checked = true; });
     $('finding').textContent = '平行光穿过透镜后，观察光线是否交于一点。';
     syncLensButtons();
+    renderLaserPanel();
     rebuildAll();
   });
 
@@ -1065,6 +1609,30 @@ import * as THREE from './assets/optics-three.min.js';
     setIncidence: (v) => { state.incidence = v; $('incidence').value = v; $('angleValue').textContent = v.toFixed(0) + '°'; rebuildAll(); },
     setBeamRadius: (v) => { state.beamWanted = v; state.beamRadius = v; $('beamRadius').value = v; $('beamValue').textContent = v.toFixed(1) + ' cm'; rebuildAll(); },
     setRayMode: (m) => { state.rayMode = m; syncLensButtons(); rebuildAll(); },
+    /* ---- 激光笔 ---- */
+    get lasers() {
+      return state.lasers.map((l) => ({
+        id: l.id, x: l.x, y: l.y, angle: l.angle, color: l.color, on: l.on,
+        hit: !!(l.trace && l.trace.hit),
+        outDeg: l.trace ? l.trace.outDeg : null,
+        inDir: l.trace ? l.trace.dir.toArray() : null,
+        outDir: l.trace && l.trace.hit ? l.trace.d2.toArray() : null,
+        pts: l.trace && l.trace.hit ? [l.trace.P1.toArray(), l.trace.P2.toArray()] : null
+      }));
+    },
+    addLaser: (o) => { const l = addLaser(o || {}); renderLaserPanel(); refreshLasers(); return l.id; },
+    setLaser: (id, o) => {
+      const l = laserById(id); if (!l) return false;
+      Object.assign(l, o); clampLaser(l);
+      if (o && o.color) buildLaserModel(l);
+      refreshLasers(); return true;
+    },
+    toggleLaser: (id) => { const l = laserById(id); if (!l) return false; l.on = !l.on; refreshLasers(); return true; },
+    removeLaser: (id) => { removeLaser(id); renderLaserPanel(); refreshLasers(); },
+    clearLasers: () => { clearLasers(); renderLaserPanel(); refreshLasers(); },
+    reverseLaser: (id) => { const n = reverseLaser(id); renderLaserPanel(); refreshLasers(); return n ? n.id : null; },
+    laserPreset: (name) => { laserPreset(name); renderLaserPanel(); refreshLasers(); },
+    parallelAimX: (h) => parallelAimX(h),
     setView: (name) => { if (applyView(name)) render(); },
     measure, recordNow,
     clearRecords: () => { state.records = []; renderRecords(); },
@@ -1116,6 +1684,7 @@ import * as THREE from './assets/optics-three.min.js';
 
   syncLensButtons();
   renderRecords();
+  renderLaserPanel();
   rebuildAll();
   // 首屏尺寸可能还没稳定，补一次
   requestAnimationFrame(() => { render(); });
