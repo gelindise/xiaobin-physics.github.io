@@ -499,7 +499,10 @@ var SW_X = 400, SW_Y = 536;             // 闸刀开关
 var A_X = 620,  A_Y = 464;              // 电流表（接线柱世界 y = 536）
 var RH_X = 850, RH_Y = 510;             // 滑动变阻器
 var BUS_Y = 536;                        // 底部那条水平总线
-var RISER_L = 60, RISER_R = 978;        // 左右两条立线
+// 左右两条立线。左边那条必须落在电源面板【左沿（x = 24）之外】：导线是压在
+// 器材之上画的，立线要是走 x = 60 就会从面板正面穿过去，把电源指示灯和电源
+// 开关都压住。右边那条同理，要落在变阻器右沿之外。
+var RISER_L = 14, RISER_R = 978;
 
 // ============================================================
 // 1. 物理常量：两段金属丝的热模型
@@ -933,19 +936,25 @@ function buildFg() {
     if (!c) return;
     D.drawComponent(f, c, recOf(id));
   });
-  // 接线板上的四个柱子画在【导线之后】，这样导线端头是塞进柱帽底下的，
-  // 而不是压在柱帽上面。
-  ['A', 'B', 'C', 'D'].forEach(function (k) {
-    D.drawBindingPost(f, POST[k].x, POST[k].y, 'pos', 1.12, 0);
-  });
+  // 这一层只放【器材本体】。接线柱不在这里画 —— 导线要压在器材之上，
+  // 柱子必须等导线画完再补（见 render 里的 drawTerminals），否则电源面板
+  // 会把「−」柱到面板右沿那一段导线盖掉，看着就像线没接到柱子上。
   drawStaticReadouts(f);
   drawZoomBadge(f);
 }
 
 // ── 主画布 ───────────────────────────────────────────────
+// 层的顺序照沙盒（电路实验沙盒.html）来，一层都不能颠倒：
+//   背景 → 器材本体 → 导线 → 板上金属丝 → 接线柱（补画）→ 读数框
+// 🔴 导线必须在器材【之上】。反过来画的话，学生电源的面板会把「−」柱到
+//    面板右沿那一段导线盖住，线看着是从面板边上冒出来的 —— 上一版就是这么
+//    画的，被小彬老师一眼看出「开关左端接线柱和电源负极接线柱没连上」。
+//    导线压住器材以后，柱子再由 drawTerminals() 补画回最上层（沙盒的规矩：
+//    接线柱是交互点，不能被导线盖住），线头正好塞进柱帽底下。
 function render() {
   ctx.clearRect(0, 0, W, H);
   ctx.drawImage(bgLayer, 0, 0, W, H);
+  ctx.drawImage(fgLayer, 0, 0, W, H);
   if (results) {
     scene.wires.forEach(function (wr, i) {
       D.drawWire(ctx, pathOf(wr), {
@@ -957,8 +966,17 @@ function render() {
     });
   }
   drawSegs(ctx);
+  // 器材的接线柱：drawComponent 时已经把柱子的规格记在 comp.__posts 上，
+  // 这里按同一份规格在导线之上再画一遍。
+  ['E', 'SW', 'A', 'RH'].forEach(function (id) {
+    var c = byId(id);
+    if (c) D.drawTerminals(ctx, c);
+  });
+  // 接线板上的四个柱子：画在导线和金属丝之后，线头塞进柱帽底下。
+  ['A', 'B', 'C', 'D'].forEach(function (k) {
+    D.drawBindingPost(ctx, POST[k].x, POST[k].y, 'pos', 1.12, 0);
+  });
   drawTempBoxes(ctx);
-  ctx.drawImage(fgLayer, 0, 0, W, H);
 }
 
 var lastT = 0;
