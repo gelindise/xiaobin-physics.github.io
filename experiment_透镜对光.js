@@ -38,6 +38,11 @@ import * as THREE from './assets/optics-three.min.js';
      两式都保证「第二个面永远在第一个面右边」，球面不可能相交。 */
   const EDGE_THICK = 0.10;   // 凸透镜边缘厚度 cm（恒定 ⇒ 两球面永不相交）
   const CENTER_THICK = 0.30; // 凹透镜中心厚度 cm（恒定 ⇒ 中间永远比边缘薄）
+  /* 柱面镜的边缘另给一档更厚的值。球面镜的边缘薄得像刀刃无所谓（正面看是个圆），
+     但柱面镜是一块【方板】，0.1 cm 的边看上去像一片树叶 —— 学生看不出这是一块玻璃。
+     边缘加厚到 0.45 cm 后，中央厚跟着涨到 ~1.7 cm，侧看就是一个敦实的方条。
+     厚度变了，反解出来的 R 会跟着变，焦距仍由 focalOfRadius 自洽地定住。 */
+  const CYL_EDGE_THICK = 0.45;
 
   const sagOf = (R, a) => R - Math.sqrt(Math.max(0, R * R - a * a));
 
@@ -62,8 +67,9 @@ import * as THREE from './assets/optics-three.min.js';
      🔴 凸透镜的 |f|(R) 不是单调的：R 减小时矢高与中央厚度一起涨，到 R* 处 |f| 取最小值，
         再弯下去 |f| 反而回升。只有 R > R* 这一支才是「越弯越短焦」，所以先扫出 R*，
         再在这一支上二分 —— 否则会收敛到错误的一支（凹透镜曾把 |f| = 6 解成 R = 24.5）。 */
-  function radiusForFocal(kind, fAbs, a) {
-    const thick = (R) => kind === 'convex' ? EDGE_THICK + 2 * sagOf(R, a) : CENTER_THICK;
+  function radiusForFocal(kind, fAbs, a, edgeThick) {
+    const eT = edgeThick == null ? EDGE_THICK : edgeThick;
+    const thick = (R) => kind === 'convex' ? eT + 2 * sagOf(R, a) : CENTER_THICK;
     const magOf = (R) => Math.abs(focalOfRadius(kind, R, thick(R)));
     let Rstar = a * 1.0001, fMin = Infinity;
     for (let i = 1; i <= 400; i++) {
@@ -82,19 +88,29 @@ import * as THREE from './assets/optics-three.min.js';
     return (lo + hi) / 2;
   }
 
+  /* 圆柱形透镜（柱面镜）：只在【一个方向】上有曲率。
+     镜面是柱面 x = apex + (R − R·√(1−(y/R)²))，沿 z 方向平移不变 ——
+     所以它只在 y 方向折光，z 方向完全不管。平行光进来，y 方向收拢成一点，
+     z 方向原样不动 ⇒ 聚出来的不是「焦点」，而是沿 z 的一条【焦线】。
+     R、厚度、焦距的算法与球面镜完全一样（柱面的曲率半径就是那一个方向的），
+     区别只在几何形状与法线。 */
   function lensGeom(kind, f) {
+    const eff = kind === 'cyl' ? (state.cylKind || 'convex') : kind;   // 柱面还要分凸/凹
     const a = apertureFor(f);
-    const R = radiusForFocal(kind, Math.abs(f), a);
+    const eT = kind === 'cyl' ? CYL_EDGE_THICK : EDGE_THICK;
+    const R = radiusForFocal(eff, Math.abs(f), a, eT);
     const sag = sagOf(R, a);
-    const d = kind === 'convex' ? EDGE_THICK + 2 * sag : CENTER_THICK;
-    const R1 = kind === 'convex' ? R : -R, R2 = -R1;
+    const d = eff === 'convex' ? eT + 2 * sag : CENTER_THICK;
+    const R1 = eff === 'convex' ? R : -R, R2 = -R1;
     return {
-      kind, R1, R2, R, sag,
+      kind, cyl: eff, shape: kind === 'cyl' ? 'cyl' : 'sph',
+      R1, R2, R, sag,
       apex1: -d / 2, apex2: d / 2,
       c1: -d / 2 + R1, c2: d / 2 + R2,
       d, aperture: a, n: N_GLASS,
-      edgeGap: kind === 'convex' ? d - 2 * sag : d + 2 * sag,   // 边缘处两个面的间距
-      fTheory: focalOfRadius(kind, R, d)
+      zHalf: a,                                                  // 沿柱轴方向的半宽（方形镜片）
+      edgeGap: eff === 'convex' ? d - 2 * sag : d + 2 * sag,   // 边缘处两个面的间距
+      fTheory: focalOfRadius(eff, R, d)
     };
   }
 
@@ -120,6 +136,46 @@ import * as THREE from './assets/optics-three.min.js';
     return null;
   }
 
+  /* 柱面（沿 z 无限延伸）：(x−Cx)² + y² = R²，与 z 无关 ⇒ 二次方程只含 x、y 分量。
+     🔴 这不是「近似」：柱面的定义就是「一条直线沿 z 平移扫出的曲面」，
+        所以 z 分量根本不进方程。光线若有 dz，交点 t 与 dz 无关（t 由 x、y 决定），
+        于是折射后 dz 的分量关系自然被 Snell 定律处理 —— 见 surfaceNormal。 */
+  function intersectCyl(P0, d, Cx, R) {
+    const ex = P0.x - Cx, ey = P0.y;
+    const b = d.x * ex + d.y * ey;
+    const c = ex * ex + ey * ey - R * R;
+    const D = b * b - c;
+    if (D < 0) return null;
+    const sq = Math.sqrt(D);
+    const wantNeg = (-R) < 0;                 // 与球面同一条判据：取镜面所在的那半个曲面
+    const cands = [-b - sq, -b + sq].filter((t) => t > 1e-7).sort((a, b2) => a - b2);
+    for (const t of cands) {
+      const x = P0.x + t * d.x;
+      if ((x - Cx < 0) === wantNeg) return t;
+    }
+    return null;
+  }
+
+  // 统一入口：按镜面形状选交点方程（柱面 / 球面）
+  function surfaceT(P0, dir, Cx, R, shape) {
+    return shape === 'cyl' ? intersectCyl(P0, dir, Cx, R) : intersectSphere(P0, dir, Cx, R);
+  }
+
+  /* 镜面法线。柱面的法线恒在 xy 平面内（z 分量 = 0）——
+     正是这一点让「平行光只在一个方向会聚」在数学上必然成立：
+     N ⊥ z ⇒ Snell 只改变方向里的 x、y 分量比例，dz 保持同一倍数。 */
+  function surfaceNormal(P, Cx, shape) {
+    return shape === 'cyl'
+      ? new THREE.Vector3(P.x - Cx, P.y, 0).normalize()
+      : P.clone().sub(new THREE.Vector3(Cx, 0, 0)).normalize();
+  }
+
+  // 交点是否落在镜片口径内（球面是圆，柱面是矩形）
+  function insideAperture(P, L) {
+    if (L.shape === 'cyl') return Math.abs(P.y) <= L.aperture + 1e-9 && Math.abs(P.z) <= L.zHalf + 1e-9;
+    return Math.hypot(P.y, P.z) <= L.aperture + 1e-9;
+  }
+
   function snell(d, N, eta) {
     const cosi = -N.dot(d);
     const k = 1 - eta * eta * (1 - cosi * cosi);
@@ -130,19 +186,20 @@ import * as THREE from './assets/optics-three.min.js';
 
   // 追迹一条光线：返回 { inSeg, glassSeg, outSeg, P1, P2, d2 } 或 null
   function traceRay(P0, dir, L) {
-    const t1 = intersectSphere(P0, dir, L.c1, L.R1);
+    const shape = L.shape || 'sph';
+    const t1 = surfaceT(P0, dir, L.c1, L.R1, shape);
     if (t1 === null) return null;
     const P1 = P0.clone().addScaledVector(dir, t1);
-    if (Math.hypot(P1.y, P1.z) > L.aperture + 1e-9) return { miss: true, P1 };
-    let N1 = P1.clone().sub(new THREE.Vector3(L.c1, 0, 0)).normalize();
+    if (!insideAperture(P1, L)) return { miss: true, P1 };
+    let N1 = surfaceNormal(P1, L.c1, shape);
     if (N1.dot(dir) > 0) N1.negate();
     const d1 = snell(dir, N1, 1 / N_GLASS);
     if (!d1) return null;
 
-    const t2 = intersectSphere(P1, d1, L.c2, L.R2);
+    const t2 = surfaceT(P1, d1, L.c2, L.R2, shape);
     if (t2 === null) return null;
     const P2 = P1.clone().addScaledVector(d1, t2);
-    let N2 = P2.clone().sub(new THREE.Vector3(L.c2, 0, 0)).normalize();
+    let N2 = surfaceNormal(P2, L.c2, shape);
     if (N2.dot(d1) > 0) N2.negate();
     const d2 = snell(d1, N2, N_GLASS);
     if (!d2) return null;
@@ -151,24 +208,25 @@ import * as THREE from './assets/optics-three.min.js';
   }
 
   /* 激光笔用的追迹：光线可以【从左往右】也可以【从右往左】——
-     光路可逆就靠它：同一套球面、同一条 Snell 定律，只是先撞哪个面反过来。
+     光路可逆就靠它：同一套镜面、同一条 Snell 定律，只是先撞哪个面反过来。
      返回 { hit:false } 表示没碰到镜片（光线直着穿过去）。 */
   function traceRayDir(P0, dir, L) {
+    const shape = L.shape || 'sph';
     const forward = dir.x > 0;
     const sA = forward ? { c: L.c1, R: L.R1 } : { c: L.c2, R: L.R2 };   // 先撞到的面
     const sB = forward ? { c: L.c2, R: L.R2 } : { c: L.c1, R: L.R1 };   // 玻璃里再撞到的面
-    const t1 = intersectSphere(P0, dir, sA.c, sA.R);
+    const t1 = surfaceT(P0, dir, sA.c, sA.R, shape);
     if (t1 === null) return { hit: false, P0, dir };
     const P1 = P0.clone().addScaledVector(dir, t1);
-    if (Math.hypot(P1.y, P1.z) > L.aperture + 1e-9) return { hit: false, P0, dir };  // 从镜片边上擦过去
-    let N1 = P1.clone().sub(new THREE.Vector3(sA.c, 0, 0)).normalize();
+    if (!insideAperture(P1, L)) return { hit: false, P0, dir };  // 从镜片边上擦过去
+    let N1 = surfaceNormal(P1, sA.c, shape);
     if (N1.dot(dir) > 0) N1.negate();
     const d1 = snell(dir, N1, 1 / N_GLASS);
     if (!d1) return { hit: false, P0, dir, P1, blocked: true };
-    const t2 = intersectSphere(P1, d1, sB.c, sB.R);
+    const t2 = surfaceT(P1, d1, sB.c, sB.R, shape);
     if (t2 === null) return { hit: false, P0, dir, P1, blocked: true };
     const P2 = P1.clone().addScaledVector(d1, t2);
-    let N2 = P2.clone().sub(new THREE.Vector3(sB.c, 0, 0)).normalize();
+    let N2 = surfaceNormal(P2, sB.c, shape);
     if (N2.dot(d1) > 0) N2.negate();
     const d2 = snell(d1, N2, N_GLASS);
     if (!d2) return { hit: false, P0, dir, P1, blocked: true };
@@ -196,6 +254,9 @@ import * as THREE from './assets/optics-three.min.js';
   };
   const state = {
     kind: 'convex', f: 12,
+    cylKind: 'convex',         // 圆柱形透镜再分：凸柱面（会聚）/ 凹柱面（发散）
+    showImage: false,          // 成像演示（物点 → 真实追迹 → 像）
+    objectU: 18, objectY: 1.6, // 物点：距透镜 18 cm、偏离主轴 1.6 cm（在 xy 平面内）
     rayCount: 12, beamRadius: 3.6, beamWanted: 3.6, incidence: 0,
     rayMode: 'all', singleHeight: 2.4,
     showFocal: true, showAxis: true, showVirtual: true, showBeam: true,
@@ -207,6 +268,18 @@ import * as THREE from './assets/optics-three.min.js';
     records: []
   };
   const lens = () => lensGeom(state.kind, state.f);
+
+  /* 三种镜片共用同一套追迹与读数：真正决定「会聚还是发散」的是 L.cyl，
+     而不是 state.kind（圆柱形透镜还有凸柱面 / 凹柱面两种）。
+     凡是判断凸凹的地方都必须走这里，否则柱面镜会被当成「凹透镜」——
+     这是最容易埋进去的一类错。 */
+  const isCylLens = (L) => (L || lens()).shape === 'cyl';
+  const isConvexLens = (L) => (L || lens()).cyl !== 'concave';
+  function kindName(L) {
+    const g = L || lens();
+    if (g.shape === 'cyl') return g.cyl === 'convex' ? '凸柱面镜' : '凹柱面镜';
+    return g.kind === 'convex' ? '凸透镜' : '凹透镜';
+  }
 
   /* ================= three.js 场景 ================= */
   let renderer;
@@ -312,17 +385,52 @@ import * as THREE from './assets/optics-three.min.js';
     return g;
   }
 
+  /* 柱面镜的一个表面：把圆弧沿 z 平移扫出来的矩形曲面。
+     y 方向按曲率弯曲，z 方向完全平直 —— 这就是「圆柱」两个字的形状学含义。 */
+  function cylSurfaceGeometry(apex, R, a, zHalf, rings, segs) {
+    const verts = [], idx = [];
+    const xOn = (y) => {
+      const u = Math.min(.9999, Math.abs(y) / Math.abs(R));
+      return (apex + R) - R * Math.sqrt(1 - u * u);
+    };
+    for (let j = 0; j <= rings; j++) {
+      const y = -a + 2 * a * j / rings;
+      const x = xOn(y);
+      for (let i = 0; i <= segs; i++) {
+        verts.push(x, y, -zHalf + 2 * zHalf * i / segs);
+      }
+    }
+    for (let j = 0; j < rings; j++) {
+      for (let i = 0; i < segs; i++) {
+        const n = j * (segs + 1) + i, m = n + segs + 1;
+        idx.push(n, m, n + 1, m, m + 1, n + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    return { geo: g, xOn };
+  }
+
   function buildLens(L) {
     while (lensGroup.children.length) lensGroup.remove(lensGroup.children[0]);
     const rings = 16, segs = 72;
-    const surf = [
-      mesh(lensSurfaceGeometry(L.apex1, L.R1, L.aperture, rings, segs), glassMat, lensGroup),
-      mesh(lensSurfaceGeometry(L.apex2, L.R2, L.aperture, rings, segs), glassMat, lensGroup)
-    ];
+    const isCyl = L.shape === 'cyl';
+    const surf = isCyl
+      ? [
+          mesh(cylSurfaceGeometry(L.apex1, L.R1, L.aperture, L.zHalf, rings, segs).geo, glassMat, lensGroup),
+          mesh(cylSurfaceGeometry(L.apex2, L.R2, L.aperture, L.zHalf, rings, segs).geo, glassMat, lensGroup)
+        ]
+      : [
+          mesh(lensSurfaceGeometry(L.apex1, L.R1, L.aperture, rings, segs), glassMat, lensGroup),
+          mesh(lensSurfaceGeometry(L.apex2, L.R2, L.aperture, rings, segs), glassMat, lensGroup)
+        ];
     /* 🔴 把【实际提交给渲染器的】两个表面几何记进 drawn，供自检断言「透镜实体真的画出去了」。
        原来只断言「画布非底色格占比 > 8%」——光线自己就够 8%，**把镜片整个删掉照样绿**
        （实测：M18 只删第一个表面，第二个还在画 ⇒ 仍全绿，是变异没改到位 + 断言太钝）。
        顶点/三角形从 mesh 自己的 geometry 上量，并确认它真的挂在 lensGroup 上。 */
+    // 顶点 0 是球面的中心（r=0），柱面的中心落在网格正中 —— 别用同一个索引取
+    const centerIdx = isCyl ? (rings / 2) * (segs + 1) + Math.floor(segs / 2) : 0;
     drawn.lensSurfaces = surf.map((m) => {
       const pos = m.geometry.getAttribute('position');
       const bb = new THREE.Box3().setFromBufferAttribute(pos);
@@ -335,26 +443,44 @@ import * as THREE from './assets/optics-three.min.js';
         tris: m.geometry.index ? m.geometry.index.count / 3 : 0,
         xMin: bb.min.x, xMax: bb.max.x,
         rMax: Math.max(bb.max.y, -bb.min.y),
-        // 顶点 0 = 第 0 圈第 0 个（r=0）⇒ 就是顶点处 x；最后一个顶点落在 r = aperture 圈上。
-        // 中心厚 / 边缘厚都由这两个数算 —— 别用包围盒宽度（凹透镜边缘更厚，宽度 ≠ 厚度）。
-        apexX: pos.getX(0),
+        // 中心厚 / 边缘厚都由「中心点的 x」与「边缘点的 x」算 —— 别用包围盒宽度
+        // （凹透镜边缘更厚，宽度 ≠ 厚度）。
+        apexX: pos.getX(centerIdx),
         edgeX: pos.getX(pos.count - 1)
       };
     });
-    // 边缘带：把两个表面在 r = aperture 处的圆环连起来，让镜片看着有厚度
+    // 边缘带：把两个表面在口径边界上连起来，让镜片看着有厚度
     const edge = [], eIdx = [];
-    const xa = (L.apex1 + L.R1) - L.R1 * Math.sqrt(1 - (L.aperture / Math.abs(L.R1)) ** 2);
-    const xb = (L.apex2 + L.R2) - L.R2 * Math.sqrt(1 - (L.aperture / Math.abs(L.R2)) ** 2);
+    const xEdge = (apex, R, y, z) => {
+      const r = isCyl ? Math.abs(y) : Math.hypot(y, z);
+      const u = Math.min(.9999, r / Math.abs(R));
+      return (apex + R) - R * Math.sqrt(1 - u * u);
+    };
+    const loopPts = [];       // 口径边界上的一圈点（柱面是矩形，球面是圆）
+    if (isCyl) {
+      const NB = 16;
+      for (let i = 0; i < NB; i++) loopPts.push([-L.aperture, -L.zHalf + 2 * L.zHalf * i / NB]);
+      for (let i = 0; i < NB; i++) loopPts.push([-L.aperture + 2 * L.aperture * i / NB, L.zHalf]);
+      for (let i = 0; i < NB; i++) loopPts.push([L.aperture, L.zHalf - 2 * L.zHalf * i / NB]);
+      for (let i = 0; i < NB; i++) loopPts.push([L.aperture - 2 * L.aperture * i / NB, -L.zHalf]);
+    } else {
+      for (let i = 0; i < segs; i++) {
+        const a = i * 2 * Math.PI / segs;
+        loopPts.push([L.aperture * Math.cos(a), L.aperture * Math.sin(a)]);
+      }
+    }
+    const xa = xEdge(L.apex1, L.R1, loopPts[0][0], loopPts[0][1]);
+    const xb = xEdge(L.apex2, L.R2, loopPts[0][0], loopPts[0][1]);
     /* 🔴🔴 两个面在边缘处的间距必须恒为正 —— 这是「凸透镜不会被画成凹透镜」的判据。
        从【真正提交渲染的顶点】上量（不是从 L.edgeGap 抄，那样是自证）。 */
     drawn.edgeGap = xb - xa;
     drawn.edgeXA = xa; drawn.edgeXB = xb;
-    for (let i = 0; i <= segs; i++) {
-      const a = i * 2 * Math.PI / segs;
-      edge.push(xa, L.aperture * Math.cos(a), L.aperture * Math.sin(a));
-      edge.push(xb, L.aperture * Math.cos(a), L.aperture * Math.sin(a));
+    for (let i = 0; i <= loopPts.length; i++) {
+      const [y, z] = loopPts[i % loopPts.length];
+      edge.push(xEdge(L.apex1, L.R1, y, z), y, z);
+      edge.push(xEdge(L.apex2, L.R2, y, z), y, z);
     }
-    for (let i = 0; i < segs; i++) {
+    for (let i = 0; i < loopPts.length; i++) {
       const n = i * 2;
       eIdx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
     }
@@ -367,7 +493,9 @@ import * as THREE from './assets/optics-three.min.js';
     stem.rotation.z = 0;
     mesh(new THREE.CylinderGeometry(1.5, 1.9, .7, 28), matDark, lensGroup, 0, -L.aperture - 5.2, 0);
     // 透镜名标签
-    const tag = label(state.kind === 'convex' ? '凸透镜' : '凹透镜', '#bfe9f7', 7.2);
+    const tagText = !isCyl ? (state.kind === 'convex' ? '凸透镜' : '凹透镜')
+      : (L.cyl === 'convex' ? '凸柱面镜' : '凹柱面镜');
+    const tag = label(tagText, '#bfe9f7', 7.2);
     tag.position.set(0, L.aperture + 2.6, 0);
     lensGroup.add(tag);
   }
@@ -582,14 +710,127 @@ import * as THREE from './assets/optics-three.min.js';
     return m;
   }
 
+  /* 两点之间的一根细光管（半径 r）。柱面镜的光柱不是回转体，
+     圆锥壳套不上去，只能用「很多条真实追迹的细管」拼出来 —— 好处是每一根都真的
+     按 Snell 折过，形状天然正确，不会出现「画得对、算得不对」的假象。 */
+  function beamTube(p1, p2, r, hex, op, seg = 10) {
+    const d = p2.clone().sub(p1);
+    const len = d.length();
+    if (!(len > 1e-6)) return null;
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: hex, transparent: true, opacity: op, depthWrite: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+      }));
+    m.position.copy(p1).addScaledVector(d, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+    beamGroup.add(m);
+    return m;
+  }
+
+  /* 柱面镜的出射光柱：一个「矩形截面」的扫掠体。
+     🔴 为什么不是圆锥/圆柱壳：柱面镜的会聚是「y 收、z 不收」。
+        取两条边界光线（y = ±Rb，都在 xy 平面内）真实追迹，得到上、下两条折线；
+        任一截面都是「y 夹在这两条折线之间、z 从 −zH 到 +zH」的矩形。
+        沿 x 把这一族矩形连起来，就是一根真正的光柱 —— 在焦点处它自然压扁成一条线
+        （矩形退化成沿 z 的线段），过了焦点再张开。全程没有一处是照着公式画的。 */
+  function cylBeamShell(Rb, zH, xEnd, hex, op) {
+    const A = rayFromSample(Rb, 0), B = rayFromSample(-Rb, 0);
+    if (!A || A.miss || !A.d2 || !B || B.miss || !B.d2) return null;
+    if (Math.abs(A.d2.x) < 1e-9 || Math.abs(B.d2.x) < 1e-9) return null;
+    const yA = (x) => A.P2.y + A.d2.y * (x - A.P2.x) / A.d2.x;
+    const yB = (x) => B.P2.y + B.d2.y * (x - B.P2.x) / B.d2.x;
+    const x0 = Math.max(A.P2.x, B.P2.x) - 0.02;
+    const NX = 48;
+    const verts = [], idx = [];
+    for (let i = 0; i <= NX; i++) {
+      const x = x0 + (xEnd - x0) * i / NX;
+      const ya = yA(x), yb = yB(x);
+      verts.push(x, ya, zH, x, ya, -zH, x, yb, -zH, x, yb, zH);
+    }
+    for (let i = 0; i < NX; i++) {
+      for (let k = 0; k < 4; k++) {
+        const n0 = i * 4 + k, n1 = i * 4 + (k + 1) % 4;
+        idx.push(n0, n0 + 4, n1, n1, n0 + 4, n1 + 4);
+      }
+    }
+    /* 不做端面封口：光柱在画面右缘是【散开消失在空气里】的，
+       封一个盖子立刻会变成「一个玻璃盒子」—— 之前就踩过这个坑。 */
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+      color: hex, transparent: true, opacity: op, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+    }));
+    beamGroup.add(m);
+    return m;
+  }
+
+  /* 柱面镜的光柱：入射段是一个圆柱（和球面镜一样），出射段是矩形截面的扫掠体。 */
+  function buildBeamCyl(level) {
+    const mul = BEAM_LEVEL[level] || 1;
+    const Rb = state.beamRadius;
+    const L = lens();
+    const a2 = state.incidence * RAD, tanA = Math.tan(a2);
+    const zH = Math.min(L.zHalf, Rb);
+    const f = drawn.focus;
+    drawn.beam = null;
+
+    // ① 入射圆柱
+    const len = Math.abs(RAY_X0), midX = RAY_X0 / 2;
+    for (const s of BEAM_IN) {
+      beamShell(new THREE.CylinderGeometry(Rb * s.k, Rb * s.k, len, 48, 1, true),
+        s.color, s.op * mul, midX, midX * tanA, a2 - Math.PI / 2);
+    }
+
+    /* ② 出射光柱：几层同轴的矩形壳。
+       🔴 只叠 3 层（球面镜那边是 5 层）。柱面的壳是【平面围成的方管】，
+          叠到 5 层时每层的侧面都互相可见，加法混合后会糊成一个「玻璃箱子」，
+          完全没有光的样子。3 层刚好既有体积感、又不至于结壳。
+       凹柱面时把长度收一收：光柱是按 y 线性张开的，放满 31 cm 会摊成一块大板。 */
+    const xEnd = isConvexLens() ? RAY_X1 : Math.min(RAY_X1, 0.8 + 2.0 * Math.abs(L.fTheory));
+    for (const s of [BEAM_OUT[0], BEAM_OUT[2], BEAM_OUT[4]]) {
+      cylBeamShell(Rb * s.k, zH * s.k, xEnd, s.color, s.op * mul * 1.5);
+    }
+
+    if (!f) return;
+    // ③ 焦线：出射光在 y 方向收成一点、z 方向原样铺开 ⇒ 一条沿 z 的亮线
+    const zs = zH;
+    const lineOn = Math.abs(f.x) < 60;
+    if (lineOn) {
+      const p1 = new THREE.Vector3(f.x, f.y, -zs), p2 = new THREE.Vector3(f.x, f.y, zs);
+      beamTube(p1, p2, 0.16, '#ffd884', 0.55 * mul, 8);
+      beamTube(p1, p2, 0.06, '#ffffff', 0.75 * mul, 6);
+      for (const z of [-zs, 0, zs]) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: glowTex, transparent: true, depthWrite: false, depthTest: false,
+          blending: THREE.AdditiveBlending, opacity: (level === 'full' ? 0.9 : 0.5),
+          color: '#fff1c9'
+        }));
+        sp.scale.set(3.4, 3.4, 1);
+        sp.position.set(f.x, f.y, z);
+        beamGroup.add(sp);
+      }
+    }
+    drawn.beam = {
+      apex: [f.x, f.y, 0], base: [0, 0, 0], r: Rb,
+      kind: isConvexLens() ? 'cyl-line' : 'cyl-line-virtual',
+      line: [-zs, zs], level
+    };
+  }
+
   function buildBeam(level) {
     const mul = BEAM_LEVEL[level] || 1;
     const Rb = state.beamRadius;
     const a = state.incidence * RAD, tanA = Math.tan(a);
-    const isConvex = state.kind === 'convex';
+    const isConvex = isConvexLens();
     const f = drawn.focus;
     const SEG = 48;
     drawn.beam = null;
+
+    if (isCylLens()) { buildBeamCyl(level); return; }
 
     // ① 入射圆柱：轴沿 (cos a, sin a, 0)，中心线 y = x·tan a，从 RAY_X0 到镜面
     const len = Math.abs(RAY_X0), midX = RAY_X0 / 2;
@@ -661,7 +902,8 @@ import * as THREE from './assets/optics-three.min.js';
 
     // 选要追迹的光线
     let samples;
-    if (!parallelOn || beamOnly) {
+    // 成像演示时平行光让位：画面里只留「一个物点发出来的一族光线」
+    if (!parallelOn || beamOnly || state.showImage) {
       // 「只看光柱」：画面上只剩体积光柱本身。焦点照算（不依赖画了哪几条）。
       samples = [];
     } else if (state.rayMode === 'special') {
@@ -726,7 +968,7 @@ import * as THREE from './assets/optics-three.min.js';
     // 「焦点位置」读数：黄点（= 实际会聚点）在主光轴上的位置，从透镜中心量起
     drawn.focusPos = drawn.focus ? drawn.focus.x : null;
 
-    const isConvex = state.kind === 'convex';
+    const isConvex = isConvexLens(L);
 
     // 画光线（「只看光柱」这一档一条都不画 —— 画面上只剩体积光柱）
     drawn.virtualFocus = null;
@@ -767,15 +1009,34 @@ import * as THREE from './assets/optics-three.min.js';
     /* ---- 体积光柱 ----
        'soft'：和光线一起看，一层淡淡的壳，帮眼睛把「一束光」和「一条线」分开。
        'full'：「只看光柱」的主角 —— 入射光柱 → 会聚光锥 → 过焦点后再张开成发散光锥。 */
-    const beamOn = parallelOn && ((state.showBeam && state.rayMode === 'all') || beamOnly);
+    // 成像演示打开时让光柱让位：物点发的那一族光才是主角，两套光叠在一起谁都看不清
+    const beamOn = parallelOn && !state.showImage &&
+      ((state.showBeam && state.rayMode === 'all') || beamOnly);
     if (beamOn) buildBeam(beamOnly ? 'full' : 'soft');
 
-    // 焦点标记
+    // 焦点标记（球面镜聚成一个点，柱面镜聚成一条线 —— 这个区别正是本页要讲的东西）
     clearGroup(focalGroup);
     dotA = dotB = labA = labB = null;
+    drawn.focalLine = null;
     if (state.showFocal) {
       const f = drawn.focus;
-      if (f && Math.abs(f.x) < 60) {
+      if (isCylLens(L)) {
+        if (f && Math.abs(f.x) < 60) {
+          const zH = Math.min(L.zHalf, state.beamRadius);
+          const on = isConvex;
+          const rod = mesh(new THREE.CylinderGeometry(.2, .2, 2 * zH, 14, 1, false),
+            new THREE.MeshBasicMaterial({ color: on ? '#fbbf24' : '#a78bfa' }), focalGroup, f.x, f.y, 0);
+          rod.rotation.x = Math.PI / 2;        // 圆柱默认沿 y，转成沿 z —— 焦线是沿柱轴的
+          for (const z of [-zH, zH]) {
+            mesh(new THREE.SphereGeometry(.34, 16, 12),
+              new THREE.MeshBasicMaterial({ color: on ? '#ffd884' : '#c9b2ff' }), focalGroup, f.x, f.y, z);
+          }
+          labA = label(on ? '焦线' : '虚焦线 F′', on ? '#ffd884' : '#c9b2ff', 5.2);
+          labA.position.set(f.x, f.y + 2.3, 0);
+          focalGroup.add(labA);
+          drawn.focalLine = { x: f.x, y: f.y, z0: -zH, z1: zH, len: 2 * zH, virtual: !on };
+        }
+      } else if (f && Math.abs(f.x) < 60) {
         dotA = mesh(dotGeo, isConvex ? dotReal : dotVirt, focalGroup, f.x, f.y, f.z);
         const isV = !isConvex;
         labA = label(isV ? '虚焦点 F′' : '焦点 F', isV ? '#c9b2ff' : '#ffd884', 8.0);
@@ -795,6 +1056,176 @@ import * as THREE from './assets/optics-three.min.js';
     axisGroup.visible = state.showAxis;
 
     updateReadouts();
+  }
+
+  /* ================= 成像演示（物点 → 真实追迹 → 像） =================
+     做法完全按物理来，一个近似公式都不用来「画」像：
+     ① 物点 P0 向镜面口径内的采样点发射 7×5 条光线，每条都走两次 Snell 折射；
+     ② 沿主轴扫一遍，找【所有出射光线在垂直于主轴的截面上分布最窄】的位置 —— 那就是像面；
+     ③ 在像面上把落点画出来：球面镜收成一个点（倒立实像），
+        圆柱形透镜只在 y 方向收、z 方向不收，落点被抹成沿镜轴的一条【线像】。
+     像面位置、放大率、线像长度全部由追迹结果量出来，不是照 1/u+1/v=1/f 反推的。 */
+  const imageGroup = new THREE.Group(); scene.add(imageGroup);
+  const matObj = new THREE.MeshBasicMaterial({ color: '#ffb84d', toneMapped: false });
+  const matImgReal = new THREE.MeshBasicMaterial({ color: '#7ff0ff', toneMapped: false });
+  const matImgVirt = new THREE.MeshBasicMaterial({ color: '#c4b0ff', toneMapped: false });
+  const matObjIn = new THREE.LineBasicMaterial({ color: '#ffcf8a', transparent: true, opacity: .42 });
+  const matObjOut = new THREE.LineBasicMaterial({ color: '#7fe0f5', transparent: true, opacity: .55 });
+
+  function buildImageDemo() {
+    clearGroup(imageGroup);
+    drawn.image = null;
+    if (!state.showImage) return;
+    const L = lens();
+    const u = state.objectU, y0 = state.objectY;
+    const P0 = new THREE.Vector3(-u, y0, 0);
+
+    // ① 从物点向镜面撒光线
+    /* 🔴 只取【近轴】那一圈（口径的 55%），不铺满整个镜面。
+       原因：本页镜片是 f/2 量级的厚透镜，边缘光线球差极大（f = 12 cm 时实测最佳像面
+       比近轴像面近 7 cm 以上）。课本的成像作图与 1/u+1/v=1/f 讲的都是近轴光线，
+       演示若把边缘光线也混进来，量出的像距会跟公式对不上，学生反而更糊涂。
+       采样仍全部走真实追迹 —— 只是【选的这几条】是近轴的，不是拿公式画的。 */
+    const rays = [];
+    const NY = 7, NZ = 5, SAMP = 0.38;
+    for (let i = 0; i < NY; i++) {
+      const fy = NY === 1 ? 0 : (i / (NY - 1)) * 2 - 1;
+      for (let j = 0; j < NZ; j++) {
+        const fz = NZ === 1 ? 0 : (j / (NZ - 1)) * 2 - 1;
+        let ym = fy * SAMP * L.aperture, zm = fz * SAMP * L.zHalf;
+        // 球面是圆口径：把网格点沿径向压进圆内（不是丢掉），两边采样点数才一一对应
+        if (L.shape !== 'cyl') {
+          const r0 = Math.hypot(ym, zm);
+          const lim = SAMP * L.aperture;
+          if (r0 > lim) { const k = lim / r0; ym *= k; zm *= k; }
+        }
+        const M = new THREE.Vector3(0, ym, zm);
+        const r = traceRay(P0, M.clone().sub(P0).normalize(), L);
+        if (r && !r.miss && r.d2 && Math.abs(r.d2.x) > 1e-6) rays.push(r);
+      }
+    }
+    if (rays.length < 3) { setImageResult('这个位置发出的光没能打到镜面。'); return; }
+
+    const yAt = (r, x) => r.P2.y + r.d2.y * (x - r.P2.x) / r.d2.x;
+    const zAt = (r, x) => r.P2.z + r.d2.z * (x - r.P2.x) / r.d2.x;
+    const spreadAt = (x) => {
+      let mn = Infinity, mx = -Infinity;
+      for (const r of rays) { const y = yAt(r, x); if (!Number.isFinite(y)) continue; if (y < mn) mn = y; if (y > mx) mx = y; }
+      return mx - mn;
+    };
+
+    // ② 找最细的截面 = 像面（粗扫 + 精扫；凹面镜的虚像会落在负 x 一侧，所以两侧都扫）
+    let bestX = null, bestS = Infinity;
+    for (let x = -44; x <= 44; x += 0.4) {
+      if (Math.abs(x) < 0.6) continue;                 // 镜片所在的那一层不参与
+      const s = spreadAt(x);
+      if (s < bestS) { bestS = s; bestX = x; }
+    }
+    if (bestX === null) { setImageResult('光线没有会聚的截面。'); return; }
+    for (let k = -25; k <= 25; k++) {
+      const x = bestX + k * 0.016;
+      if (Math.abs(x) < 0.6) continue;
+      const s = spreadAt(x);
+      if (s < bestS) { bestS = s; bestX = x; }
+    }
+    const v = bestX;
+    const outOfView = Math.abs(v) > 45;
+
+    // ③ 像面上的落点
+    const pos = [];
+    let zmin = Infinity, zmax = -Infinity, ysum = 0;
+    for (const r of rays) {
+      const y = yAt(r, v), z = zAt(r, v);
+      if (!Number.isFinite(y) || !Number.isFinite(z)) continue;
+      pos.push(v, y, z);
+      ysum += y;
+      if (z < zmin) zmin = z;
+      if (z > zmax) zmax = z;
+    }
+    const zSpan = zmax - zmin, yMean = ysum / (pos.length / 3);
+    const virtual = v < -0.2;
+    const matImg = virtual ? matImgVirt : matImgReal;
+
+    // ④ 画物点、光线、像
+    const dot = mesh(new THREE.SphereGeometry(.30, 18, 14), matObj, imageGroup, P0.x, P0.y, P0.z);
+    void dot;
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: '#ffd9a0', transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, opacity: .85
+    }));
+    glow.scale.set(3.4, 3.4, 1); glow.position.copy(P0); imageGroup.add(glow);
+    const labO = label('物点', '#ffcf8a', 4.6);
+    labO.position.set(P0.x, P0.y + 1.3, P0.z); imageGroup.add(labO);
+
+    for (const r of rays) {
+      addSeg(imageGroup, P0, r.P1, matObjIn);
+      const P = new THREE.Vector3(v, yAt(r, v), zAt(r, v));
+      if (Number.isFinite(P.y) && Number.isFinite(P.z)) addSeg(imageGroup, r.P2, P, matObjOut);
+    }
+
+    if (pos.length >= 3) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      const pts = new THREE.Points(g, new THREE.PointsMaterial({
+        color: virtual ? '#c4b0ff' : '#aef7ff', size: .34, sizeAttenuation: true,
+        transparent: true, opacity: .95, depthWrite: false, blending: THREE.AdditiveBlending
+      }));
+      imageGroup.add(pts);
+    }
+
+    // 像本身：z 方向摊开就是一条线像，收得住就是一个点像
+    const lineLike = zSpan > 0.45;
+    if (lineLike) {
+      const p1 = new THREE.Vector3(v, yMean, zmin), p2 = new THREE.Vector3(v, yMean, zmax);
+      const rod = mesh(new THREE.CylinderGeometry(.19, .19, Math.max(.2, p2.distanceTo(p1)), 14, 1, false), matImg, imageGroup);
+      rod.position.copy(p1).add(p2).multiplyScalar(.5);
+      rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p2.clone().sub(p1).normalize());
+      // 亮芯：一条细白线压在杆上，远看也是一条「发光的线」
+      const core = mesh(new THREE.CylinderGeometry(.06, .06, Math.max(.2, p2.distanceTo(p1)), 8, 1, false),
+        new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), imageGroup);
+      core.position.copy(rod.position); core.quaternion.copy(rod.quaternion);
+    } else {
+      mesh(new THREE.SphereGeometry(.26, 18, 14), matImg, imageGroup, v, yMean, 0);
+    }
+    // 像上的光晕：像距很远时（f 大、物距不够）像在画面边上，只靠细线根本看不见
+    for (const zz of (lineLike ? [zmin, (zmin + zmax) / 2, zmax] : [0])) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTex, color: virtual ? '#c4b0ff' : '#d8fbff', transparent: true,
+        depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: .8
+      }));
+      sp.scale.set(lineLike ? 2.2 : 3.0, lineLike ? 2.2 : 3.0, 1);
+      sp.position.set(v, yMean, zz);
+      imageGroup.add(sp);
+    }
+    const labI = label(virtual ? '虚像' : (lineLike ? '线像' : '实像'), virtual ? '#c4b0ff' : '#aef7ff', 5.0);
+    labI.position.set(v, yMean + 1.5, lineLike ? zmax : 0);
+    imageGroup.add(labI);
+
+    /* 像面：只留一个很淡的十字记号（原来画整块方框，像一扇门挡在光路上） */
+    const tick = new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(v, yMean - 1.1, 0), new THREE.Vector3(v, yMean + 1.1, 0),
+        new THREE.Vector3(v, yMean, -1.1), new THREE.Vector3(v, yMean, 1.1)
+      ]),
+      new THREE.LineBasicMaterial({ color: virtual ? '#a78bfa' : '#7dd3fc', transparent: true, opacity: .5 })
+    );
+    imageGroup.add(tick);
+
+    const m = Math.abs(v / u);
+    drawn.image = {
+      u, y0, v, m, zSpan, ySpan: bestS, lineLike, virtual,
+      rays: rays.length, outOfView
+    };
+    setImageResult(
+      ' ｜ 测得像距 v = ' + v.toFixed(2) + ' cm，横向放大率 |m| = ' + m.toFixed(2) +
+      '，像面在 z 方向的宽度 ' + zSpan.toFixed(2) + ' cm' +
+      (lineLike ? '（摊成一条线）' : '（收成一个点）') + '。'
+    );
+  }
+
+  function setImageResult(html) {
+    const el = $('imageResult');
+    if (el) el.innerHTML = html;
   }
 
   /* ================= 激光笔 =================
@@ -1009,7 +1440,7 @@ import * as THREE from './assets/optics-three.min.js';
     return r.hit ? r.d2.y : null;
   }
   function parallelAimX(h) {
-    const sgn = state.kind === 'convex' ? -1 : 1;
+    const sgn = isConvexLens() ? -1 : 1;
     let lo = null, loV = 0, hi = null, hiV = 0, prevX = null, prevV = null;
     for (let i = 0; i <= 80; i++) {
       const x = sgn * (0.6 + i * 0.5);
@@ -1202,31 +1633,61 @@ import * as THREE from './assets/optics-three.min.js';
 
   /* ================= 读数 ================= */
   function updateReadouts() {
-    const isConvex = state.kind === 'convex';
+    const isConvex = isConvexLens();
     const L = lens();
     const f = L.fTheory;
     const mf = drawn.measuredFocal;                    // 近轴实测焦距（从像方主平面量到近轴焦点）
     const fp = drawn.focusPos;                         // 黄点（实际会聚点）在主光轴上的位置
     const txt = (v) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + v.toFixed(2) + ' cm' : '—';
-    $('roKind').textContent = isConvex ? '凸透镜' : '凹透镜';
+    const cyl = isCylLens(L);
+    const kn = kindName(L);
+    $('roKind').textContent = kn;
     $('roF').textContent = Math.abs(f).toFixed(1) + ' cm';
     $('roFocus').textContent = txt(mf);
     if ($('roFocusPos')) $('roFocusPos').textContent = txt(fp);
-    if ($('roFocusPosLabel')) $('roFocusPosLabel').textContent = isConvex ? '焦点位置' : '虚焦点位置';
-    $('roConv').textContent = isConvex ? '会聚' : '发散';
+    if ($('roFocusPosLabel')) {
+      $('roFocusPosLabel').textContent = cyl ? '焦线位置' : (isConvex ? '焦点位置' : '虚焦点位置');
+    }
+    // 焦线长度：柱面镜专有的一行（球面镜时整行隐藏，别留个「—」让人以为没算出来）
+    const fl = drawn.focalLine;
+    if ($('roLineRow')) $('roLineRow').style.display = cyl ? '' : 'none';
+    if ($('roLine')) $('roLine').textContent = (cyl && fl) ? fl.len.toFixed(2) + ' cm' : '—';
+    if ($('roConv')) {
+      $('roConv').textContent = cyl
+        ? (isConvex ? '只在一个方向会聚' : '只在一个方向发散')
+        : (isConvex ? '会聚' : '发散');
+    }
     $('roFocusLabel').textContent = '实测焦距';
     $('metricFocusLabel').textContent = isConvex ? '实测焦距' : '实测焦距（虚）';
-    $('metricKind').textContent = isConvex ? '凸透镜' : '凹透镜';
+    $('metricKind').textContent = kn;
     $('metricF').textContent = Math.abs(f).toFixed(1) + ' cm';
     $('metricFocus').textContent = txt(mf);
-    $('metricEffect').textContent = isConvex ? '会聚（聚焦）' : '发散（散开）';
+    $('metricEffect').textContent = cyl
+      ? (isConvex ? '单方向会聚（成焦线）' : '单方向发散')
+      : (isConvex ? '会聚（聚焦）' : '发散（散开）');
     // 形状读数：焦距一变，曲率半径与厚度跟着变 —— 让「镜片真的变形了」有个数字可对照
     const shape = '镜面曲率半径 R = ' + L.R.toFixed(1) + ' cm · ' +
       (isConvex ? '中央厚 ' + L.d.toFixed(2) + ' cm' : '边缘厚 ' + L.edgeGap.toFixed(2) + ' cm') +
-      ' · 口径 ' + (2 * L.aperture).toFixed(1) + ' cm';
-    $('roNote').textContent = (isConvex
-      ? '实测焦距由近轴出射光求交算出，从像方主平面量起 · '
-      : '负号表示焦点是虚焦点，落在入射侧 · ') + shape;
+      (cyl ? ' · 镜片 ' + (2 * L.aperture).toFixed(1) + '×' + (2 * L.zHalf).toFixed(1) + ' cm'
+           : ' · 口径 ' + (2 * L.aperture).toFixed(1) + ' cm');
+    $('roNote').textContent = (cyl
+      ? (isConvex
+          ? '柱面只在上下（y）方向弯曲、左右（z）方向是平的 ⇒ 平行光只在一个方向收拢，聚成沿镜轴的一条【焦线】 · '
+          : '负号表示虚焦线落在入射侧 · 柱面只在一个方向发散，另一方向原样通过 · ')
+      : (isConvex
+          ? '实测焦距由近轴出射光求交算出，从像方主平面量起 · '
+          : '负号表示焦点是虚焦点，落在入射侧 · ')) + shape;
+
+    // 「结论提示」跟着镜片走：柱面镜的关键结论跟球面镜完全不是一句话
+    if ($('finding')) {
+      $('finding').textContent = cyl
+        ? (isConvex
+            ? '平行光进入圆柱形透镜：只有上下方向被收拢，聚成一条【焦线】而不是一个焦点。拖动空白处绕到立体视角，才看得出这条线。'
+            : '圆柱形透镜只在一个方向发散：出射光在上下方向张开，左右方向原样通过；反向延长线交于入射侧的一条【虚焦线】。')
+        : (isConvex
+            ? '平行光穿过凸透镜后，会聚到主光轴上的一点 —— 焦点。'
+            : '平行光穿过凹透镜后向外发散，反向延长线交于入射侧的虚焦点。');
+    }
   }
 
   /* ================= 渲染 ================= */
@@ -1265,6 +1726,7 @@ import * as THREE from './assets/optics-three.min.js';
     rebuildRays();
     buildLaserBeams();        // 透镜或焦距一变，激光笔的光路跟着重算
     syncLaserPanel();
+    buildImageDemo();         // 成像演示同样要重算（换镜片 / 改焦距 / 改物距）
     render();
   }
 
@@ -1368,10 +1830,18 @@ import * as THREE from './assets/optics-three.min.js';
     document.querySelectorAll('#lensKind button').forEach(b => b.classList.toggle('active', b.dataset.kind === state.kind));
     document.querySelectorAll('#rayCount button').forEach(b => b.classList.toggle('active', +b.dataset.n === state.rayCount));
     document.querySelectorAll('#rayMode button').forEach(b => b.classList.toggle('active', b.dataset.mode === state.rayMode));
+    // 柱面的凸/凹是二级选项，只在「圆柱形」下露出来 —— 否则会让人以为球面镜也分两级
+    const cylSeg = $('cylKind'), cylHint = $('cylHint');
+    if (cylSeg) cylSeg.style.display = state.kind === 'cyl' ? '' : 'none';
+    if (cylHint) cylHint.style.display = state.kind === 'cyl' ? '' : 'none';
+    document.querySelectorAll('#cylKind button').forEach(b => b.classList.toggle('active', b.dataset.cyl === state.cylKind));
   }
 
   document.querySelectorAll('#lensKind button').forEach(b => b.addEventListener('click', () => {
     state.kind = b.dataset.kind; syncLensButtons(); rebuildAll();
+  }));
+  document.querySelectorAll('#cylKind button').forEach(b => b.addEventListener('click', () => {
+    state.cylKind = b.dataset.cyl; syncLensButtons(); rebuildAll();
   }));
   document.querySelectorAll('#rayCount button').forEach(b => b.addEventListener('click', () => {
     state.rayCount = +b.dataset.n; syncLensButtons(); rebuildAll();
@@ -1407,6 +1877,22 @@ import * as THREE from './assets/optics-three.min.js';
       state[k] = e.target.checked;
       rebuildAll();
     });
+  });
+
+  /* ---------- 成像演示 ---------- */
+  if ($('showImage')) $('showImage').addEventListener('change', (e) => {
+    state.showImage = e.target.checked;
+    rebuildAll();
+  });
+  if ($('objectU')) $('objectU').addEventListener('input', (e) => {
+    state.objectU = +e.target.value;
+    $('objValue').textContent = state.objectU.toFixed(1) + ' cm';
+    if (state.showImage) buildImageDemo(), render();
+  });
+  if ($('objectY')) $('objectY').addEventListener('input', (e) => {
+    state.objectY = +e.target.value;
+    $('objYValue').textContent = state.objectY.toFixed(1) + ' cm';
+    if (state.showImage) buildImageDemo(), render();
   });
 
   /* ---------- 激光笔面板 ---------- */
@@ -1478,14 +1964,23 @@ import * as THREE from './assets/optics-three.min.js';
     const theory = lens().fTheory;
     const err = Math.abs(mf - theory) / Math.abs(theory) * 100;
     const fp = drawn.focusPos;
-    $('finding').innerHTML = '<b>聚焦法测焦距：</b>把平行光正对透镜，量出光斑最小处到<b>主平面</b>的距离，' +
-      '就得到焦距 <b>f ≈ ' + mf.toFixed(2) + ' cm</b>；侧栏设定的焦距是 ' + theory.toFixed(2) + ' cm，' +
-      '两者相差 <b>' + err.toFixed(2) + '%</b>（差别来自球差：把「光束半径」调小会更接近）。' +
-      (Number.isFinite(fp)
-        ? '黄色标记落在<b>实际光斑最小处</b> x = ' + (fp >= 0 ? '+' : '') + fp.toFixed(2) + ' cm；' +
-          '边缘光线比近轴光线更早会聚，所以它比近轴焦点略靠近透镜。'
-        : '') +
-      (state.rayMode === 'beam' ? '' : '（切到「只看光柱」更容易看到光斑收成一点。）');
+    const cyl = isCylLens();
+    $('finding').innerHTML = cyl
+      ? '<b>聚焦法测焦距（圆柱形）：</b>把平行光正对柱面镜，光斑不会收成一点，而是收成<b>最细的一条线</b>；' +
+        '量这条线到<b>主平面</b>的距离，同样就是焦距 <b>f ≈ ' + mf.toFixed(2) + ' cm</b>；' +
+        '侧栏设定的焦距是 ' + theory.toFixed(2) + ' cm，两者相差 <b>' + err.toFixed(2) + '%</b>。' +
+        (Number.isFinite(fp)
+          ? '黄线（焦线）落在实际最细处 x = ' + (fp >= 0 ? '+' : '') + fp.toFixed(2) + ' cm，' +
+            '线长等于光束在左右方向的宽度 —— 左右方向的光线根本没被折，所以这条线永远收不到一点。'
+          : '')
+      : '<b>聚焦法测焦距：</b>把平行光正对透镜，量出光斑最小处到<b>主平面</b>的距离，' +
+        '就得到焦距 <b>f ≈ ' + mf.toFixed(2) + ' cm</b>；侧栏设定的焦距是 ' + theory.toFixed(2) + ' cm，' +
+        '两者相差 <b>' + err.toFixed(2) + '%</b>（差别来自球差：把「光束半径」调小会更接近）。' +
+        (Number.isFinite(fp)
+          ? '黄色标记落在<b>实际光斑最小处</b> x = ' + (fp >= 0 ? '+' : '') + fp.toFixed(2) + ' cm；' +
+            '边缘光线比近轴光线更早会聚，所以它比近轴焦点略靠近透镜。'
+          : '') +
+        (state.rayMode === 'beam' ? '' : '（切到「只看光柱」更容易看到光斑收成一点。）');
     if (dotA) dotA.scale.setScalar(1.9);
     render();
   }
@@ -1493,7 +1988,7 @@ import * as THREE from './assets/optics-three.min.js';
   $('measureBtn2').addEventListener('click', measure);
 
   /* ================= 记录表 ================= */
-  const ROW_KIND = () => state.kind === 'convex' ? '凸透镜' : '凹透镜';
+  const ROW_KIND = () => kindName();
   function renderRecords() {
     const tb = $('records');
     if (!state.records.length) {
@@ -1518,7 +2013,7 @@ import * as THREE from './assets/optics-three.min.js';
       near: Number.isFinite(near) ? near : NaN,
       edge: Number.isFinite(edge) ? edge : NaN,
       aberration: (Number.isFinite(near) && Number.isFinite(edge)) ? (near - edge) : NaN,
-      effect: state.kind === 'convex' ? '会聚' : '发散'
+      effect: isConvexLens() ? '会聚' : '发散'
     };
     state.records.push(row);
     if (state.records.length > 6) state.records.shift();
@@ -1533,10 +2028,11 @@ import * as THREE from './assets/optics-three.min.js';
 
   $('resetAll').addEventListener('click', () => {
     Object.assign(state, {
-      kind: 'convex', f: 12, rayCount: 12, beamRadius: 3.6, beamWanted: 3.6, incidence: 0,
+      kind: 'convex', cylKind: 'convex', f: 12, rayCount: 12, beamRadius: 3.6, beamWanted: 3.6, incidence: 0,
       rayMode: 'all', singleHeight: 2.4,
       showFocal: true, showAxis: true, showVirtual: true, showBeam: true,
-      parallelOn: true, laserVirtual: true
+      parallelOn: true, laserVirtual: true,
+      showImage: false, objectU: 18, objectY: 1.6
     });
     clearLasers();
     applyView('perspective');   // 机位唯一真源（原来自写一遍 VIEWS.perspective）
@@ -1544,10 +2040,14 @@ import * as THREE from './assets/optics-three.min.js';
     $('beamRadius').value = 3.6; $('beamValue').textContent = '3.6 cm';
     $('incidence').value = 0; $('angleValue').textContent = '0°';
     $('singleHeight').value = 2.4; $('singleValue').textContent = '2.4 cm';
+    if ($('objectU')) { $('objectU').value = 18; $('objValue').textContent = '18.0 cm'; }
+    if ($('objectY')) { $('objectY').value = 1.6; $('objYValue').textContent = '1.6 cm'; }
     ['showFocal', 'showAxis', 'showVirtual', 'showBeam', 'parallelOn', 'laserVirtual'].forEach(id => { if ($(id)) $(id).checked = true; });
+    if ($('showImage')) $('showImage').checked = false;
     $('finding').textContent = '平行光穿过透镜后，观察光线是否交于一点。';
     syncLensButtons();
     renderLaserPanel();
+    setImageResult('');
     rebuildAll();
   });
 
@@ -1605,6 +2105,35 @@ import * as THREE from './assets/optics-three.min.js';
       return pt ? pt.toArray() : null;
     },
     setKind: (k) => { state.kind = k; syncLensButtons(); rebuildAll(); },
+    /* ---- 圆柱形透镜 ---- */
+    get cyl() {
+      const L = lens();
+      return {
+        shape: L.shape, cyl: L.cyl, kind: L.kind, zHalf: L.zHalf,
+        aperture: L.aperture, R: L.R, d: L.d, fTheory: L.fTheory,
+        focalLine: drawn.focalLine
+      };
+    },
+    setCyl: (k) => { state.kind = 'cyl'; state.cylKind = k; syncLensButtons(); rebuildAll(); },
+    // 单条光线打在柱面上的交点与法线（自检「法线真的没有 z 分量」）
+    cylHit: (P0, dir) => {
+      const L = lens();
+      if (L.shape !== 'cyl') return null;
+      const t = surfaceT(new THREE.Vector3(...P0), new THREE.Vector3(...dir).normalize(), L.c1, L.R1, 'cyl');
+      if (t === null) return null;
+      const P = new THREE.Vector3(...P0).addScaledVector(new THREE.Vector3(...dir).normalize(), t);
+      const N = surfaceNormal(P, L.c1, 'cyl');
+      return { t, P: P.toArray(), N: N.toArray(), inside: insideAperture(P, L) };
+    },
+    /* ---- 成像演示 ---- */
+    get image() { return drawn.image; },
+    setImage: (on) => { state.showImage = !!on; if ($('showImage')) $('showImage').checked = !!on; rebuildAll(); },
+    setObject: (u, y) => {
+      state.objectU = u; state.objectY = y;
+      if ($('objectU')) { $('objectU').value = u; $('objValue').textContent = u.toFixed(1) + ' cm'; }
+      if ($('objectY')) { $('objectY').value = y; $('objYValue').textContent = y.toFixed(1) + ' cm'; }
+      rebuildAll();
+    },
     setFocal: (v) => { state.f = v; $('focalLength').value = v; $('focalValue').textContent = v.toFixed(1) + ' cm'; rebuildAll(); },
     setIncidence: (v) => { state.incidence = v; $('incidence').value = v; $('angleValue').textContent = v.toFixed(0) + '°'; rebuildAll(); },
     setBeamRadius: (v) => { state.beamWanted = v; state.beamRadius = v; $('beamRadius').value = v; $('beamValue').textContent = v.toFixed(1) + ' cm'; rebuildAll(); },
