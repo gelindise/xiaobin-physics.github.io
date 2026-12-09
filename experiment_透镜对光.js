@@ -478,20 +478,27 @@ import * as THREE from './assets/optics-three.min.js';
         edgeX: pos.getX(pos.count - 1)
       };
     });
-    // 边缘带：把两个表面在口径边界上连起来，让镜片看着有厚度
+    /* 边缘带：把两个表面在口径边界上连起来，让镜片看着有厚度。
+       🔴 边缘带必须跟着柱面一起转：柱面转 90° 后「弯曲方向」是 z（不再是 y），
+          边缘处的 x 要由 |z| 算。原来这里写死 |y| —— 转完之后边缘带还按老方向起伏，
+          跟转过去的镜面错开，正面看就多出一圈歪掉的框（用户报的「图形不对」）。
+       xEdge 的第三个参数是【弯曲方向】上的坐标（rot = 0 时是 y，rot = 90 时是 z）。 */
     const edge = [], eIdx = [];
+    const cylRot = isCyl && L.rot ? 90 : 0;
+    const wOf = (y, z) => (cylRot ? z : y);        // 弯曲方向上的坐标
     const xEdge = (apex, R, y, z) => {
-      const r = isCyl ? Math.abs(y) : Math.hypot(y, z);
+      const r = isCyl ? Math.abs(wOf(y, z)) : Math.hypot(y, z);
       const u = Math.min(.9999, r / Math.abs(R));
       return (apex + R) - R * Math.sqrt(1 - u * u);
     };
     const loopPts = [];       // 口径边界上的一圈点（柱面是矩形，球面是圆）
     if (isCyl) {
       const NB = 16;
-      for (let i = 0; i < NB; i++) loopPts.push([-L.aperture, -L.zHalf + 2 * L.zHalf * i / NB]);
-      for (let i = 0; i < NB; i++) loopPts.push([-L.aperture + 2 * L.aperture * i / NB, L.zHalf]);
-      for (let i = 0; i < NB; i++) loopPts.push([L.aperture, L.zHalf - 2 * L.zHalf * i / NB]);
-      for (let i = 0; i < NB; i++) loopPts.push([L.aperture - 2 * L.aperture * i / NB, -L.zHalf]);
+      const push = (w, p) => loopPts.push(cylRot ? [p, w] : [w, p]);   // 转 90° 时 y↔z 对调
+      for (let i = 0; i < NB; i++) push(-L.aperture, -L.zHalf + 2 * L.zHalf * i / NB);
+      for (let i = 0; i < NB; i++) push(-L.aperture + 2 * L.aperture * i / NB, L.zHalf);
+      for (let i = 0; i < NB; i++) push(L.aperture, L.zHalf - 2 * L.zHalf * i / NB);
+      for (let i = 0; i < NB; i++) push(L.aperture - 2 * L.aperture * i / NB, -L.zHalf);
     } else {
       for (let i = 0; i < segs; i++) {
         const a = i * 2 * Math.PI / segs;
