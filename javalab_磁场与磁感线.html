@@ -73,6 +73,52 @@
       border-color: #3b82f6;
     }
 
+    /* 加载失败 / 浏览器不支持 WebGL 时的提示卡
+       —— 以前这里失败就是一片纯白，学生和老师都以为「页面坏了」 */
+    .mag3d-status {
+      min-height: min(420px, 58vh);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #f7f8fa;
+      border-radius: 12px;
+    }
+    .mag3d-status[hidden] { display: none; }
+    .mag3d-status-box {
+      max-width: 430px;
+      text-align: center;
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      padding: 22px 20px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+    }
+    .mag3d-status-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: #111827;
+      margin-bottom: 10px;
+    }
+    .mag3d-status-box p {
+      font-size: 14px;
+      line-height: 1.75;
+      color: #4b5563;
+      margin: 0 0 16px;
+    }
+    .mag3d-status-box button {
+      padding: 9px 22px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      background: #3b82f6;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      font-family: inherit;
+    }
+    .mag3d-status-box button:hover { background: #2563eb; }
+
     /* 可隐藏导航栏 */
     .header {
       position: fixed !important;
@@ -107,6 +153,13 @@
   <div class="sim-wrapper">
     <div id="divFull">
       <div id="myContainer"></div>
+      <div id="mag3dStatus" class="mag3d-status" hidden>
+        <div class="mag3d-status-box">
+          <div class="mag3d-status-title">实验没能加载出来</div>
+          <p id="mag3dStatusText">正在重新加载…</p>
+          <button type="button" onclick="location.reload()">重新加载</button>
+        </div>
+      </div>
       <div class="flexContainer">
         <div class="flexItem">
           <span id="radioA"></span>
@@ -124,11 +177,31 @@
         </div>
       </div>
     </div>
-    <p style="text-align:center;font-size:14px;color:#999;margin-top:8px;">拖动旋转视角 · 红色=N极方向 蓝色=S极方向</p>
+    <p style="text-align:center;font-size:14px;color:#999;margin-top:8px;">拖动旋转视角 · 滚轮缩放 · 每根小磁针的红端是 N 极，指着磁感线的方向</p>
   </div>
 
-  <!-- p5.js 1.9.4 (DOM函数已内置，不需要p5.dom) -->
-  <script src="assets/p5-1.9.4.min.js"></script>
+  <!-- p5.js 1.9.4 (DOM函数已内置，不需要p5.dom)
+       ⚠️ 必须带 ?build= 版本串，别写裸地址。
+       踩坑记录（2026-12-11）：线上 /assets/p5-1.9.4.min.js 这个裸地址被
+       Vercel 边缘节点 + EdgeOne 缓存成了一份旧的 404.html（content-type 是
+       text/html，缓存 7 天），浏览器拿到的根本不是 JS ⇒ p5 没定义 ⇒
+       createCanvas 不执行 ⇒ 页面打开是一片空白，看起来就是「点了没反应」。
+       带查询串会绕开那条脏缓存；vercel.json 里 `/:file.js?build=` 规则还给
+       30 天 immutable 缓存。以后升级 p5，记得同步改这里的 build 值。 -->
+  <script src="assets/p5-1.9.4.min.js?build=20261211"></script>
+  <script>
+    // 兜底一：p5 还是没起来（缓存又抽风/网络抖动）就换个查询串再拉一次，
+    // 连试两次都失败，由下面的看门狗给出明确提示，绝不留一个「点了没反应」的白框。
+    (function () {
+      if (typeof window.p5 !== 'undefined') return;
+      var s = document.createElement('script');
+      s.src = 'assets/p5-1.9.4.min.js?retry=20261211';
+      s.onload = s.onerror = function () {
+        if (typeof window.p5 === 'undefined') window.__mag3dFail = 'lib';
+      };
+      document.head.appendChild(s);
+    })();
+  </script>
   <script>
     // ========== 工具函数 ==========
     function doFullScreen() {
@@ -141,22 +214,57 @@
       return x > x1 && x < x1 + w1 && y > y1 && y < y1 + h1;
     }
 
+    // ========== 加载状态兜底 ==========
+    // 以前这里失败就是一片纯白，老师只能猜「是不是网不好」。现在三种情况都说人话：
+    // ① p5 运行库没下来（CDN 缓存脏 / 断网） ② 浏览器没开 WebGL ③ 画布建了却没画出来
+    (function () {
+      var box = document.getElementById('mag3dStatus');
+      var txt = document.getElementById('mag3dStatusText');
+      window.mag3dShowFail = function (html) {
+        if (!box) return;
+        if (txt) txt.innerHTML = html;
+        box.hidden = false;
+      };
+      function hasWebGL() {
+        try {
+          var c = document.createElement('canvas');
+          return !!(window.WebGLRenderingContext &&
+            (c.getContext('webgl') || c.getContext('experimental-webgl')));
+        } catch (e) { return false; }
+      }
+      window.__mag3dWebGL = hasWebGL();
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          if (document.getElementById('myP5Canvas')) return;   // 画布在，说明是好的
+          if (typeof window.p5 === 'undefined') {
+            window.mag3dShowFail('实验运行库没有加载成功，通常是网络或浏览器缓存的问题。<br>点下面的按钮重新加载一次就行。');
+          } else if (!window.__mag3dWebGL) {
+            window.mag3dShowFail('这个实验要用 WebGL 画 3D 磁感线，但当前浏览器没有开启硬件加速。<br>请换用 Chrome / Edge，并在设置里打开「使用硬件加速」，再重新加载。');
+          } else {
+            window.mag3dShowFail('实验初始化失败了。先点重新加载试试；如果还是不行，换用 Chrome / Edge 打开。');
+          }
+        }, 6000);
+      });
+    })();
+
     // ========== 主模拟代码 ==========
     let radioA, checkA, chalkA;
-    let barImage, earthImage;
+    let barImageV, earthImage;
     let language = 2; // 2 = English
     let needleX = [], needleY = [], needleZ = [];
     let vectorX = [], vectorY = [], vectorZ = [];
-    let rotX = -0.3, rotY = 0;
+    let rotX = -0.3, rotY = 0, zoom = 1;
     let needlesNorth, needlesSouth;
 
     function preload() {
       var imagePrefix = "images/";
-      barImage = loadImage(imagePrefix + "bar_magnet_texture.png");
+      barImageV = loadImage(imagePrefix + "bar_magnet_texture_v.png");
       earthImage = loadImage(imagePrefix + "earth_movements_map.png");
     }
 
     function setup() {
+      // 没有 WebGL 就别硬建画布了，交给看门狗给出提示
+      if (!window.__mag3dWebGL) return;
       setAttributes("antialias", true);
       let container = select("#myContainer");
       let w = int(min(container.width, (window.innerHeight - 160) / 1));
@@ -280,12 +388,12 @@
       if (checkA.checked()) rotY += 0.005;
 
       push();
-      scale(width / 1000);
+      scale(width / 1000 * zoom);
       rotateX(rotX);
       rotateY(rotY);
 
       if (radioA.value() == "bar") {
-        // 条形磁铁 - 与原版Javalab完全一致
+        // 条形磁铁：红 N 在下、蓝 S 在上，和两极的场强方向对得上
         push();
         rotateZ(-HALF_PI);
         translate(-100, 0, 0);
@@ -294,12 +402,22 @@
         translate(200, 0, 0);
         fill(0, 0, 255);
         box(200, 50, 24);
-        translate(-100, 0, 13);
-        texture(barImage);
-        plane(400, 50);
+
+        // N / S 贴图（竖版图 images/bar_magnet_texture_v.png）
+        // 两处坑都在这里：
+        // ① 原来写成 translate(-100, 0, 13)，整张图左移 100，字母被推出磁铁外；
+        // ② 磁铁整体被 rotateZ(-90°) 立起来了，贴图跟着一起转，
+        //    字母会横躺着。所以这里先 translate 回磁铁中心，再 rotateZ(+90°)
+        //    把贴图转正，最后用 50×400 的竖版尺寸贴合。
+        translate(-100, 0, 0);
+        rotateZ(HALF_PI);
+        translate(0, 0, 13);
+        texture(barImageV);
+        plane(50, 400);
         translate(0, 0, -26);
-        texture(barImage);
-        plane(400, 50);
+        scale(-1, 1);           // 背面镜像，绕到后面看字母也是正的
+        texture(barImageV);
+        plane(50, 400);
         pop();
       }
 
@@ -344,6 +462,13 @@
     }
 
     function touchEnded() { dragged = false; }
+
+    // 滚轮缩放：投影仪上讲「近处磁感线密、远处稀疏」时，能推近看细节
+    function mouseWheel(e) {
+      if (!contain(mouseX, mouseY, 0, 0, width, height)) return;
+      zoom = constrain(zoom * (e.delta > 0 ? 0.94 : 1.06), 0.5, 2.5);
+      return false;
+    }
 
     function mousePressed() { touchStarted(); }
     function mouseDragged() { return touchMoved(); }
