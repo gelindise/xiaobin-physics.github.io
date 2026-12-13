@@ -1395,6 +1395,26 @@
   // ============================================================
   // 第一遍：导线 union → 电气节点
   // ============================================================
+  //
+  // 导线【一个端点】的节点名。
+  //
+  // 🔴 悬空端（compId 为 null）必须按【冻结坐标】起名，不能把整根导线跳过。
+  //    删掉元件以后线头就长这样（见 circuit-editor 的 removeSelected：端子坐标
+  //    冻进端点，谁也没拔）。跳过它意味着：删掉一只定值电阻，接在它两个接线柱
+  //    上的导线在电气上【凭空蒸发】—— 电压表跨在断点两端，可两头都不算接上，
+  //    读数归零。而课本的故障分析恰恰要这个读数：电阻断了，电压表读接近电源电压。
+  //    按坐标起名之后：同一个端子上的几根线头坐标相同 ⇒ 并成一个节点；两个
+  //    端子坐标不同 ⇒ 仍是两个节点、中间断开（真断路）。电压表的 1GΩ 支路
+  //    正好跨在这两个节点上，于是表上就是断点电压。
+  //    绝不能退回 "null:0" 这种写法：所有悬空端会并成一个假节点，断掉的地方
+  //    会被悄悄接通。坐标精确到 0.1px —— 线头只有真的落在同一处才算接触。
+  function endNodeKey(e) {
+    if (!e) return null;
+    if (e.compId != null) return e.compId + ':' + e.termIdx;
+    if (!isFinite(e.x) || !isFinite(e.y)) return null;
+    return '@' + (Math.round(e.x * 10) / 10).toFixed(1) + ',' +
+                 (Math.round(e.y * 10) / 10).toFixed(1);
+  }
   function buildNodes(components, wires) {
     var dsu = createDSU();
     var i, c, t;
@@ -1417,13 +1437,9 @@
       // 求解器却还当成一根完好的导线，读数会继续骗人。
       if (w && w.broken) continue;
       if (!w || !w.a || !w.b) continue;
-      // 悬空端（compId 为 null）：这一头没接在任何元件上，导线到这里就【断】了。
-      // 删元件保留导线（见 circuit-editor 的 removeSelected）之后线头就长这样。
-      // 不判这一下的话 union('null:0', …) 会凭空造出一个叫 "null:0" 的假节点，
-      // 把所有悬空的线头连到一起 —— 剪断的导线会重新「接通」，读数继续骗人。
-      // 只悬空一头的线同样整根不参与合并：它本来就没有第二个节点可连。
-      if (!w.a.compId || !w.b.compId) continue;
-      dsu.union(w.a.compId + ':' + w.a.termIdx, w.b.compId + ':' + w.b.termIdx);
+      var ka = endNodeKey(w.a), kb = endNodeKey(w.b);
+      if (ka == null || kb == null) continue;
+      dsu.union(ka, kb);
     }
 
     var rootId = new Map();
@@ -3422,7 +3438,14 @@
       }
 
       rec.v = fin(rec.v, 0); rec.i = fin(rec.i, 0); rec.p = fin(rec.p, 0);
-      if (Math.abs(rec.i) > 1e-12) anyCurrent = true;
+      // 「这个电路里有没有电流」的判据。
+      // 🔴 门槛不能取 1e-12（旧值）：理想电压表走的是 1GΩ 支路（IDEAL_VM_R），
+      //    断路以后全电路的电流就只剩这条漏电（3V 时 3nA），1e-12 会把它当
+      //    「有电流」，于是状态栏照样印「电路接通」—— 而学生看到的明明是
+      //    灯不亮、电流表 0.000 A、只有电压表有读数，这正是课本要讲的断路故障。
+      //    取 1μA：比 1GΩ 漏电大三个数量级，比这个沙盒里最小的真实电流
+      //    （1.5V 串一只冷态 NTC ≈ 5μA）小五倍，两头都留得下余量。
+      if (Math.abs(rec.i) > 1e-6) anyCurrent = true;
       comp[c.id] = rec;
     });
 
