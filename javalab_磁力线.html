@@ -6,16 +6,46 @@
   <title>磁力线 - 物理虚拟实验</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
-  <script src="assets/p5.min.js"></script>
-  <script src="assets/p5.dom.min.js"></script>
   <style>
-    #myP5Canvas { touch-action: pinch-zoom; display: block; margin: 0 auto; border-radius: 12px; }
-    .canvas-wrap { background: #0f172a; border-radius: 12px; padding: 4px; width: 100%; box-sizing: border-box; }
-    .controls-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; gap: 12px; flex-wrap: wrap; }
-    .controls-bar .hint { color: #94a3b8; font-size: 14px; }
+    .lab-layout { display: flex; gap: 12px; padding: 12px; }
+    .palette { flex: 0 0 152px; display: flex; flex-direction: column; gap: 10px; }
+    .pal-slot { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: grab; transition: border-color .15s, background .15s; user-select: none; }
+    .pal-slot:hover { border-color: #3b82f6; background: rgba(59,130,246,.08); }
+    .pal-slot.over { border-color: #ef4444; background: rgba(239,68,68,.12); }
+    .pal-slot canvas { width: 86px; height: 52px; display: block; }
+    .pal-slot span { font-size: 12px; color: #94a3b8; text-align: center; line-height: 1.3; }
+    .canvas-wrap { flex: 1 1 auto; min-width: 0; background: #0f172a; border-radius: 12px; overflow: hidden; position: relative; }
+    #stage { display: block; width: 100%; height: auto; touch-action: none; cursor: grab; }
+    #stage.dragging { cursor: grabbing; }
+
+    .controls-bar { display: flex; align-items: center; justify-content: center; padding: 10px 16px; gap: 16px; flex-wrap: wrap; border-top: 1px solid rgba(255,255,255,.08); }
+    .controls-bar .hint { color: #94a3b8; font-size: 13px; }
     .controls-bar .rst-btn { background: #334155; color: #e2e8f0; border: 1px solid #475569; padding: 6px 20px; border-radius: 6px; cursor: pointer; font-size: 14px; }
     .controls-bar .rst-btn:hover { background: #475569; }
-    input[type="range"] { accent-color: #3b82f6; }
+    .ctrl-check { color: #cbd5e1; font-size: 13px; cursor: pointer; user-select: none; display: inline-flex; align-items: center; gap: 4px; }
+    .ctrl-check input { accent-color: #3b82f6; }
+    #rotGroup { display: none; align-items: center; gap: 8px; color: #cbd5e1; font-size: 13px; }
+    #rotGroup.show { display: inline-flex; }
+    #rotSlider { accent-color: #3b82f6; width: 160px; }
+    #rotVal { font-variant-numeric: tabular-nums; color: #e2e8f0; min-width: 44px; }
+
+    .formula-bar { background: rgba(255,255,255,.05); border-top: 1px solid rgba(255,255,255,.1); padding: .8rem 1.5rem; display: flex; align-items: center; justify-content: center; gap: 1.5rem; flex-wrap: wrap; font-size: .95rem; }
+    .formula-item .label { color: #94a3b8; font-size: .82rem; margin-right: .5rem; }
+    .formula-item .value { color: #f8fafc; font-weight: 600; }
+    .experiment-info { max-width: 1100px; margin: 1.5rem auto; padding: 0 1.5rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    .info-card { background: #0f172a; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; padding: 1.25rem 1.5rem; box-shadow: 0 8px 32px 0 rgba(0,0,0,.37); }
+    .info-card h3 { font-size: .95rem; margin-bottom: .6rem; color: #06b6d4; }
+    .info-card p, .info-card li { color: #94a3b8; font-size: .85rem; line-height: 1.7; }
+    .info-card ul { padding-left: 1.2rem; }
+    .info-card li { margin-bottom: .25rem; }
+    @media (max-width: 768px) {
+      .lab-layout { flex-direction: column; }
+      .palette { flex: none; flex-direction: row; flex-wrap: wrap; }
+      .pal-slot { flex: 1 1 40%; }
+      .experiment-info { grid-template-columns: 1fr; }
+    }
+
+    /* 测验 */
     .quiz-question { font-size: 15px; margin-bottom: 16px; line-height: 1.6; }
     .quiz-option { display: block; width: 100%; text-align: left; padding: 12px 16px; margin-bottom: 8px; border: 2px solid #333; border-radius: 8px; background: rgba(255,255,255,0.03); color: #ccc; font-size: 14px; cursor: pointer; transition: all 0.2s; }
     .quiz-option:hover { border-color: #8b5cf6; background: rgba(139,92,246,0.1); }
@@ -40,25 +70,17 @@
     .review-explain { background: rgba(139,92,246,0.08); border: 1px solid rgba(139,92,246,0.2); border-radius: 8px; padding: 10px 14px; margin-top: 8px; }
     .review-explain .rtitle { font-size: 13px; color: #a78bfa; margin-bottom: 4px; }
     .review-explain .rtext { font-size: 13px; color: #c4b5fd; line-height: 1.6; }
+    .btn-primary { background: #8b5cf6; color: #fff; border: none; padding: 10px 22px; border-radius: 10px; cursor: pointer; font-size: 14px; }
+    .btn-primary:hover { background: #7c3aed; }
+    .btn-reset { background: #334155; color: #e2e8f0; border: 1px solid #475569; padding: 10px 22px; border-radius: 10px; cursor: pointer; font-size: 14px; }
+    .btn-reset:hover { background: #475569; }
 
     /* 可隐藏导航栏 */
-    .header {
-      position: fixed !important;
-      top: 0;
-      left: 0;
-      right: 0;
-      transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-      will-change: transform;
-    }
+    .header { position: fixed !important; top: 0; left: 0; right: 0; transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1); will-change: transform; }
     .header.hidden { transform: translateY(-100%); }
-    body {
-      padding-top: 56px;
-      transition: padding-top 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-    }
+    body { padding-top: 56px; transition: padding-top 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
     body.header-hidden { padding-top: 0; }
-    @media (max-width: 768px) {
-      body { padding-top: 48px; }
-    }
+    @media (max-width: 768px) { body { padding-top: 48px; } }
   </style>
   <script src="auth-check.js"></script>
 </head>
@@ -73,17 +95,19 @@
 
   <div class="section">
     <h2>磁力线</h2>
-    <p style="color:#94a3b8;margin:0 0 16px 0;">观察条形磁铁、蹄形磁铁的磁力线分布，拖拽磁铁到实验区，点击旋转角度。</p>
+    <p style="color:#94a3b8;margin:0 0 16px 0;">观察条形磁铁、蹄形磁铁周围的磁感线分布：从左侧选择磁铁放入实验区，拖拽移动，点击磁铁可旋转角度，拖回左侧面板即可删除。</p>
   </div>
 
-  <div class="main-card">
-    <div class="canvas-wrap">
-      <div id="myContainer"></div>
+  <div class="main-card" style="background:#0f172a;border:1px solid rgba(255,255,255,.1);border-radius:24px;overflow:hidden;box-shadow:0 8px 32px 0 rgba(0,0,0,.37);max-width:1200px;margin:0 auto;">
+    <div class="lab-layout">
+      <aside class="palette" id="palette"></aside>
+      <div class="canvas-wrap"><canvas id="stage"></canvas></div>
     </div>
     <div class="controls-bar">
-      <span id="labelA" class="hint">拖拽移动，点击旋转</span>
+      <span class="hint">拖拽移动 · 点击选中后可旋转 · 拖回面板删除</span>
+      <span id="rotGroup">角度 <input type="range" id="rotSlider" min="0" max="360" step="1"><span id="rotVal">0°</span></span>
+      <label class="ctrl-check"><input type="checkbox" id="checkPause"><span>暂停（冻结指南针）</span></label>
       <button id="buttonRst" class="rst-btn">重置</button>
-      <label style="color:#cbd5e1;font-size:13px;cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:4px;margin-left:8px;"><input type="checkbox" id="checkPause"><span id="chalkPause">暂停</span></label>
     </div>
   </div>
 
@@ -106,15 +130,15 @@
     <div class="info-card">
       <h3>实验说明</h3>
       <ul>
-        <li>从左侧面板<strong>拖拽</strong>磁铁到实验区域，松开即可放置</li>
-        <li><strong>点击</strong>已放置的磁铁（非指南针），显示角度滑块可旋转</li>
-        <li>将磁铁<strong>拖回</strong>左侧面板可删除该磁铁</li>
-        <li>指南针自动指向当前位置的磁场方向</li>
+        <li>从左侧面板<strong>拖拽</strong>磁铁（或指南针）到实验区域，松开即可放置</li>
+        <li><strong>点击</strong>已放置的磁铁，控制条出现角度滑块，可绕中心旋转</li>
+        <li>把磁铁<strong>拖回</strong>左侧面板任意槽位，即可删除该磁铁</li>
+        <li>指南针会自动指向所在位置的磁场方向；勾选「暂停」可冻结指南针便于对比观察</li>
       </ul>
     </div>
     <div class="info-card">
       <h3>实验原理</h3>
-      <p>磁感线是描述磁场分布的假想曲线，其疏密表示磁场的强弱，方向表示磁场的方向。磁感线从N极出发，进入S极。磁铁间同名磁极相互排斥，异名磁极相互吸引。</p>
+      <p>磁感线是描述磁场分布的假想曲线，其疏密表示磁场的强弱，方向表示磁场的方向。在磁体外部，磁感线从N极出发，进入S极；磁体内部由S极回到N极，构成闭合曲线。磁铁间同名磁极相互排斥，异名磁极相互吸引。</p>
     </div>
   </div>
 
@@ -130,8 +154,8 @@
       <div id="quizHeader" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
         <span style="font-size:18px;font-weight:bold;" id="quizTitle">第 1 关 (1/3)</span>
         <div style="display:flex;gap:8px;">
-          <button class="btn" id="btnResetQuiz" style="font-size:12px;border-color:#555;color:#999;">↺ 重置</button>
-          <button class="btn" id="btnCloseQuiz" style="font-size:12px;">✕ 退出</button>
+          <button class="btn-reset" id="btnResetQuiz" style="font-size:12px;">↺ 重置</button>
+          <button class="btn-reset" id="btnCloseQuiz" style="font-size:12px;">✕ 退出</button>
         </div>
       </div>
       <div id="quizProgress" style="height:4px;background:#333;border-radius:2px;margin-bottom:20px;">
@@ -142,922 +166,921 @@
     </div>
   </div>
 
-  <script>
-  let language = 3; // 0=ko, 1=ja, 2=en, 3=zh
-  let labelA, rangeA, buttonRst, deleteImage;
-  var checkPause, chalkPause;
-  let buttons = [
-    {x:0, y:0, w:120, h:80, type:"bar1", rot:0},
-    {x:0, y:80, w:120, h:80, type:"bar2", rot:0},
-    {x:0, y:160, w:120, h:110, type:"horseNS", rot:0},
-    {x:0, y:270, w:120, h:110, type:"horseSN", rot:0},
-    {x:0, y:380, w:120, h:80, type:"compass", rot:4.712385}
-  ];
-  let magnets = [];
-  let needCalc = true;
-  let poleX = [], poleY = [], poleVx = [], poleVy = [], poleIsN = [];
-  let forceLineX = [], forceLineY = [];
-  let touched = false, touchedX = 0, touchedY = 0;
-  let partClicked = -1;
-  let dragged = -1, offsetX, offsetY;
-  let magnetNames = ["条形磁铁(小)", "条形磁铁(大)", "马蹄形(NS)", "马蹄形(SN)", "指南针"];
+<script>
+/* ============================================================
+ * 磁力线模拟（原创实现）
+ * 模型：每个磁极面由若干点磁荷近似；磁场为各磁荷场的叠加。
+ * 磁感线只从 N 极出发，沿磁场方向用中点法积分追踪，
+ * 进入 S 极捕获半径即终止；不做双向合并/拉伸，避免多磁体
+ * 相互作用时线条错连、打结、变形。
+ * ============================================================ */
+(function () {
+  'use strict';
 
-  function get_x(x, y, rx, ry, rz, deg) {
-    return x * cos(radians(deg)) + y * sin(radians(deg));
+  var STAGE_W = 1000, STAGE_H = 520;
+  var RED = '#ef4444', BLUE = '#3b82f6';
+
+  var TYPES = {
+    bar1:    { name: '条形磁铁(小)' },
+    bar2:    { name: '条形磁铁(大)' },
+    horseNS: { name: '马蹄形(NS)' },
+    horseSN: { name: '马蹄形(SN)' },
+    compass: { name: '指南针' }
+  };
+
+  var placed = [];          // 已放入实验区的对象
+  var poles = [];            // 当前所有磁荷（指南针除外）
+  var lines = [];            // 已追踪的磁感线折线
+  var dirty = true;
+  var paused = false;
+
+  var dragIdx = -1, selIdx = -1;
+  var offX = 0, offY = 0, moved = 0, downX = 0, downY = 0;
+  var uid = 0;
+
+  var canvas = document.getElementById('stage');
+  var ctx = canvas.getContext('2d');
+  var paletteEl = document.getElementById('palette');
+  var rotGroup = document.getElementById('rotGroup');
+  var rotSlider = document.getElementById('rotSlider');
+  var rotVal = document.getElementById('rotVal');
+
+  /* ---------- 几何工具 ---------- */
+  function rotLocal(m, lx, ly) {
+    var c = Math.cos(m.rot), s = Math.sin(m.rot);
+    return [m.x + lx * c - ly * s, m.y + lx * s + ly * c];
   }
-  function get_y(x, y, rx, ry, rz, deg) {
-    return -x * sin(radians(deg)) + y * cos(radians(deg));
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  /* ---------- 磁荷提取 ---------- */
+  function magnetPoles(m, owner) {
+    var out = [];
+    var i, yy, xx;
+    if (m.type === 'bar1' || m.type === 'bar2') {
+      var len = m.type === 'bar1' ? 40 : 80, half = 15;
+      for (i = 0; i < 5; i++) {
+        yy = -half + (2 * half) * i / 4;
+        var pN = rotLocal(m, -len / 2, yy);
+        var pS = rotLocal(m, len / 2, yy);
+        out.push({ x: pN[0], y: pN[1], q: 1, owner: owner });
+        out.push({ x: pS[0], y: pS[1], q: -1, owner: owner });
+      }
+    } else if (m.type === 'horseNS' || m.type === 'horseSN') {
+      var topN = m.type === 'horseNS';
+      for (i = 0; i < 5; i++) {
+        xx = 8 + 12 * i / 4;
+        var pT = rotLocal(m, xx, -30);
+        var pB = rotLocal(m, xx, 30);
+        out.push({ x: pT[0], y: pT[1], q: topN ? 1 : -1, owner: owner });
+        out.push({ x: pB[0], y: pB[1], q: topN ? -1 : 1, owner: owner });
+      }
+    }
+    return out;
   }
 
-  function contain(x, y, rx, ry, rw, rh) {
-    return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh;
+  /* 点 (px,py) 处的合磁场 */
+  function fieldAt(px, py) {
+    var bx = 0, by = 0;
+    for (var j = 0; j < poles.length; j++) {
+      var p = poles[j];
+      var dx = px - p.x, dy = py - p.y;
+      var r2 = dx * dx + dy * dy;
+      if (r2 < 1) continue;
+      var inv = p.q / Math.pow(r2, 1.5);
+      bx += dx * inv; by += dy * inv;
+    }
+    return [bx, by];
+  }
+  function norm(v) {
+    var l = Math.hypot(v[0], v[1]);
+    if (l < 1e-9) return [0, 0];
+    return [v[0] / l, v[1] / l];
   }
 
-  function preload() {
-    deleteImage = loadImage("delete_icon.png");
+  /* N 极周围环形布种：在 N 极外侧一圈放置种子，使磁感线向各个方向扇形展开 */
+  function nSeeds(m, owner) {
+    var seeds = [];
+    var lx, ly, R;
+    if (m.type === 'bar1' || m.type === 'bar2') {
+      lx = -(m.type === 'bar1' ? 40 : 80) / 2; ly = 0; R = 19;
+    } else if (m.type === 'horseNS') {
+      lx = 14; ly = -30; R = 16;
+    } else if (m.type === 'horseSN') {
+      lx = 14; ly = 30; R = 16;
+    } else {
+      return seeds;
+    }
+    var c = Math.cos(m.rot), s = Math.sin(m.rot);
+    var cx = m.x + lx * c - ly * s, cy = m.y + lx * s + ly * c;
+    for (var k = 0; k < 8; k++) {
+      var a = k / 8 * Math.PI * 2;
+      seeds.push({ x: cx + R * Math.cos(a), y: cy + R * Math.sin(a), owner: owner });
+    }
+    return seeds;
   }
 
-  function setup() {
-    frameRate(20);
-    let o = select("#myContainer");
-    let a = 0.5;
-    let w = int(min(o.width, (window.innerHeight - 160) / a));
-    let h = int(w * a);
-    myCanvas = createCanvas(w, h);
-    myCanvas.parent("myContainer");
-    myCanvas.id("myP5Canvas");
-
-    for (let i = 0; i < buttons.length; i++)
-      magnets.push({x: buttons[i].x + buttons[i].w / 2, y: buttons[i].y + buttons[i].h / 2, type: buttons[i].type, rot: buttons[i].rot});
-
-    rangeA = createSlider(0, 360, 0, 10);
-    rangeA.parent("myContainer");
-    rangeA.style("width", "300px");
-    rangeA.input(() => { if (partClicked >= 0) magnets[partClicked].rot = rangeA.value(); needCalc = true; });
-
-    labelA = select("#labelA");
-    if (language == 0) labelA.html("드래그하여 이동, 클릭하여 회전");
-    else if (language == 1) labelA.html("ドラッグして移動、クリックして回転");
-    else if (language == 2) labelA.html("Drag to move, Click to rotate");
-    else labelA.html("拖拽移动，点击旋转");
-
-    buttonRst = select("#buttonRst");
-    buttonRst.mouseClicked(() => {
-      magnets.splice(buttons.length);
-      needCalc = true;
+  /* ---------- 磁感线追踪 ---------- */
+  function computeLines() {
+    var result = [];
+    var stepH = 2.4, maxSteps = 300;
+    var seeds = [];
+    placed.forEach(function (m, mi) {
+      if (m.type !== 'compass') seeds = seeds.concat(nSeeds(m, mi));
     });
-    if (language == 0) buttonRst.html("리셋");
-    else if (language == 1) buttonRst.html("リセット");
-    else if (language == 2) buttonRst.html("Reset");
-    else buttonRst.html("重置");
 
-    checkPause = select("#checkPause");
-    chalkPause = select("#chalkPause");
+    seeds.forEach(function (seed) {
+      var b0 = fieldAt(seed.x, seed.y);
+      var d0 = norm(b0);
+      if (d0[0] === 0 && d0[1] === 0) d0 = [1, 0];
+
+      var pts = [[seed.x + d0[0] * 2, seed.y + d0[1] * 2]];
+      var px = pts[0][0], py = pts[0][1];
+      var prevDir = d0;
+
+      for (var k = 0; k < maxSteps; k++) {
+        var b1 = fieldAt(px, py);
+        if (Math.hypot(b1[0], b1[1]) < 1e-9) break;
+        var m1 = norm(b1);
+        var mx = px + m1[0] * stepH / 2, my = py + m1[1] * stepH / 2;
+        var b2 = fieldAt(mx, my);
+        var m2 = Math.hypot(b2[0], b2[1]) < 1e-9 ? m1 : norm(b2);
+        // 轨迹发生明显折返（同名磁极中性点附近）时终止，避免错连打结
+        if (prevDir[0] * m2[0] + prevDir[1] * m2[1] < -0.3) break;
+        prevDir = m2;
+        px += m2[0] * stepH; py += m2[1] * stepH;
+        pts.push([px, py]);
+
+        var ended = false;
+        for (var d = 0; d < poles.length; d++) {
+          var p = poles[d];
+          var dist = Math.hypot(px - p.x, py - p.y);
+          if (p.q < 0 && dist < 7) { pts.push([p.x, p.y]); ended = true; break; }
+          // 靠近另一块磁体的 N 极时终止（同名磁极不相接）
+          if (p.q > 0 && p.owner !== seed.owner && dist < 14) { ended = true; break; }
+        }
+        if (ended) break;
+        if (px < -120 || px > STAGE_W + 120 || py < -120 || py > STAGE_H + 120) break;
+      }
+      if (pts.length > 3) result.push(pts);
+    });
+    return result;
   }
 
-  function windowResized() {
-    let o = select("#myContainer");
-    let a = 0.5;
-    let w = int(min(o.width, (window.innerHeight - 160) / a));
-    let h = int(w * a);
-    resizeCanvas(w, h);
+  function recompute() {
+    poles = [];
+    for (var i = 0; i < placed.length; i++) {
+      if (placed[i].type !== 'compass') poles = poles.concat(magnetPoles(placed[i], i));
+    }
+    lines = computeLines();
+    // 指南针跟随磁场（暂停时冻结）
+    if (!paused) {
+      for (var j = 0; j < placed.length; j++) {
+        if (placed[j].type === 'compass') {
+          var b = fieldAt(placed[j].x, placed[j].y);
+          if (Math.hypot(b[0], b[1]) > 1e-9) placed[j].rot = Math.atan2(b[1], b[0]);
+        }
+      }
+    }
+  }
+
+  /* ---------- 绘制 ---------- */
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawBar(m) {
+    var len = m.type === 'bar1' ? 40 : 80, half = 15;
+    ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.rot);
+    ctx.fillStyle = '#1e293b';
+    roundRect(-len / 2, -half, len, half * 2, 6); ctx.fill();
+
+    var gN = ctx.createLinearGradient(0, -half, 0, half);
+    gN.addColorStop(0, '#f87171'); gN.addColorStop(1, '#dc2626');
+    ctx.fillStyle = gN; ctx.fillRect(-len / 2 + 1.5, -half + 1.5, len / 2 - 1.5, half * 2 - 3);
+
+    var gS = ctx.createLinearGradient(0, -half, 0, half);
+    gS.addColorStop(0, '#60a5fa'); gS.addColorStop(1, '#2563eb');
+    ctx.fillStyle = gS; ctx.fillRect(0, -half + 1.5, len / 2 - 1.5, half * 2 - 3);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fillRect(-len / 2 + 1.5, -half + 1.5, len, 5);
+
+    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.5;
+    roundRect(-len / 2, -half, len, half * 2, 6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -half + 1.5); ctx.lineTo(0, half - 1.5);
+    ctx.strokeStyle = 'rgba(15,23,42,.5)'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 15px Inter, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('N', -len / 4, 1); ctx.fillText('S', len / 4, 1);
+    ctx.restore();
+  }
+
+  function drawHorse(m) {
+    var topN = m.type === 'horseNS';
+    ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.rot);
+
+    // 背部圆弧（中性灰）
+    ctx.beginPath();
+    ctx.arc(-40, 0, 38, Math.PI / 2, Math.PI * 1.5);
+    ctx.arc(-40, 0, 22, Math.PI * 1.5, Math.PI / 2, true);
+    ctx.closePath();
+    ctx.fillStyle = '#475569'; ctx.fill();
+    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.5; ctx.stroke();
+
+    // 上下臂
+    ctx.fillStyle = topN ? '#ef4444' : '#3b82f6';
+    roundRect(-40, -38, 60, 16, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = topN ? '#3b82f6' : '#ef4444';
+    roundRect(-40, 22, 60, 16, 4); ctx.fill(); ctx.stroke();
+
+    // 高光
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.fillRect(-38, -36, 56, 3);
+    ctx.fillRect(-38, 24, 56, 3);
+
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Inter, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(topN ? 'N' : 'S', 12, -30);
+    ctx.fillText(topN ? 'S' : 'N', 12, 30);
+    ctx.restore();
+  }
+
+  function drawCompass(m) {
+    ctx.save(); ctx.translate(m.x, m.y);
+    ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.fillStyle = '#e2e8f0'; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2);
+    ctx.fillStyle = '#f8fafc'; ctx.fill();
+    ctx.rotate(m.rot);
+    // S 半针（浅色，朝 -x）
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-22, 0); ctx.lineTo(0, -5); ctx.closePath();
+    ctx.moveTo(0, 0); ctx.lineTo(-22, 0); ctx.lineTo(0, 5); ctx.closePath();
+    ctx.fillStyle = '#cbd5e1'; ctx.fill();
+    // N 半针（红色，朝 +x）
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(22, 0); ctx.lineTo(0, -5); ctx.closePath();
+    ctx.moveTo(0, 0); ctx.lineTo(22, 0); ctx.lineTo(0, 5); ctx.closePath();
+    ctx.fillStyle = RED; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#334155'; ctx.fill();
+    ctx.restore();
+  }
+
+  function drawLines() {
+    ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.9)';
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.95)';
+    for (var c = 0; c < lines.length; c++) {
+      var pts = lines[c];
+      if (pts.length < 4) continue;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.stroke();
+      // 箭头（N→S 方向）
+      var k = Math.floor(pts.length * 0.55);
+      if (k > 1 && k < pts.length - 1) {
+        var ax = pts[k][0], ay = pts[k][1];
+        var ang = Math.atan2(pts[k + 1][1] - ay, pts[k + 1][0] - ax);
+        ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(9, 0); ctx.lineTo(-5, -6); ctx.lineTo(-5, 6);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    }
   }
 
   function draw() {
-    if (touches.length > 1) return;
-    background(15, 23, 42);
-    strokeWeight(2);
-    textSize(16);
-    textAlign(CENTER, CENTER);
-    imageMode(CENTER);
+    // 世界坐标（1000×520）缩放映射到画布，保证整屏背景覆盖、无边缘残留
+    ctx.setTransform(canvas.width / STAGE_W, 0, 0, canvas.height / STAGE_H, 0, 0);
+    // 背景
+    var bg = ctx.createRadialGradient(STAGE_W / 2, STAGE_H / 2, 80, STAGE_W / 2, STAGE_H / 2, 700);
+    bg.addColorStop(0, '#13203a'); bg.addColorStop(1, '#0f172a');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
-    push();
-    scale(width / 1000);
+    drawLines();
 
-    if (needCalc) calcMagneticField();
-
-    // Handle click-to-rotate detection
-    if (!mouseIsPressed) {
-      if (touched) {
-        if (dist(mouseX, mouseY, touchedX, touchedY) < 2) {
-          let x = mouseX * 1000 / width;
-          let y = mouseY * 1000 / width;
-          for (let i = buttons.length; i < magnets.length; i++) {
-            let d1 = dist(magnets[i].x, magnets[i].y, x, y);
-            if (d1 < 60) {
-              if (magnets[i].type != "compass") {
-                partClicked = i;
-                rangeA.style("display", "inline");
-                rangeA.value(magnets[i].rot);
-                rangeA.position(
-                  constrain(magnets[i].x * width / 1000 + (select("#myContainer").width - width) / 2 - 150, 0, select("#myContainer").width - 300),
-                  magnets[i].y * width / 1000 + 30
-                );
-                break;
-              }
-            }
-          }
-        }
-        touched = false;
-      }
-    } else {
-      if (contain(mouseX, mouseY, 0, 0, width, height)) {
-        if (!touched) { touchedX = mouseX; touchedY = mouseY; }
-        touched = true;
-      }
+    // 先画普通磁体，指南针最后画在最上层
+    for (var i = 0; i < placed.length; i++) {
+      var m = placed[i];
+      if (m.type === 'bar1' || m.type === 'bar2') drawBar(m);
+      else if (m.type === 'horseNS' || m.type === 'horseSN') drawHorse(m);
+    }
+    for (var j = 0; j < placed.length; j++) {
+      if (placed[j].type === 'compass') drawCompass(placed[j]);
     }
 
-    if (partClicked < 0) rangeA.style("display", "none");
-
-    // Draw field lines with arrows
-    noFill();
-    stroke(0, 200, 100);
-    for (let c = 0; c < forceLineX.length; c++) {
-      if (forceLineX[c].length < 4) continue;
-      beginShape();
-      for (let i = 0; i < forceLineX[c].length; i++)
-        vertex(forceLineX[c][i], forceLineY[c][i]);
-      endShape();
-      // Arrow on field line (N→S direction = line direction)
-      let midIdx = floor(forceLineX[c].length / 2);
-      if (midIdx > 2 && midIdx < forceLineX[c].length - 2) {
-        let idx = midIdx;
-        let px = forceLineX[c][idx];
-        let py = forceLineY[c][idx];
-        let nx = forceLineX[c][idx + 2];
-        let ny = forceLineY[c][idx + 2];
-        let ang = atan2(ny - py, nx - px);
-        push();
-        translate(px, py);
-        rotate(ang);
-        fill(0, 200, 100);
-        noStroke();
-        beginShape();
-        vertex(10, 0);
-        vertex(-5, -6);
-        vertex(-5, 6);
-        endShape(CLOSE);
-        pop();
-      }
-    }
-
-    // Draw buttons (palette)
-    drawbuttons();
-
-    // Draw magnets
-    for (let i = 0; i < magnets.length; i++) {
-      // Show delete icon when dragging a magnet over a palette button
-      if (i < buttons.length && dragged >= 0) {
-        if (contain(magnets[dragged].x, magnets[dragged].y, buttons[i].x, buttons[i].y, buttons[i].w, buttons[i].h)) {
-          image(deleteImage, buttons[i].x + buttons[i].w / 2, buttons[i].y + buttons[i].h / 2, 90, 90);
-          continue;
-        }
-      }
-      drawMagnet(i);
-    }
-
-    pop();
-  }
-
-  function drawbuttons() {
-    for (let i = 0; i < buttons.length; i++) {
-      // Button background
-      stroke(60, 80, 120);
-      fill(30, 50, 80, 200);
-      rect(buttons[i].x + 1, buttons[i].y + 1, buttons[i].w, buttons[i].h, 2);
-
-      // Mini preview on button
-      let cx = buttons[i].x + buttons[i].w / 2;
-      let cy = buttons[i].y + buttons[i].h / 2;
-      let s = 0.35;
-
-      push();
-      translate(cx, cy);
-
-      if (buttons[i].type == "bar1") {
-        noStroke();
-        fill(255, 100, 100, 230);
-        rect(-12, -8, 12, 16);
-        fill(100, 150, 255, 230);
-        rect(0, -8, 12, 16);
-        fill(255, 240);
-        textSize(7); text("N", -6, 0); text("S", 6, 0);
-      } else if (buttons[i].type == "bar2") {
-        noStroke();
-        fill(255, 100, 100, 230);
-        rect(-20, -8, 20, 16);
-        fill(100, 150, 255, 230);
-        rect(0, -8, 20, 16);
-        fill(255, 240);
-        textSize(7); text("N", -14, 0); text("S", 14, 0);
-      } else if (buttons[i].type == "horseNS") {
-        noStroke();
-        fill(255, 100, 100, 230);
-        beginShape(); vertex(-16, -6); vertex(16, -6); vertex(16, -16); vertex(12, -16); vertex(12, -10); vertex(-16, -10); endShape(CLOSE);
-        fill(100, 150, 255, 230);
-        beginShape(); vertex(-16, 6); vertex(16, 6); vertex(16, 16); vertex(12, 16); vertex(12, 10); vertex(-16, 10); endShape(CLOSE);
-        fill(255, 240);
-        textSize(7); text("N", 0, -14); text("S", 0, 12);
-      } else if (buttons[i].type == "horseSN") {
-        noStroke();
-        fill(100, 150, 255, 230);
-        beginShape(); vertex(-16, -6); vertex(16, -6); vertex(16, -16); vertex(12, -16); vertex(12, -10); vertex(-16, -10); endShape(CLOSE);
-        fill(255, 100, 100, 230);
-        beginShape(); vertex(-16, 6); vertex(16, 6); vertex(16, 16); vertex(12, 16); vertex(12, 10); vertex(-16, 10); endShape(CLOSE);
-        fill(255, 240);
-        textSize(7); text("S", 0, -14); text("N", 0, 12);
-      } else if (buttons[i].type == "compass") {
-        noStroke();
-        fill(255, 210, 180, 200);
-        ellipse(0, 0, 30, 30);
-        fill(240, 230);
-        ellipse(0, 0, 26, 26);
-        fill(200, 230);
-        beginShape(); vertex(0, -4); vertex(12, 0); vertex(0, 4); endShape(CLOSE);
-        fill(255, 80, 80, 230);
-        beginShape(); vertex(-3, -3); vertex(12, 0); vertex(-3, 3); endShape(CLOSE);
-        fill(180, 230);
-        ellipse(0, 0, 3, 3);
-      }
-
-      // Label below button
-      fill(180, 200, 230, 230);
-      textSize(8);
-      noStroke();
-      text(magnetNames[i], 0, buttons[i].h / 2 - 8);
-      pop();
+    // 选中高亮
+    if (selIdx >= 0 && placed[selIdx]) {
+      var sm = placed[selIdx];
+      ctx.beginPath(); ctx.arc(sm.x, sm.y, 40, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(139, 92, 246, 0.8)'; ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 5]); ctx.stroke(); ctx.setLineDash([]);
     }
   }
 
-  function drawMagnet(idx) {
-    let m = magnets[idx];
-    if (m.type == "bar1") {
-      push(); translate(m.x, m.y); rotate(radians(m.rot));
-      noStroke();
-      fill(255, 100, 100, 230); rect(-20, -15, 20, 30);
-      fill(100, 150, 255, 230); rect(0, -15, 20, 30);
-      fill(255, 240); text("N", -10, 0); text("S", 10, 0);
-      pop();
-    } else if (m.type == "bar2") {
-      push(); translate(m.x, m.y); rotate(radians(m.rot));
-      noStroke();
-      fill(255, 100, 100, 230); rect(-40, -15, 40, 30);
-      fill(100, 150, 255, 230); rect(0, -15, 40, 30);
-      fill(255, 240); text("N", -30, 0); text("S", 30, 0);
-      pop();
-    } else if (m.type == "horseNS") {
-      push(); translate(m.x, m.y); rotate(radians(m.rot));
-      noStroke();
-      fill(255, 100, 100, 230);
-      rect(-11, -45, 51, 30);
-      beginShape();
-      for (let t = PI; t <= 3 * HALF_PI; t += PI / 20) vertex(30 * cos(t) - 10, 45 * sin(t));
-      for (let t = 3 * HALF_PI; t >= PI; t -= PI / 20) vertex(10 * cos(t) - 10, 15 * sin(t));
-      endShape(CLOSE);
-      fill(100, 150, 255, 230);
-      rect(-11, 15, 51, 30);
-      beginShape();
-      for (let t = HALF_PI; t <= PI; t += PI / 20) vertex(30 * cos(t) - 10, 45 * sin(t));
-      for (let t = PI; t >= HALF_PI; t -= PI / 20) vertex(10 * cos(t) - 10, 15 * sin(t));
-      endShape(CLOSE);
-      fill(255, 240); text("N", 30, -30); text("S", 30, 30);
-      pop();
-    } else if (m.type == "horseSN") {
-      push(); translate(m.x, m.y); rotate(radians(m.rot));
-      noStroke();
-      fill(100, 150, 255, 230);
-      rect(-11, -45, 51, 30);
-      beginShape();
-      for (let t = PI; t <= 3 * HALF_PI; t += PI / 20) vertex(30 * cos(t) - 10, 45 * sin(t));
-      for (let t = 3 * HALF_PI; t >= PI; t -= PI / 20) vertex(10 * cos(t) - 10, 15 * sin(t));
-      endShape(CLOSE);
-      fill(255, 100, 100, 230);
-      rect(-11, 15, 51, 30);
-      beginShape();
-      for (let t = HALF_PI; t <= PI; t += PI / 20) vertex(30 * cos(t) - 10, 45 * sin(t));
-      for (let t = PI; t >= HALF_PI; t -= PI / 20) vertex(10 * cos(t) - 10, 15 * sin(t));
-      endShape(CLOSE);
-      fill(255, 240); text("S", 30, -30); text("N", 30, 30);
-      pop();
-    } else if (m.type == "compass") {
-      push(); translate(m.x, m.y);
-      noStroke();
-      fill(255, 210, 180, 220); ellipse(0, 0, 60, 60);
-      fill(240, 230); ellipse(0, 0, 52, 52);
-      rotate(m.rot);
-      fill(200, 230);
-      beginShape(); vertex(0, -8); vertex(24, 0); vertex(0, 8); endShape(CLOSE);
-      beginShape(); vertex(0, -8); vertex(-24, 0); vertex(0, 8); endShape(CLOSE);
-      fill(255, 80, 80, 230);
-      beginShape(); vertex(6, -6); vertex(24, 0); vertex(6, 6); endShape(CLOSE);
-      fill(200, 230);
-      ellipse(0, 0, 5, 5);
-      pop();
-    }
+  /* ---------- 画布尺寸 ---------- */
+  function resize() {
+    var rect = canvas.parentElement.getBoundingClientRect();
+    var w = Math.max(320, rect.width);
+    canvas.width = w;
+    canvas.height = Math.round(w * STAGE_H / STAGE_W);
   }
 
-  function calcMagneticField() {
-    poleX = []; poleY = []; poleVx = []; poleVy = []; poleIsN = [];
-
-    // Calculate magnetic poles for all placed magnets (excluding compass)
-    for (let i = buttons.length; i < magnets.length; i++) {
-      if (magnets[i].type == "compass") continue;
-      let t1 = -magnets[i].rot;
-
-      if (magnets[i].type == "bar1") {
-        for (let j = 0; j < 8; j++) {
-          let y2 = map(j, 0, 7, 14, -14);
-          let t2 = map(j, -1, 8, HALF_PI, 3 * HALF_PI);
-          poleX.push(magnets[i].x + get_x(-15, y2, 0, 0, 0, t1));
-          poleY.push(magnets[i].y + get_y(-15, y2, 0, 0, 0, t1));
-          poleVx.push(get_x(cos(t2), sin(t2), 0, 0, 0, t1));
-          poleVy.push(get_y(cos(t2), sin(t2), 0, 0, 0, t1));
-          poleIsN.push(true);
-        }
-        for (let j = 0; j < 8; j++) {
-          let y2 = map(j, 0, 7, -14, 14);
-          let t2 = map(j, -1, 8, -HALF_PI, HALF_PI);
-          poleX.push(magnets[i].x + get_x(15, y2, 0, 0, 0, t1));
-          poleY.push(magnets[i].y + get_y(15, y2, 0, 0, 0, t1));
-          poleVx.push(get_x(cos(t2), sin(t2), 0, 0, 0, t1));
-          poleVy.push(get_y(cos(t2), sin(t2), 0, 0, 0, t1));
-          poleIsN.push(false);
-        }
-      }
-
-      if (magnets[i].type == "bar2") {
-        for (let j = 0; j < 8; j++) {
-          let y2 = map(j, 0, 7, 14, -14);
-          let t2 = map(j, -1, 8, HALF_PI, 3 * HALF_PI);
-          poleX.push(magnets[i].x + get_x(-35, y2, 0, 0, 0, t1));
-          poleY.push(magnets[i].y + get_y(-35, y2, 0, 0, 0, t1));
-          poleVx.push(get_x(cos(t2), sin(t2), 0, 0, 0, t1));
-          poleVy.push(get_y(cos(t2), sin(t2), 0, 0, 0, t1));
-          poleIsN.push(true);
-        }
-        for (let j = 0; j < 8; j++) {
-          let y2 = map(j, 0, 7, -14, 14);
-          let t2 = map(j, -1, 8, -HALF_PI, HALF_PI);
-          poleX.push(magnets[i].x + get_x(35, y2, 0, 0, 0, t1));
-          poleY.push(magnets[i].y + get_y(35, y2, 0, 0, 0, t1));
-          poleVx.push(get_x(cos(t2), sin(t2), 0, 0, 0, t1));
-          poleVy.push(get_y(cos(t2), sin(t2), 0, 0, 0, t1));
-          poleIsN.push(false);
-        }
-      }
-
-      if (magnets[i].type == "horseNS") {
-        for (let j = 0; j < 2; j++)
-          for (let k = 0; k < 8; k++) {
-            let t2 = map(k, 0, 7, -HALF_PI, HALF_PI);
-            let x2 = 10 * cos(t2) + 30;
-            let y2 = 10 * sin(t2) + ((j == 0) ? -30 : 30);
-            poleX.push(magnets[i].x + get_x(x2, y2, 0, 0, 0, t1));
-            poleY.push(magnets[i].y + get_y(x2, y2, 0, 0, 0, t1));
-            poleVx.push(get_x(cos(t2), sin(t2), 0, 0, 0, t1));
-            poleVy.push(get_y(cos(t2), sin(t2), 0, 0, 0, t1));
-            poleIsN.push((j == 0) ? true : false);
-          }
-      }
-
-      if (magnets[i].type == "horseSN") {
-        for (let j = 0; j < 2; j++)
-          for (let k = 0; k < 8; k++) {
-            let t2 = map(k, 0, 7, -HALF_PI, HALF_PI);
-            let x2 = 10 * cos(t2) + 30;
-            let y2 = 10 * sin(t2) + ((j == 0) ? -30 : 30);
-            poleX.push(magnets[i].x + get_x(x2, y2, 0, 0, 0, t1));
-            poleY.push(magnets[i].y + get_y(x2, y2, 0, 0, 0, t1));
-            poleVx.push(get_x(cos(t2), sin(t2), 0, 0, 0, t1));
-            poleVy.push(get_y(cos(t2), sin(t2), 0, 0, 0, t1));
-            poleIsN.push((j == 0) ? false : true);
-          }
-      }
-    }
-
-    // Update compass direction based on field
-    for (let i = buttons.length; i < magnets.length; i++) {
-      if (magnets[i].type == "compass") {
-        let vecX = 0, vecY = 0;
-        for (let j = 0; j < poleX.length; j++) {
-          let dx = magnets[i].x - poleX[j];
-          let dy = magnets[i].y - poleY[j];
-          let len = dx * dx + dy * dy;
-          if (len < 0.0001) continue;
-          vecX += (poleIsN[j] ? 1 : -1) / len * (dx / sqrt(len)) * 500;
-          vecY += (poleIsN[j] ? 1 : -1) / len * (dy / sqrt(len)) * 500;
-        }
-        magnets[i].rot = atan2(vecY, vecX);
-      }
-    }
-
-    // Trace field lines
-    let steps = 3000;
-    let connected = [];
-    forceLineX = []; forceLineY = [];
-    for (let c = 0; c < poleX.length; c++) {
-      forceLineX[c] = [];
-      forceLineY[c] = [];
-      connected[c] = 0;
-    }
-
-    for (let c = 0; c < poleX.length; c++) {
-      if (connected[c] != 0) continue;
-      forceLineX[c][0] = poleX[c] + poleVx[c];
-      forceLineY[c][0] = poleY[c] + poleVy[c];
-
-      for (let i = 1; i < steps; i++) {
-        let vecX = 0, vecY = 0;
-        for (let j = 0; j < poleX.length; j++) {
-          let dx = forceLineX[c][i - 1] - poleX[j];
-          let dy = forceLineY[c][i - 1] - poleY[j];
-          if (abs(dx) < 0.001 && abs(dy) < 0.001) continue;
-          let len = dx * dx + dy * dy;
-          vecX += (poleIsN[c] ? 1 : -1) * (poleIsN[j] ? 1 : -1) / len * (dx / sqrt(len)) * 500;
-          vecY += (poleIsN[c] ? 1 : -1) * (poleIsN[j] ? 1 : -1) / len * (dy / sqrt(len)) * 500;
-        }
-        let vecXY = dist(0, 0, vecX, vecY);
-        if (vecXY < 0.0001) break;
-        vecX = vecX / vecXY;
-        vecY = vecY / vecXY;
-        forceLineX[c][i] = forceLineX[c][i - 1] + vecX;
-        forceLineY[c][i] = forceLineY[c][i - 1] + vecY;
-
-        let escape = false;
-        for (let d = 0; d < poleX.length; d++) {
-          if (c == d) continue;
-          if (dist(forceLineX[c][i], forceLineY[c][i], poleX[d], poleY[d]) < 0.5) {
-            if (connected[d] < 2) {
-              let dx = poleX[d] - forceLineX[c][i];
-              let dy = poleY[d] - forceLineY[c][i];
-              for (let ii = 0; ii < forceLineX[c].length; ii++) {
-                forceLineX[c][ii] += dx * ii / forceLineX[c].length;
-                forceLineY[c][ii] += dy * ii / forceLineY[c].length;
-              }
-              connected[c]++;
-              connected[d]++;
-              forceLineX[d] = [];
-              forceLineY[d] = [];
-            }
-            escape = true;
-            break;
-          }
-        }
-        if (escape) break;
-        if (forceLineX[c][i] < -500 || forceLineX[c][i] > 1500 || forceLineY[c][i] < -250 || forceLineY[c][i] > 750) break;
-      }
-    }
-    needCalc = false;
+  function toStage(e) {
+    var r = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - r.left) / r.width * STAGE_W,
+      y: (e.clientY - r.top) / r.height * STAGE_H
+    };
   }
 
-  function touchStarted() {
-    if (!contain(mouseX, mouseY, 0, 0, width, height)) return;
-    let x = mouseX * 1000 / width;
-    let y = mouseY * 1000 / width;
-
-    // Check if touching a palette button (create new magnet)
-    for (let i = 0; i < buttons.length; i++) {
-      if (contain(x, y, buttons[i].x, buttons[i].y, buttons[i].w, buttons[i].h)) {
-        dragged = magnets.length;
-        magnets.push({
-          x: x, y: y,
-          type: buttons[i].type,
-          rot: (buttons[i].type == "compass") ? random(TWO_PI) : buttons[i].rot
-        });
-        offsetX = x - magnets[dragged].x;
-        offsetY = y - magnets[dragged].y;
-        return;
+  /* ---------- 命中检测 ---------- */
+  function hitTest(x, y) {
+    var best = -1, bestD = 1e9;
+    for (var i = 0; i < placed.length; i++) {
+      var m = placed[i], d;
+      if (m.type === 'compass') {
+        d = Math.hypot(x - m.x, y - m.y);
+      } else if (m.type === 'horseNS' || m.type === 'horseSN') {
+        d = Math.hypot(x - m.x, y - m.y);
+      } else {
+        var dx = x - m.x, dy = y - m.y;
+        var c = Math.cos(-m.rot), s = Math.sin(-m.rot);
+        var lx = dx * c - dy * s, ly = dx * s + dy * c;
+        var len = m.type === 'bar1' ? 40 : 80, half = 15;
+        d = Math.max(Math.abs(lx) - len / 2, Math.abs(ly) - half);
+        d = d < 0 ? 0 : d;
       }
+      var limit = m.type === 'compass' ? 34 : 52;
+      if (d < limit && d < bestD) { bestD = d; best = i; }
     }
+    return best;
+  }
 
-    // Check if touching an existing placed magnet
-    let d2 = 999;
-    for (let i = buttons.length; i < magnets.length; i++) {
-      let d1 = dist(x, y, magnets[i].x, magnets[i].y);
-      if (d1 < d2) { d2 = d1; dragged = i; offsetX = x - magnets[dragged].x; offsetY = y - magnets[dragged].y; }
+  /* ---------- 面板槽位 ---------- */
+  var SLOT_TYPES = ['bar1', 'bar2', 'horseNS', 'horseSN', 'compass'];
+
+  function drawMini(mini, type) {
+    var c = mini.getContext('2d');
+    c.clearRect(0, 0, mini.width, mini.height);
+    c.save(); c.translate(mini.width / 2, mini.height / 2);
+    if (type === 'bar1' || type === 'bar2') {
+      var len = type === 'bar1' ? 52 : 96, half = 20;
+      c.fillStyle = '#1e293b'; roundRectMini(c, -len / 2, -half, len, half * 2, 7); c.fill();
+      c.fillStyle = '#ef4444'; c.fillRect(-len / 2 + 2, -half + 2, len / 2 - 2, half * 2 - 4);
+      c.fillStyle = '#3b82f6'; c.fillRect(0, -half + 2, len / 2 - 2, half * 2 - 4);
+      c.strokeStyle = '#0f172a'; c.lineWidth = 2; roundRectMini(c, -len / 2, -half, len, half * 2, 7); c.stroke();
+      c.fillStyle = '#fff'; c.font = 'bold 18px Inter, sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('N', -len / 4, 1); c.fillText('S', len / 4, 1);
+    } else if (type === 'horseNS' || type === 'horseSN') {
+      var topN = type === 'horseNS';
+      c.beginPath(); c.arc(-44, 0, 44, Math.PI / 2, Math.PI * 1.5);
+      c.arc(-44, 0, 26, Math.PI * 1.5, Math.PI / 2, true); c.closePath();
+      c.fillStyle = '#475569'; c.fill(); c.strokeStyle = '#0f172a'; c.lineWidth = 2; c.stroke();
+      c.fillStyle = topN ? '#ef4444' : '#3b82f6';
+      roundRectMini(c, -44, -44, 68, 18, 5); c.fill(); c.stroke();
+      c.fillStyle = topN ? '#3b82f6' : '#ef4444';
+      roundRectMini(c, -44, 26, 68, 18, 5); c.fill(); c.stroke();
+      c.fillStyle = '#fff'; c.font = 'bold 15px Inter, sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(topN ? 'N' : 'S', 14, -35); c.fillText(topN ? 'S' : 'N', 14, 35);
+    } else if (type === 'compass') {
+      c.beginPath(); c.arc(0, 0, 32, 0, Math.PI * 2); c.fillStyle = '#e2e8f0'; c.fill();
+      c.beginPath(); c.arc(0, 0, 27, 0, Math.PI * 2); c.fillStyle = '#f8fafc'; c.fill();
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(24, 0); c.lineTo(0, -6); c.closePath();
+      c.moveTo(0, 0); c.lineTo(24, 0); c.lineTo(0, 6); c.closePath();
+      c.fillStyle = '#ef4444'; c.fill();
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(-24, 0); c.lineTo(0, -6); c.closePath();
+      c.moveTo(0, 0); c.lineTo(-24, 0); c.lineTo(0, 6); c.closePath();
+      c.fillStyle = '#cbd5e1'; c.fill();
+      c.beginPath(); c.arc(0, 0, 5, 0, Math.PI * 2); c.fillStyle = '#334155'; c.fill();
     }
+    c.restore();
+  }
+  function roundRectMini(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
   }
 
-  function touchMoved() {
-    if (partClicked >= 0) return;
-    if (touches.length > 1) return;
-    if (dragged >= 0) {
-      partClicked = -1;
-      let x = mouseX * 1000 / width;
-      let y = mouseY * 1000 / width;
-      magnets[dragged].x = x - offsetX;
-      magnets[dragged].y = y - offsetY;
-      magnets[dragged].x = constrain(magnets[dragged].x, 50, 950);
-      magnets[dragged].y = constrain(magnets[dragged].y, 30, 470);
-      needCalc = true;
-      return false;
+  function buildPalette() {
+    SLOT_TYPES.forEach(function (type) {
+      var slot = document.createElement('div');
+      slot.className = 'pal-slot';
+      slot.dataset.type = type;
+      var mini = document.createElement('canvas');
+      mini.width = 172; mini.height = 104;
+      drawMini(mini, type);
+      var label = document.createElement('span');
+      label.textContent = TYPES[type].name;
+      slot.appendChild(mini); slot.appendChild(label);
+      paletteEl.appendChild(slot);
+
+      slot.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        var m = { id: ++uid, type: type, x: 500, y: 260, rot: type === 'compass' ? Math.random() * Math.PI * 2 : 0 };
+        placed.push(m);
+        dragIdx = placed.length - 1;
+        moved = 0; downX = e.clientX; downY = e.clientY;
+        dirty = true;
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+      });
+    });
+  }
+
+  function slotAtClient(cx, cy) {
+    var slots = paletteEl.querySelectorAll('.pal-slot');
+    for (var i = 0; i < slots.length; i++) {
+      var r = slots[i].getBoundingClientRect();
+      if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return slots[i];
     }
-  }
-
-  function touchEnded() {
-    if (dragged >= 0) {
-      for (let i = 0; i < buttons.length; i++) {
-        if (contain(magnets[dragged].x, magnets[dragged].y, buttons[i].x, buttons[i].y, buttons[i].w, buttons[i].h)) {
-          magnets.splice(dragged, 1);
-          dragged = -1;
-          needCalc = true;
-          return;
-        }
-      }
-    }
-    dragged = -1;
-    partClicked = -1;
-  }
-  // ========== 过关挑战 答题系统 ==========
-  var paused = false;
-  var quizRound = 0;
-  var quizIndex = 0;
-  var quizAnswers = [];
-  var quizLocked = false;
-  var quizScores = [0, 0, 0];
-  var quizHighestRound = 0;
-  var btnChallenge, btnCloseQuiz, btnResetQuiz, quizOverlay, quizTitle, quizProgressFill, quizBody, quizResult;
-  var QUIZ_STORAGE_KEY = "quiz_magnetic_lines_progress";
-  var EXPERIMENT_KEY = "magnetic_lines";
-
-  var quizQuestions = [
-    // ---- 第1关：磁场基础概念 ----
-    { q: "磁体周围存在什么？", opts: ["磁场", "电场", "引力场", "什么都没有"], ans: 0,
-      explain: "磁体周围存在磁场，这是磁体能够吸引铁、钴、镍等物质而不需要接触的原因。磁场是一种看不见、摸不着的特殊物质。" },
-    { q: "磁感线（磁力线）从磁体的哪里出发？", opts: ["N极出发，回到S极", "S极出发，回到N极", "中间出发", "不确定"], ans: 0,
-      explain: "在磁体外部，磁感线从N极（北极）出发，回到S极（南极）；在磁体内部，磁感线从S极到N极，形成闭合曲线。" },
-    { q: "磁感线是真实存在的吗？", opts: ["是，可以用显微镜看到", "不是，是为了描述磁场而假想的曲线", "是，但肉眼看不到", "有时存在有时不存在"], ans: 1,
-      explain: "磁感线不是真实存在的物理实体，而是人们为了形象地描述磁场的方向和强弱而引入的假想曲线。就像等高线描述地形一样。" },
-    { q: "磁感线上某点的切线方向表示什么？", opts: ["该点的磁场方向（小磁针N极指向）", "该点的磁场强弱", "磁体的运动方向", "电流方向"], ans: 0,
-      explain: "磁感线上任意一点的切线方向表示该点的磁场方向，也就是放在该点的小磁针N极所指的方向。这是磁感线最重要的性质之一。" },
-    { q: "磁感线密集的地方表示什么？", opts: ["磁场强", "磁场弱", "没有磁场", "与磁场强弱无关"], ans: 0,
-      explain: "磁感线的疏密程度表示磁场的强弱。磁感线越密集，磁场越强（如磁极附近）；磁感线越稀疏，磁场越弱（如远离磁体处）。" },
-    // ---- 第2关：磁极与磁感线特征 ----
-    { q: "同名磁极之间会怎样？", opts: ["相互吸引", "相互排斥", "没有作用力", "时而吸引时而排斥"], ans: 1,
-      explain: "同名磁极（N-N或S-S）相互排斥，异名磁极（N-S）相互吸引。这是因为同名磁极之间的磁感线方向相反而相互推挤。" },
-    { q: "条形磁铁周围磁感线最密集的区域在哪里？", opts: ["两个磁极附近", "磁铁正中间", "离磁铁很远的地方", "各处都一样"], ans: 0,
-      explain: "磁极附近的磁场最强，磁感线最密集。这是因为磁体内部的微小磁畴在磁极处对外表现出的磁性最强。" },
-    { q: "蹄形磁铁与条形磁铁的磁感线分布有什么区别？", opts: ["蹄形磁铁两极间的磁感线大致平行（较均匀）", "完全没有区别", "蹄形磁铁没有磁感线", "条形磁铁的磁感线更均匀"], ans: 0,
-      explain: "蹄形磁铁的两极相对，之间的磁感线大致平行且均匀，因此在两极之间可以产生较均匀的磁场。条形磁铁的磁感线从N极向四周弯曲发散回到S极。" },
-    { q: "磁感线会相交吗？", opts: ["会，在磁极处相交", "不会，任何两条磁感线都不会相交", "会在磁铁内部相交", "不确定"], ans: 1,
-      explain: "磁感线不会相交。因为磁场中每一点只有一个确定的磁场方向，如果磁感线相交，交点处就会有两个不同的磁场方向，这是矛盾的。" },
-    { q: "为什么铁屑在磁铁周围会排列成线？", opts: ["铁屑被风吹的", "铁屑之间有吸引力", "铁屑被磁化后沿磁场方向排列", "铁屑在磁场中熔化了"], ans: 2,
-      explain: "铁屑在磁场中被磁化，变成一个个小磁针。这些小磁针在磁场力的作用下沿磁感线方向排列，从而显示出磁感线的形状。这正是我们实验中观察到的现象。" },
-    // ---- 第3关：综合应用与分析 ----
-    { q: "地球本身是一个巨大的什么？", opts: ["磁体", "电场", "热源", "反磁场"], ans: 0,
-      explain: "地球本身是一个巨大的磁体，地磁的南极在地理北极附近，地磁的北极在地理南极附近。这就是指南针（小磁针）能够指示南北方向的原因。" },
-    { q: "指南针（小磁针）N极指向什么方向？", opts: ["地理北极（地磁南极附近）", "地理南极（地磁北极附近）", "东方", "西方"], ans: 0,
-      explain: "小磁针N极受地磁场作用指向北方（地理北极附近）。因为地磁的南极在地理北极附近，异名磁极相互吸引，所以小磁针的N极指向地理北方。" },
-    { q: "以下哪种方法不能获得磁感线的形状？", opts: ["撒铁屑在磁铁周围的纸板上", "用小磁针逐个探测方向", "用铁屑和纸板实验", "直接用放大镜观察磁铁表面"], ans: 3,
-      explain: "直接用放大镜观察磁铁表面看不到磁感线，因为磁感线不是真实存在的可见线条。获得磁感线形状的常用方法有铁屑实验和小磁针探测法。" },
-    { q: "两个条形磁铁N极相对靠近时，它们之间的磁感线会怎样？", opts: ["相互排斥，磁感线向两侧弯曲避开", "相互吸引，磁感线变得密集", "一条直线连通两个N极", "完全消失"], ans: 0,
-      explain: "同名磁极（N-N）相对时，磁感线从各自的N极出发但相互推挤，无法连通，只能向两侧弯曲散开。这反映了同名磁极间的排斥力——磁场像弹性介质一样互相排斥。" },
-    { q: "关于磁感线，以下说法正确的是？", opts: ["磁感线从N极出发后消失在S极", "磁感线是闭合曲线，在磁体外部从N→S，内部从S→N", "磁感线只在磁体外部存在", "磁感线是直线"], ans: 1,
-      explain: "磁感线是闭合曲线，在磁体外部从N极指向S极，在磁体内部从S极指向N极，形成完整的闭环。这是磁场与电场（电场线从正电荷出发到负电荷，不闭合）的一个重要区别。" }
-  ];
-
-  function getUsername() {
-    try { return localStorage.getItem("currentUser"); } catch(e) { return null; }
-  }
-
-  function saveProgress() {
-    var data = { round: quizRound, scores: quizScores, highestRound: quizHighestRound, updatedAt: new Date().toISOString() };
-    try { localStorage.setItem(QUIZ_STORAGE_KEY, JSON.stringify(data)); } catch(e) {}
-    var username = getUsername();
-    if (username) saveQuizToServer(username, data);
-  }
-
-  function saveQuizToServer(username, data) {
-    try {
-      SB.getUser(username).then(function(users) {
-        if (users && users.length > 0) {
-          var user = users[0];
-          var quizData = user.quiz_data;
-          if (typeof quizData === 'string') quizData = JSON.parse(quizData);
-          if (!quizData || typeof quizData !== 'object') quizData = {};
-          quizData[EXPERIMENT_KEY] = data;
-          SB.updateUser(username, { quiz_data: quizData }).catch(function(){});
-        }
-      }).catch(function(){});
-    } catch(e) {}
-  }
-
-  async function loadProgress() {
-    var username = getUsername();
-    if (username) {
-      try {
-        var users = await SB.getUser(username);
-        if (users && users.length > 0) {
-          var user = users[0];
-          var quizData = user.quiz_data;
-          if (typeof quizData === 'string') quizData = JSON.parse(quizData);
-          if (quizData && quizData[EXPERIMENT_KEY]) {
-            var serverData = quizData[EXPERIMENT_KEY];
-            try { localStorage.setItem(QUIZ_STORAGE_KEY, JSON.stringify(serverData)); } catch(e) {}
-            return serverData;
-          }
-        }
-      } catch(e) {}
-    }
-    try {
-      var raw = localStorage.getItem(QUIZ_STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch(e) {}
     return null;
   }
+  function highlightSlot(cx, cy) {
+    var slots = paletteEl.querySelectorAll('.pal-slot');
+    slots.forEach(function (s) { s.classList.toggle('over', s === slotAtClient(cx, cy)); });
+  }
 
-  function clearProgress() {
-    try { localStorage.removeItem(QUIZ_STORAGE_KEY); } catch(e) {}
-    var username = getUsername();
-    if (username) {
-      try {
-        SB.getUser(username).then(function(users) {
-          if (users && users.length > 0) {
-            var user = users[0];
-            var quizData = user.quiz_data;
-            if (typeof quizData === 'string') quizData = JSON.parse(quizData);
-            if (quizData && typeof quizData === 'object') {
-              delete quizData[EXPERIMENT_KEY];
-              SB.updateUser(username, { quiz_data: quizData }).catch(function(){});
-            }
+  /* ---------- 指针交互 ---------- */
+  canvas.addEventListener('pointerdown', function (e) {
+    var p = toStage(e);
+    var hit = hitTest(p.x, p.y);
+    if (hit >= 0) {
+      dragIdx = hit;
+      offX = p.x - placed[hit].x;
+      offY = p.y - placed[hit].y;
+      moved = 0; downX = e.clientX; downY = e.clientY;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+  });
+
+  window.addEventListener('pointermove', function (e) {
+    if (dragIdx < 0) return;
+    var p = toStage(e);
+    var m = placed[dragIdx];
+    m.x = clamp(p.x - offX, 160, STAGE_W - 40);
+    m.y = clamp(p.y - offY, 40, STAGE_H - 40);
+    moved += Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY);
+    dirty = true;
+    highlightSlot(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('pointerup', function (e) {
+    if (dragIdx >= 0) {
+      var overSlot = slotAtClient(e.clientX, e.clientY);
+      if (overSlot) {
+        placed.splice(dragIdx, 1);
+        if (selIdx === dragIdx) { selIdx = -1; rotGroup.classList.remove('show'); }
+      } else if (moved < 6 && placed[dragIdx] && placed[dragIdx].type !== 'compass') {
+        selectMagnet(dragIdx);
+      }
+      dragIdx = -1;
+      highlightSlot(-999, -999);
+      dirty = true;
+    }
+  });
+
+  function selectMagnet(i) {
+    selIdx = i;
+    var m = placed[i];
+    rotGroup.classList.add('show');
+    var deg = Math.round((m.rot * 180 / Math.PI + 360) % 360);
+    rotSlider.value = deg;
+    rotVal.textContent = deg + '°';
+  }
+
+  rotSlider.addEventListener('input', function () {
+    if (selIdx < 0 || !placed[selIdx]) return;
+    placed[selIdx].rot = rotSlider.value * Math.PI / 180;
+    rotVal.textContent = rotSlider.value + '°';
+    dirty = true;
+  });
+
+  document.getElementById('buttonRst').addEventListener('click', function () {
+    placed = []; selIdx = -1; dragIdx = -1;
+    rotGroup.classList.remove('show');
+    dirty = true;
+  });
+
+  document.getElementById('checkPause').addEventListener('change', function (e) {
+    paused = e.target.checked;
+    if (!paused) dirty = true;
+  });
+
+  /* ---------- 主循环 ---------- */
+  function frame() {
+    if (dirty) { recompute(); dirty = false; }
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', resize);
+
+  buildPalette();
+  resize();
+  frame();
+})();
+</script>
+
+<script>
+/* ========== 过关挑战 答题系统 ========== */
+var quizRound = 0;
+var quizIndex = 0;
+var quizAnswers = [];
+var quizLocked = false;
+var quizScores = [0, 0, 0];
+var quizHighestRound = 0;
+var btnChallenge, btnCloseQuiz, btnResetQuiz, quizOverlay, quizTitle, quizProgressFill, quizBody, quizResult;
+var QUIZ_STORAGE_KEY = "quiz_magnetic_lines_progress";
+var EXPERIMENT_KEY = "magnetic_lines";
+
+var quizQuestions = [
+  // ---- 第1关：磁场基础概念 ----
+  { q: "磁体周围存在什么？", opts: ["磁场", "电场", "引力场", "什么都没有"], ans: 0,
+    explain: "磁体周围存在磁场，这是磁体能够吸引铁、钴、镍等物质而不需要接触的原因。磁场是一种看不见、摸不着的特殊物质。" },
+  { q: "磁感线（磁力线）从磁体的哪里出发？", opts: ["N极出发，回到S极", "S极出发，回到N极", "中间出发", "不确定"], ans: 0,
+    explain: "在磁体外部，磁感线从N极（北极）出发，回到S极（南极）；在磁体内部，磁感线从S极到N极，形成闭合曲线。" },
+  { q: "磁感线是真实存在的吗？", opts: ["是，可以用显微镜看到", "不是，是为了描述磁场而假想的曲线", "是，但肉眼看不到", "有时存在有时不存在"], ans: 1,
+    explain: "磁感线不是真实存在的物理实体，而是人们为了形象地描述磁场的方向和强弱而引入的假想曲线。就像等高线描述地形一样。" },
+  { q: "磁感线上某点的切线方向表示什么？", opts: ["该点的磁场方向（小磁针N极指向）", "该点的磁场强弱", "磁体的运动方向", "电流方向"], ans: 0,
+    explain: "磁感线上任意一点的切线方向表示该点的磁场方向，也就是放在该点的小磁针N极所指的方向。这是磁感线最重要的性质之一。" },
+  { q: "磁感线密集的地方表示什么？", opts: ["磁场强", "磁场弱", "没有磁场", "与磁场强弱无关"], ans: 0,
+    explain: "磁感线的疏密程度表示磁场的强弱。磁感线越密集，磁场越强（如磁极附近）；磁感线越稀疏，磁场越弱（如远离磁体处）。" },
+  // ---- 第2关：磁极与磁感线特征 ----
+  { q: "同名磁极之间会怎样？", opts: ["相互吸引", "相互排斥", "没有作用力", "时而吸引时而排斥"], ans: 1,
+    explain: "同名磁极（N-N或S-S）相互排斥，异名磁极（N-S）相互吸引。这是因为同名磁极之间的磁感线方向相反而相互推挤。" },
+  { q: "条形磁铁周围磁感线最密集的区域在哪里？", opts: ["两个磁极附近", "磁铁正中间", "离磁铁很远的地方", "各处都一样"], ans: 0,
+    explain: "磁极附近的磁场最强，磁感线最密集。这是因为磁体内部的微小磁畴在磁极处对外表现出的磁性最强。" },
+  { q: "蹄形磁铁与条形磁铁的磁感线分布有什么区别？", opts: ["蹄形磁铁两极间的磁感线大致平行（较均匀）", "完全没有区别", "蹄形磁铁没有磁感线", "条形磁铁的磁感线更均匀"], ans: 0,
+    explain: "蹄形磁铁的两极相对，之间的磁感线大致平行且均匀，因此在两极之间可以产生较均匀的磁场。条形磁铁的磁感线从N极向四周弯曲发散回到S极。" },
+  { q: "磁感线会相交吗？", opts: ["会，在磁极处相交", "不会，任何两条磁感线都不会相交", "会在磁铁内部相交", "不确定"], ans: 1,
+    explain: "磁感线不会相交。因为磁场中每一点只有一个确定的磁场方向，如果磁感线相交，交点处就会有两个不同的磁场方向，这是矛盾的。" },
+  { q: "为什么铁屑在磁铁周围会排列成线？", opts: ["铁屑被风吹的", "铁屑之间有吸引力", "铁屑被磁化后沿磁场方向排列", "铁屑在磁场中熔化了"], ans: 2,
+    explain: "铁屑在磁场中被磁化，变成一个个小磁针。这些小磁针在磁场力的作用下沿磁感线方向排列，从而显示出磁感线的形状。这正是我们实验中观察到的现象。" },
+  // ---- 第3关：综合应用与分析 ----
+  { q: "地球本身是一个巨大的什么？", opts: ["磁体", "电场", "热源", "反磁场"], ans: 0,
+    explain: "地球本身是一个巨大的磁体，地磁的南极在地理北极附近，地磁的北极在地理南极附近。这就是指南针（小磁针）能够指示南北方向的原因。" },
+  { q: "指南针（小磁针）N极指向什么方向？", opts: ["地理北极（地磁南极附近）", "地理南极（地磁北极附近）", "东方", "西方"], ans: 0,
+    explain: "小磁针N极受地磁场作用指向北方（地理北极附近）。因为地磁的南极在地理北极附近，异名磁极相互吸引，所以小磁针的N极指向地理北方。" },
+  { q: "以下哪种方法不能获得磁感线的形状？", opts: ["撒铁屑在磁铁周围的纸板上", "用小磁针逐个探测方向", "用铁屑和纸板实验", "直接用放大镜观察磁铁表面"], ans: 3,
+    explain: "直接用放大镜观察磁铁表面看不到磁感线，因为磁感线不是真实存在的可见线条。获得磁感线形状的常用方法有铁屑实验和小磁针探测法。" },
+  { q: "两个条形磁铁N极相对靠近时，它们之间的磁感线会怎样？", opts: ["相互排斥，磁感线向两侧弯曲避开", "相互吸引，磁感线变得密集", "一条直线连通两个N极", "完全消失"], ans: 0,
+    explain: "同名磁极（N-N）相对时，磁感线从各自的N极出发但相互推挤，无法连通，只能向两侧弯曲散开。这反映了同名磁极间的排斥力——磁场像弹性介质一样互相排斥。" },
+  { q: "关于磁感线，以下说法正确的是？", opts: ["磁感线从N极出发后消失在S极", "磁感线是闭合曲线，在磁体外部从N→S，内部从S→N", "磁感线只在磁体外部存在", "磁感线是直线"], ans: 1,
+    explain: "磁感线是闭合曲线，在磁体外部从N极指向S极，在磁体内部从S极指向N极，形成完整的闭环。这是磁场与电场（电场线从正电荷出发到负电荷，不闭合）的一个重要区别。" }
+];
+
+function getUsername() {
+  try { return localStorage.getItem("currentUser"); } catch (e) { return null; }
+}
+
+function saveProgress() {
+  var data = { round: quizRound, scores: quizScores, highestRound: quizHighestRound, updatedAt: new Date().toISOString() };
+  try { localStorage.setItem(QUIZ_STORAGE_KEY, JSON.stringify(data)); } catch (e) {}
+  var username = getUsername();
+  if (username) saveQuizToServer(username, data);
+}
+
+function saveQuizToServer(username, data) {
+  try {
+    SB.getUser(username).then(function (users) {
+      if (users && users.length > 0) {
+        var user = users[0];
+        var quizData = user.quiz_data;
+        if (typeof quizData === 'string') quizData = JSON.parse(quizData);
+        if (!quizData || typeof quizData !== 'object') quizData = {};
+        quizData[EXPERIMENT_KEY] = data;
+        SB.updateUser(username, { quiz_data: quizData }).catch(function () {});
+      }
+    }).catch(function () {});
+  } catch (e) {}
+}
+
+async function loadProgress() {
+  var username = getUsername();
+  if (username) {
+    try {
+      var users = await SB.getUser(username);
+      if (users && users.length > 0) {
+        var user = users[0];
+        var quizData = user.quiz_data;
+        if (typeof quizData === 'string') quizData = JSON.parse(quizData);
+        if (quizData && quizData[EXPERIMENT_KEY]) {
+          var serverData = quizData[EXPERIMENT_KEY];
+          try { localStorage.setItem(QUIZ_STORAGE_KEY, JSON.stringify(serverData)); } catch (e) {}
+          return serverData;
+        }
+      }
+    } catch (e) {}
+  }
+  try {
+    var raw = localStorage.getItem(QUIZ_STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return null;
+}
+
+function clearProgress() {
+  try { localStorage.removeItem(QUIZ_STORAGE_KEY); } catch (e) {}
+  var username = getUsername();
+  if (username) {
+    try {
+      SB.getUser(username).then(function (users) {
+        if (users && users.length > 0) {
+          var user = users[0];
+          var quizData = user.quiz_data;
+          if (typeof quizData === 'string') quizData = JSON.parse(quizData);
+          if (quizData && typeof quizData === 'object') {
+            delete quizData[EXPERIMENT_KEY];
+            SB.updateUser(username, { quiz_data: quizData }).catch(function () {});
           }
-        }).catch(function(){});
-      } catch(e) {}
-    }
-  }
-
-  function updateChallengeButton() {
-    loadProgress().then(function(saved) {
-      if (saved && (saved.scores[0] > 0 || saved.round > 0)) {
-        var totalDone = saved.scores[0] + (saved.scores[1] || 0) + (saved.scores[2] || 0);
-        btnChallenge.html("继续挑战 (已得" + totalDone + "/15分)");
-      } else {
-        btnChallenge.html("过关挑战");
-      }
-    });
-  }
-
-  function initQuiz() {
-    btnChallenge = select("#btnChallenge");
-    btnCloseQuiz = select("#btnCloseQuiz");
-    btnResetQuiz = select("#btnResetQuiz");
-    quizOverlay = select("#quizOverlay");
-    quizTitle = select("#quizTitle");
-    quizProgressFill = select("#quizProgressFill");
-    quizBody = select("#quizBody");
-    quizResult = select("#quizResult");
-
-    btnChallenge.mouseClicked(startQuiz);
-    btnCloseQuiz.mouseClicked(closeQuiz);
-    btnResetQuiz.mouseClicked(resetQuiz);
-    updateChallengeButton();
-  }
-
-  function startQuiz() {
-    loadProgress().then(function(saved) {
-      if (saved && saved.highestRound >= 0 && (saved.scores[0] > 0 || saved.round > 0)) {
-        quizRound = Math.min(saved.round + 1, 2);
-        quizScores = saved.scores.slice();
-        quizHighestRound = saved.highestRound;
-      } else {
-        quizRound = 0; quizScores = [0,0,0]; quizHighestRound = 0;
-      }
-      quizOverlay.style("display", "block");
-      paused = true;
-      renderRound();
-    });
-  }
-
-  function closeQuiz() {
-    quizOverlay.style("display", "none");
-    paused = false;
-    updateChallengeButton();
-  }
-
-  function resetQuiz() {
-    if (confirm("确定要重置所有挑战进度吗？当前进度将丢失。")) {
-      quizRound = 0; quizScores = [0,0,0]; quizHighestRound = 0;
-      clearProgress();
-      renderRound();
-    }
-  }
-
-  function renderRound() {
-    quizIndex = 0; quizAnswers = []; quizLocked = false;
-    quizResult.style("display", "none");
-    quizBody.style("display", "block");
-    quizTitle.html("第 " + (quizRound + 1) + " 关 (题目 " + (quizRound * 5 + 1) + "-" + (quizRound * 5 + 5) + "/15)");
-    quizProgressFill.style("width", (quizRound * (100/3)) + "%");
-    renderQuestion();
-  }
-
-  function renderQuestion() {
-    var q = quizQuestions[quizRound * 5 + quizIndex];
-    var html = '<div class="quiz-question">' + (quizIndex + 1) + ". " + q.q + "</div>";
-    var labels = ["A", "B", "C", "D"];
-    for (var i = 0; i < q.opts.length; i++) {
-      html += '<button class="quiz-option" data-idx="' + i + '" ';
-      if (quizLocked) html += 'disabled ';
-      html += '>' + labels[i] + ". " + q.opts[i] + "</button>";
-    }
-    quizBody.html(html);
-
-    var opts = document.querySelectorAll("#quizBody .quiz-option");
-    for (var j = 0; j < opts.length; j++) {
-      (function(idx) {
-        opts[j].addEventListener("click", function() { selectAnswer(idx); });
-      })(j);
-    }
-  }
-
-  function selectAnswer(idx) {
-    if (quizLocked) return;
-    quizLocked = true;
-    quizAnswers.push(idx);
-    var q = quizQuestions[quizRound * 5 + quizIndex];
-    var correct = q.ans;
-
-    var opts = document.querySelectorAll("#quizBody .quiz-option");
-    for (var i = 0; i < opts.length; i++) {
-      opts[i].disabled = true;
-      if (i === correct) opts[i].classList.add("correct");
-      if (i === idx && idx !== correct) opts[i].classList.add("wrong");
-    }
-
-    setTimeout(function() {
-      quizIndex++;
-      if (quizIndex < 5) { quizLocked = false; renderQuestion(); }
-      else showRoundResult();
-    }, 1200);
-  }
-
-  function getStars(score, total) {
-    if (score === total) return "⭐⭐⭐";
-    if (score >= total - 1) return "⭐⭐";
-    if (score >= Math.ceil(total / 2)) return "⭐";
-    return "";
-  }
-
-  function showRoundResult() {
-    var correctCount = 0;
-    for (var i = 0; i < 5; i++) {
-      if (quizAnswers[i] === quizQuestions[quizRound * 5 + i].ans) correctCount++;
-    }
-    quizScores[quizRound] = correctCount;
-    if (quizRound > quizHighestRound) quizHighestRound = quizRound;
-    saveProgress();
-
-    quizBody.style("display", "none");
-    quizResult.style("display", "block");
-
-    var stars = getStars(correctCount, 5);
-    var scoreClass = correctCount >= 4 ? "great" : (correctCount >= 2 ? "good" : "poor");
-    var comment = correctCount >= 4 ? "太棒了！" : (correctCount >= 2 ? "继续加油！" : "再看看实验吧！");
-
-    var html = '<div class="quiz-score ' + scoreClass + '">' + correctCount + "/5</div>";
-    if (stars) html += '<p style="font-size:20px;margin:4px 0;">' + stars + "</p>";
-    html += '<p style="font-size:16px;margin:8px 0;color:#94a3b8;">' + comment + "</p>";
-
-    if (quizRound < 2) {
-      html += '<p style="font-size:13px;color:#64748b;margin-bottom:8px;">已完成第' + (quizRound + 1) + "关，进度已保存</p>";
-      html += '<div class="quiz-btn-row"><button class="btn-primary" id="btnReviewRound" style="font-size:14px;">📋 查看回顾</button></div>';
-      html += '<div class="quiz-btn-row">';
-      html += '<button class="btn-primary" id="btnNextRound" style="font-size:14px;padding:8px 24px;">进入下一关</button>';
-      html += '<button class="btn-reset" id="btnRetryRound" style="font-size:14px;">重新挑战本关</button>';
-      html += "</div>";
-    } else {
-      var total = quizScores[0] + quizScores[1] + quizScores[2];
-      var totalClass = total >= 12 ? "great" : (total >= 8 ? "good" : "poor");
-      var totalStars = getStars(total, 15);
-      html = '<div class="quiz-score ' + totalClass + '">' + total + "/15</div>";
-      if (totalStars) html += '<p style="font-size:20px;margin:4px 0;">' + totalStars + "</p>";
-      html += '<p style="font-size:14px;color:#94a3b8;margin-bottom:8px;">第1关: ' + quizScores[0] + '/5 &nbsp; 第2关: ' + quizScores[1] + '/5 &nbsp; 第3关: ' + quizScores[2] + "/5</p>";
-      html += '<p style="font-size:16px;margin:8px 0;color:' + (total >= 12 ? "#22c55e" : total >= 8 ? "#f59e0b" : "#ef4444") + ';">' + (total >= 12 ? "恭喜通关！你对磁力线知识理解透彻！" : total >= 8 ? "还不错，再复习一下错题吧！" : "建议回到实验仔细观察磁感线的分布与变化规律。") + "</p>";
-      html += '<div class="quiz-btn-row"><button class="btn-primary" id="btnReviewRound" style="font-size:14px;">📋 查看回顾</button></div>';
-      html += '<div class="quiz-btn-row">';
-      html += '<button class="btn-primary" id="btnRetryAll" style="font-size:14px;padding:8px 24px;">重新全部挑战</button>';
-      html += '<button class="btn-reset" id="btnBackExp" style="font-size:14px;">返回实验</button>';
-      html += "</div>";
-      clearProgress();
-    }
-
-    quizResult.html(html);
-    bindResultButtons();
-  }
-
-  function showRoundResultSkipSave() {
-    var correctCount = quizScores[quizRound];
-    document.getElementById("quizBody").style.display = "none";
-    document.getElementById("quizResult").style.display = "block";
-    var stars = getStars(correctCount, 5);
-    var scoreClass = correctCount >= 4 ? "great" : (correctCount >= 2 ? "good" : "poor");
-    var comment = correctCount >= 4 ? "太棒了！" : (correctCount >= 2 ? "继续加油！" : "再看看实验吧！");
-    var html = '<div class="quiz-score ' + scoreClass + '">' + correctCount + "/5</div>";
-    if (stars) html += '<p style="font-size:20px;margin:4px 0;">' + stars + "</p>";
-    html += '<p style="font-size:16px;margin:8px 0;color:#94a3b8;">' + comment + "</p>";
-    if (quizRound < 2) {
-      html += '<p style="font-size:13px;color:#64748b;margin-bottom:8px;">已完成第' + (quizRound + 1) + "关，进度已保存</p>";
-      html += '<div class="quiz-btn-row"><button class="btn-primary" id="btnReviewRound" style="font-size:14px;">📋 查看回顾</button></div>';
-      html += '<div class="quiz-btn-row">';
-      html += '<button class="btn-primary" id="btnNextRound" style="font-size:14px;padding:8px 24px;">进入下一关</button>';
-      html += '<button class="btn-reset" id="btnRetryRound" style="font-size:14px;">重新挑战本关</button>';
-      html += "</div>";
-    } else {
-      var total = quizScores[0] + quizScores[1] + quizScores[2];
-      var totalClass = total >= 12 ? "great" : (total >= 8 ? "good" : "poor");
-      var totalStars = getStars(total, 15);
-      html = '<div class="quiz-score ' + totalClass + '">' + total + "/15</div>";
-      if (totalStars) html += '<p style="font-size:20px;margin:4px 0;">' + totalStars + "</p>";
-      html += '<p style="font-size:14px;color:#94a3b8;margin-bottom:8px;">第1关: ' + quizScores[0] + '/5 &nbsp; 第2关: ' + quizScores[1] + '/5 &nbsp; 第3关: ' + quizScores[2] + "/5</p>";
-      html += '<p style="font-size:16px;margin:8px 0;color:' + (total >= 12 ? "#22c55e" : total >= 8 ? "#f59e0b" : "#ef4444") + ';">' + (total >= 12 ? "恭喜通关！你对磁力线知识理解透彻！" : total >= 8 ? "还不错，再复习一下错题吧！" : "建议回到实验仔细观察磁感线的分布与变化规律。") + "</p>";
-      html += '<div class="quiz-btn-row"><button class="btn-primary" id="btnReviewRound" style="font-size:14px;">📋 查看回顾</button></div>';
-      html += '<div class="quiz-btn-row">';
-      html += '<button class="btn-primary" id="btnRetryAll" style="font-size:14px;padding:8px 24px;">重新全部挑战</button>';
-      html += '<button class="btn-reset" id="btnBackExp" style="font-size:14px;">返回实验</button>';
-      html += "</div>";
-    }
-    document.getElementById("quizResult").innerHTML = html;
-    bindResultButtons();
-  }
-
-  function bindResultButtons() {
-    setTimeout(function() {
-      var btnNext = document.getElementById("btnNextRound");
-      var btnRetry = document.getElementById("btnRetryRound");
-      var btnRetryAll = document.getElementById("btnRetryAll");
-      var btnBack = document.getElementById("btnBackExp");
-      var btnReview = document.getElementById("btnReviewRound");
-      if (btnNext) btnNext.addEventListener("click", function() { quizRound++; renderRound(); });
-      if (btnRetry) btnRetry.addEventListener("click", function() { renderRound(); });
-      if (btnRetryAll) btnRetryAll.addEventListener("click", function() {
-        quizRound = 0; quizScores = [0,0,0]; quizHighestRound = 0;
-        clearProgress(); renderRound();
+        }
       });
-      if (btnBack) btnBack.addEventListener("click", function() { closeQuiz(); });
-      if (btnReview) btnReview.addEventListener("click", function() { showReview(); });
-    }, 100);
+    } catch (e) {}
   }
+}
 
-  function showReview() {
-    var html = '<p style="font-size:16px;font-weight:bold;margin-bottom:16px;color:#e2e8f0;">第' + (quizRound + 1) + '关 — 答题回顾</p>';
-    var wrongCount = 0;
-    var labels = ["A", "B", "C", "D"];
-    for (var i = 0; i < 5; i++) {
-      var q = quizQuestions[quizRound * 5 + i];
-      var userAns = quizAnswers[i];
-      var isCorrect = userAns === q.ans;
-      if (!isCorrect) wrongCount++;
-      var cardClass = isCorrect ? "correct2" : "wrong";
-      var badgeHtml = isCorrect ? '<span class="rbadge ok">&#10003; 正确</span>' : '<span class="rbadge fail">&#10007; 错误</span>';
-      html += '<div class="review-card ' + cardClass + '">';
-      html += '<div class="rq">' + badgeHtml + (i + 1) + ". " + q.q + "</div>";
-      if (!isCorrect) {
-        html += '<div class="review-user-ans">你的答案：' + labels[userAns] + ". " + q.opts[userAns] + "</div>";
-        html += '<div class="review-correct-ans">正确答案：' + labels[q.ans] + ". " + q.opts[q.ans] + "</div>";
-        html += '<div class="review-explain"><div class="rtitle">&#128161; 解析</div><div class="rtext">' + q.explain + "</div></div>";
-      } else {
-        html += '<div style="font-size:13px;color:#22c55e;margin-top:2px;">你的答案：' + labels[userAns] + ". " + q.opts[userAns] + " &#10003;</div>";
-      }
-      html += "</div>";
-    }
-    if (wrongCount === 0) {
-      html += '<p style="text-align:center;color:#22c55e;font-size:15px;margin-top:12px;">&#127881; 全部正确！你对这部分知识点掌握得很好！</p>';
+function updateChallengeButton() {
+  loadProgress().then(function (saved) {
+    if (saved && (saved.scores[0] > 0 || saved.round > 0)) {
+      var totalDone = saved.scores[0] + (saved.scores[1] || 0) + (saved.scores[2] || 0);
+      btnChallenge.textContent = "继续挑战 (已得" + totalDone + "/15分)";
     } else {
-      html += '<p style="text-align:center;color:#f59e0b;font-size:14px;margin-top:12px;">共错 ' + wrongCount + ' 题，仔细阅读解析，理解后再继续！</p>';
+      btnChallenge.textContent = "过关挑战";
     }
-    html += '<div class="quiz-btn-row"><button class="btn-reset" id="btnBackResult" style="font-size:14px;">&#8592; 返回结果</button></div>';
-    document.getElementById("quizBody").style.display = "none";
-    document.getElementById("quizResult").style.display = "block";
-    document.getElementById("quizResult").innerHTML = html;
-    setTimeout(function() {
-      var btnBack = document.getElementById("btnBackResult");
-      if (btnBack) btnBack.addEventListener("click", function() { showRoundResultSkipSave(); });
-    }, 100);
+  });
+}
+
+function initQuiz() {
+  btnChallenge = document.getElementById("btnChallenge");
+  btnCloseQuiz = document.getElementById("btnCloseQuiz");
+  btnResetQuiz = document.getElementById("btnResetQuiz");
+  quizOverlay = document.getElementById("quizOverlay");
+  quizTitle = document.getElementById("quizTitle");
+  quizProgressFill = document.getElementById("quizProgressFill");
+  quizBody = document.getElementById("quizBody");
+  quizResult = document.getElementById("quizResult");
+
+  btnChallenge.addEventListener("click", startQuiz);
+  btnCloseQuiz.addEventListener("click", closeQuiz);
+  btnResetQuiz.addEventListener("click", resetQuiz);
+  updateChallengeButton();
+}
+
+function startQuiz() {
+  loadProgress().then(function (saved) {
+    if (saved && saved.highestRound >= 0 && (saved.scores[0] > 0 || saved.round > 0)) {
+      quizRound = Math.min(saved.round + 1, 2);
+      quizScores = saved.scores.slice();
+      quizHighestRound = saved.highestRound;
+    } else {
+      quizRound = 0; quizScores = [0, 0, 0]; quizHighestRound = 0;
+    }
+    quizOverlay.style.display = "block";
+    renderRound();
+  });
+}
+
+function closeQuiz() {
+  quizOverlay.style.display = "none";
+  updateChallengeButton();
+}
+
+function resetQuiz() {
+  if (confirm("确定要重置所有挑战进度吗？当前进度将丢失。")) {
+    quizRound = 0; quizScores = [0, 0, 0]; quizHighestRound = 0;
+    clearProgress();
+    renderRound();
+  }
+}
+
+function renderRound() {
+  quizIndex = 0; quizAnswers = []; quizLocked = false;
+  quizResult.style.display = "none";
+  quizBody.style.display = "block";
+  quizTitle.textContent = "第 " + (quizRound + 1) + " 关 (题目 " + (quizRound * 5 + 1) + "-" + (quizRound * 5 + 5) + "/15)";
+  quizProgressFill.style.width = (quizRound * (100 / 3)) + "%";
+  renderQuestion();
+}
+
+function renderQuestion() {
+  var q = quizQuestions[quizRound * 5 + quizIndex];
+  var html = '<div class="quiz-question">' + (quizIndex + 1) + ". " + q.q + "</div>";
+  var labels = ["A", "B", "C", "D"];
+  for (var i = 0; i < q.opts.length; i++) {
+    html += '<button class="quiz-option" data-idx="' + i + '" ';
+    if (quizLocked) html += 'disabled ';
+    html += '>' + labels[i] + ". " + q.opts[i] + "</button>";
+  }
+  quizBody.innerHTML = html;
+
+  var opts = quizBody.querySelectorAll(".quiz-option");
+  for (var j = 0; j < opts.length; j++) {
+    (function (idx) {
+      opts[j].addEventListener("click", function () { selectAnswer(idx); });
+    })(j);
+  }
+}
+
+function selectAnswer(idx) {
+  if (quizLocked) return;
+  quizLocked = true;
+  quizAnswers.push(idx);
+  var q = quizQuestions[quizRound * 5 + quizIndex];
+  var correct = q.ans;
+
+  var opts = quizBody.querySelectorAll(".quiz-option");
+  for (var i = 0; i < opts.length; i++) {
+    opts[i].disabled = true;
+    if (i === correct) opts[i].classList.add("correct");
+    if (i === idx && idx !== correct) opts[i].classList.add("wrong");
   }
 
-  var _origSetupML = setup;
-  setup = function() {
-    _origSetupML();
-    initQuiz();
-  };
-  </script>
-  <script src="supabase.js"></script>
-  <script src="script.js?v=20261120"></script>
-  <script>
-    (function() {
-      var header = document.querySelector('.header');
-      var hideTimer = null;
-      var HIDE_DELAY = 800;
-      function show() { clearTimeout(hideTimer); header.classList.remove('hidden'); document.body.classList.remove('header-hidden'); }
-      function hide() { hideTimer = setTimeout(function() { header.classList.add('hidden'); document.body.classList.add('header-hidden'); }, HIDE_DELAY); }
-      document.addEventListener('mousemove', function(e) {
-        if (e.clientY <= 60) show();
-        else if (e.clientY > header.offsetHeight + 20 && !header.classList.contains('hidden')) hide();
-      });
-      header.addEventListener('mouseenter', show);
-      header.addEventListener('mouseleave', hide);
-      hideTimer = setTimeout(function() { header.classList.add('hidden'); document.body.classList.add('header-hidden'); }, 2000);
-    })();
-  </script>
+  setTimeout(function () {
+    quizIndex++;
+    if (quizIndex < 5) { quizLocked = false; renderQuestion(); }
+    else showRoundResult();
+  }, 1200);
+}
+
+function getStars(score, total) {
+  if (score === total) return "⭐⭐⭐";
+  if (score >= total - 1) return "⭐⭐";
+  if (score >= Math.ceil(total / 2)) return "⭐";
+  return "";
+}
+
+function showRoundResult() {
+  var correctCount = 0;
+  for (var i = 0; i < 5; i++) {
+    if (quizAnswers[i] === quizQuestions[quizRound * 5 + i].ans) correctCount++;
+  }
+  quizScores[quizRound] = correctCount;
+  if (quizRound > quizHighestRound) quizHighestRound = quizRound;
+  saveProgress();
+
+  quizBody.style.display = "none";
+  quizResult.style.display = "block";
+
+  var stars = getStars(correctCount, 5);
+  var scoreClass = correctCount >= 4 ? "great" : (correctCount >= 2 ? "good" : "poor");
+  var comment = correctCount >= 4 ? "太棒了！" : (correctCount >= 2 ? "继续加油！" : "再看看实验吧！");
+
+  var html = '<div class="quiz-score ' + scoreClass + '">' + correctCount + "/5</div>";
+  if (stars) html += '<p style="font-size:20px;margin:4px 0;">' + stars + "</p>";
+  html += '<p style="font-size:16px;margin:8px 0;color:#94a3b8;">' + comment + "</p>";
+
+  if (quizRound < 2) {
+    html += '<p style="font-size:13px;color:#64748b;margin-bottom:8px;">已完成第' + (quizRound + 1) + "关，进度已保存</p>";
+    html += '<div class="quiz-btn-row"><button class="btn-primary" id="btnReviewRound" style="font-size:14px;">📋 查看回顾</button></div>';
+    html += '<div class="quiz-btn-row">';
+    html += '<button class="btn-primary" id="btnNextRound" style="font-size:14px;padding:8px 24px;">进入下一关</button>';
+    html += '<button class="btn-reset" id="btnRetryRound" style="font-size:14px;">重新挑战本关</button>';
+    html += "</div>";
+  } else {
+    var total = quizScores[0] + quizScores[1] + quizScores[2];
+    var totalClass = total >= 12 ? "great" : (total >= 8 ? "good" : "poor");
+    var totalStars = getStars(total, 15);
+    html = '<div class="quiz-score ' + totalClass + '">' + total + "/15</div>";
+    if (totalStars) html += '<p style="font-size:20px;margin:4px 0;">' + totalStars + "</p>";
+    html += '<p style="font-size:14px;color:#94a3b8;margin-bottom:8px;">第1关: ' + quizScores[0] + '/5 &nbsp; 第2关: ' + quizScores[1] + '/5 &nbsp; 第3关: ' + quizScores[2] + "/5</p>";
+    html += '<p style="font-size:16px;margin:8px 0;color:' + (total >= 12 ? "#22c55e" : total >= 8 ? "#f59e0b" : "#ef4444") + ';">' + (total >= 12 ? "恭喜通关！你对磁力线知识理解透彻！" : total >= 8 ? "还不错，再复习一下错题吧！" : "建议回到实验仔细观察磁感线的分布与变化规律。") + "</p>";
+    html += '<div class="quiz-btn-row"><button class="btn-primary" id="btnReviewRound" style="font-size:14px;">📋 查看回顾</button></div>';
+    html += '<div class="quiz-btn-row">';
+    html += '<button class="btn-primary" id="btnRetryAll" style="font-size:14px;padding:8px 24px;">重新全部挑战</button>';
+    html += '<button class="btn-reset" id="btnBackExp" style="font-size:14px;">返回实验</button>';
+    html += "</div>";
+    clearProgress();
+  }
+
+  quizResult.innerHTML = html;
+  bindResultButtons();
+}
+
+function showRoundResultSkipSave() {
+  var correctCount = quizScores[quizRound];
+  quizBody.style.display = "none";
+  quizResult.style.display = "block";
+  var stars = getStars(correctCount, 5);
+  var scoreClass = correctCount >= 4 ? "great" : (correctCount >= 2 ? "good" : "poor");
+  var comment = correctCount >= 4 ? "太棒了！" : (correctCount >= 2 ? "继续加油！" : "再看看实验吧！");
+  var html = '<div class="quiz-score ' + scoreClass + '">' + correctCount + "/5</div>";
+  if (stars) html += '<p style="font-size:20px;margin:4px 0;">' + stars + "</p>";
+  html += '<p style="font-size:16px;margin:8px 0;color:#94a3b8;">' + comment + "</p>";
+  if (quizRound < 2) {
+    html += '<p style="font-size:13px;color:#64748b;margin-bottom:8px;">已完成第' + (quizRound + 1) + "关，进度已保存</p>";
+    html += '<div class="quiz-btn-row"><button class="btn-primary" id="btnReviewRound" style="font-size:14px;">📋 查看回顾</button></div>';
+    html += '<div class="quiz-btn-row">';
+    html += '<button class="btn-primary" id="btnNextRound" style="font-size:14px;padding:8px 24px;">进入下一关</button>';
+    html += '<button class="btn-reset" id="btnRetryRound" style="font-size:14px;">重新挑战本关</button>';
+    html += "</div>";
+  } else {
+    var total = quizScores[0] + quizScores[1] + quizScores[2];
+    var totalClass = total >= 12 ? "great" : (total >= 8 ? "good" : "poor");
+    var totalStars = getStars(total, 15);
+    html = '<div class="quiz-score ' + totalClass + '">' + total + "/15</div>";
+    if (totalStars) html += '<p style="font-size:20px;margin:4px 0;">' + totalStars + "</p>";
+    html += '<p style="font-size:14px;color:#94a3b8;margin-bottom:8px;">第1关: ' + quizScores[0] + '/5 &nbsp; 第2关: ' + quizScores[1] + '/5 &nbsp; 第3关: ' + quizScores[2] + "/5</p>";
+    html += '<p style="font-size:16px;margin:8px 0;color:' + (total >= 12 ? "#22c55e" : total >= 8 ? "#f59e0b" : "#ef4444") + ';">' + (total >= 12 ? "恭喜通关！你对磁力线知识理解透彻！" : total >= 8 ? "还不错，再复习一下错题吧！" : "建议回到实验仔细观察磁感线的分布与变化规律。") + "</p>";
+    html += '<div class="quiz-btn-row"><button class="btn-primary" id="btnReviewRound" style="font-size:14px;">📋 查看回顾</button></div>';
+    html += '<div class="quiz-btn-row">';
+    html += '<button class="btn-primary" id="btnRetryAll" style="font-size:14px;padding:8px 24px;">重新全部挑战</button>';
+    html += '<button class="btn-reset" id="btnBackExp" style="font-size:14px;">返回实验</button>';
+    html += "</div>";
+  }
+  quizResult.innerHTML = html;
+  bindResultButtons();
+}
+
+function bindResultButtons() {
+  setTimeout(function () {
+    var btnNext = document.getElementById("btnNextRound");
+    var btnRetry = document.getElementById("btnRetryRound");
+    var btnRetryAll = document.getElementById("btnRetryAll");
+    var btnBack = document.getElementById("btnBackExp");
+    var btnReview = document.getElementById("btnReviewRound");
+    if (btnNext) btnNext.addEventListener("click", function () { quizRound++; renderRound(); });
+    if (btnRetry) btnRetry.addEventListener("click", function () { renderRound(); });
+    if (btnRetryAll) btnRetryAll.addEventListener("click", function () {
+      quizRound = 0; quizScores = [0, 0, 0]; quizHighestRound = 0;
+      clearProgress(); renderRound();
+    });
+    if (btnBack) btnBack.addEventListener("click", function () { closeQuiz(); });
+    if (btnReview) btnReview.addEventListener("click", function () { showReview(); });
+  }, 100);
+}
+
+function showReview() {
+  var html = '<p style="font-size:16px;font-weight:bold;margin-bottom:16px;color:#e2e8f0;">第' + (quizRound + 1) + '关 — 答题回顾</p>';
+  var wrongCount = 0;
+  var labels = ["A", "B", "C", "D"];
+  for (var i = 0; i < 5; i++) {
+    var q = quizQuestions[quizRound * 5 + i];
+    var userAns = quizAnswers[i];
+    var isCorrect = userAns === q.ans;
+    if (!isCorrect) wrongCount++;
+    var cardClass = isCorrect ? "correct2" : "wrong";
+    var badgeHtml = isCorrect ? '<span class="rbadge ok">&#10003; 正确</span>' : '<span class="rbadge fail">&#10007; 错误</span>';
+    html += '<div class="review-card ' + cardClass + '">';
+    html += '<div class="rq">' + badgeHtml + (i + 1) + ". " + q.q + "</div>";
+    if (!isCorrect) {
+      html += '<div class="review-user-ans">你的答案：' + labels[userAns] + ". " + q.opts[userAns] + "</div>";
+      html += '<div class="review-correct-ans">正确答案：' + labels[q.ans] + ". " + q.opts[q.ans] + "</div>";
+      html += '<div class="review-explain"><div class="rtitle">&#128161; 解析</div><div class="rtext">' + q.explain + "</div></div>";
+    } else {
+      html += '<div style="font-size:13px;color:#22c55e;margin-top:2px;">你的答案：' + labels[userAns] + ". " + q.opts[userAns] + " &#10003;</div>";
+    }
+    html += "</div>";
+  }
+  if (wrongCount === 0) {
+    html += '<p style="text-align:center;color:#22c55e;font-size:15px;margin-top:12px;">&#127881; 全部正确！你对这部分知识点掌握得很好！</p>';
+  } else {
+    html += '<p style="text-align:center;color:#f59e0b;font-size:14px;margin-top:12px;">共错 ' + wrongCount + ' 题，仔细阅读解析，理解后再继续！</p>';
+  }
+  html += '<div class="quiz-btn-row"><button class="btn-reset" id="btnBackResult" style="font-size:14px;">&#8592; 返回结果</button></div>';
+  quizBody.style.display = "none";
+  quizResult.style.display = "block";
+  quizResult.innerHTML = html;
+  setTimeout(function () {
+    var btnBack = document.getElementById("btnBackResult");
+    if (btnBack) btnBack.addEventListener("click", function () { showRoundResultSkipSave(); });
+  }, 100);
+}
+
+document.addEventListener("DOMContentLoaded", initQuiz);
+</script>
+
+<script src="supabase.js"></script>
+<script src="script.js?v=20261120"></script>
+<script>
+  (function () {
+    var header = document.querySelector('.header');
+    var hideTimer = null;
+    var HIDE_DELAY = 800;
+    function show() { clearTimeout(hideTimer); header.classList.remove('hidden'); document.body.classList.remove('header-hidden'); }
+    function hide() { hideTimer = setTimeout(function () { header.classList.add('hidden'); document.body.classList.add('header-hidden'); }, HIDE_DELAY); }
+    document.addEventListener('mousemove', function (e) {
+      if (e.clientY <= 60) show();
+      else if (e.clientY > header.offsetHeight + 20 && !header.classList.contains('hidden')) hide();
+    });
+    header.addEventListener('mouseenter', show);
+    header.addEventListener('mouseleave', hide);
+    hideTimer = setTimeout(function () { header.classList.add('hidden'); document.body.classList.add('header-hidden'); }, 2000);
+  })();
+</script>
 </body>
 </html>
