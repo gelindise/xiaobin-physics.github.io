@@ -70,6 +70,18 @@ This is a static site — no build, test, or lint commands. To preview locally:
 python3 -m http.server 8000
 ```
 
+## 教材场景主动巡检
+
+修改或新增一章实验前，先按 `docs/实验巡检/主动巡检工作流.md` 建立“教材场景—现有实验—缺口”清单，不要只检查页面能否打开。每章至少做正例、反例、重置回归及桌面/手机验证；已有实验不得删除替换。
+
+```bash
+python3 -m http.server 8123
+node tools/audit_chapter.js --chapter="第二十章 电与磁" --out="docs/实验巡检/第二十章电与磁"
+node tools/test_electromagnetism_scenarios.js
+```
+
+通用扫描器可从 `experiments.html` 抽取其他章节，但物理结论必须为每章另写状态断言。本章结果和证据见 `docs/实验巡检/第二十章电与磁/本章巡检报告.md`。
+
 ## Commit Convention
 
 Commit messages are in Chinese (e.g., `Update script.js`). No strict convention.

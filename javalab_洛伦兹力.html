@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=10">
-  <title>物理虚拟实验 - 洛伦兹力</title>
+  <title>物理虚拟实验 - 通电导体在磁场中受力</title>
   <link rel="stylesheet" href="style.css">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -104,6 +104,8 @@
       <div class="flexContainer">
         <div class="flexItem"><span id="radioA"></span></div>
         <div class="flexItem"><button id="buttonMagnet">切换磁极</button></div>
+        <div class="flexItem"><button id="buttonCurrent">电流反向</button></div>
+        <div class="flexItem"><button id="buttonReset">复位导体棒</button></div>
         <div class="flexItem"><span id="radioC"></span></div>
         <div class="flexItem"><input type="checkbox" id="checkA" checked><label for="checkA" id="chalkA" style="font-weight:600;cursor:pointer;">运行</label></div>
         <div class="flexItem"><input type="checkbox" id="checkB"><label for="checkB" id="chalkB" style="font-weight:600;cursor:pointer;">金属棒</label></div>
@@ -116,8 +118,11 @@
           </a>
         </div>
       </div>
+      <div id="labStatus" style="padding:10px 16px;text-align:center;font-size:14px;line-height:1.7;color:#0f172a;background:#eff6ff;border-top:1px solid #dbeafe;">
+        正在初始化实验状态……
+      </div>
     </div>
-    <p style="text-align:center;font-size:14px;color:#999;margin-top:8px;">通电导体在磁场中受到力的作用 —— 洛伦兹力（左手定则）</p>
+    <p style="text-align:center;font-size:14px;color:#64748b;margin-top:8px;line-height:1.7;">通电导体在磁场中受到力的作用。依次试做：只反向电流、只反向磁场、两者同时反向。</p>
   </div>
 
   <script src="assets/p5.min.js"></script>
@@ -169,8 +174,9 @@
     let language = 3; // 0=韩语, 1=日语, 2=英语, 3=中文
     let radioA, radioC;
     let checkA, chalkA, checkB, chalkB, checkC, chalkC;
-    let buttonMagnet;
+    let buttonMagnet, buttonCurrent, buttonReset;
     let pole = "ns";
+    let currentDir = 1; // 1=初始电流方向，-1=电流反向；与磁极方向共同决定受力方向
     let img_circuit_0, img_circuit_1;
     let img_magnet_NS_0, img_magnet_NS_1;
     let img_magnet_SN_0, img_magnet_SN_1;
@@ -219,12 +225,20 @@
       if (language == 3) radioA.option("电流+磁铁", "em");
       radioA.parent("radioA");
       radioA.value("em");
+      radioA.changed(updateForceStatus);
 
       buttonMagnet = select("#buttonMagnet");
       buttonMagnet.mouseClicked(() => {
         pole = (pole == "ns") ? "sn" : "ns";
         setup2();
       });
+      buttonCurrent = select("#buttonCurrent");
+      buttonCurrent.mouseClicked(() => {
+        currentDir *= -1;
+        setup2();
+      });
+      buttonReset = select("#buttonReset");
+      buttonReset.mouseClicked(resetExperiment);
 
       // 磁场显示方式：磁感线 / 磁场矢量
       radioC = createRadio("radioC");
@@ -267,8 +281,31 @@
     }
 
     function setup2() {
-      aRod = (pole == "ns") ? 1 : -1;
+      aRod = ((pole == "ns") ? 1 : -1) * currentDir;
       vRod = 0;
+      updateForceStatus();
+    }
+
+    function resetExperiment() {
+      pole = "ns";
+      currentDir = 1;
+      xRod = (xMin + xMax) / 2;
+      yRod = (yMin + yMax) / 2;
+      if (radioA) radioA.value("em");
+      setup2();
+    }
+
+    function updateForceStatus() {
+      var el = document.getElementById('labStatus');
+      if (!el || !radioA) return;
+      var mode = radioA.value();
+      var force = mode === 'em' ? (aRod > 0 ? '向右 →' : '← 向左') : '无（缺少电流或外磁场）';
+      el.innerHTML = '<b>磁场：</b>' + (pole === 'ns' ? 'N → S（初始方向）' : 'S → N（已反向）')
+        + '　<b>电流：</b>' + (currentDir === 1 ? '初始方向' : '已反向')
+        + '　<b>导体受力：</b><span style="color:#be123c;font-weight:700">' + force + '</span>'
+        + '<br><span style="color:#475569">只改变其中一个方向，受力反向；两个方向同时改变，受力方向不变。</span>';
+      if (buttonCurrent) buttonCurrent.attribute('data-direction', String(currentDir));
+      if (buttonMagnet) buttonMagnet.attribute('data-pole', pole);
     }
 
     function draw() {
@@ -349,8 +386,7 @@
           stroke(255, 0, 255);
           strokeWeight(4);
           noFill();
-          if (pole == "ns") drawArrow_head(xRod, yRod, 50, 0, 20);
-          if (pole == "sn") drawArrow_head(xRod, yRod, -50, 0, 20);
+          drawArrow_head(xRod, yRod, aRod * 50, 0, 20);
           pop();
         }
       }
@@ -363,7 +399,7 @@
     function drawMagneticLine() {
       let maxLine = 10;
       let current = 60;
-      let h0 = (radioA.value() == "e") ? 0 : 1;
+      let h0 = (radioA.value() == "e") ? 0 : ((pole == "ns") ? 1 : -1);
       noFill();
       stroke(0, 191, 0);
 
@@ -377,13 +413,14 @@
           let x1 = map(c, 0, maxLine - 1, xMin, xMax);
           let y1 = yMin;
           beginShape();
-          while (y1 <= (yMin + yMax) / 2) {
+          let guardTop = 0;
+          while (y1 <= (yMin + yMax) / 2 && guardTop++ < 180) {
             let r = dist(x1, y1, xRod, yRod);
             let hi = current / r;
             let hx = 0, hy = 0;
             if (radioA.value() == "em") {
-              hx = ((pole == "ns") ? 1 : -1) * hi * (y1 - yRod) / r;
-              hy = ((pole == "ns") ? -1 : 1) * hi * (x1 - xRod) / r + h0;
+              hx = currentDir * hi * (y1 - yRod) / r;
+              hy = -currentDir * hi * (x1 - xRod) / r + h0;
             } else {
               hy = h0;
             }
@@ -396,13 +433,14 @@
           x1 = map(c, 0, maxLine - 1, xMin, xMax);
           y1 = yMax;
           beginShape();
-          while (y1 >= (yMin + yMax) / 2) {
+          let guardBottom = 0;
+          while (y1 >= (yMin + yMax) / 2 && guardBottom++ < 180) {
             let r = dist(x1, y1, xRod, yRod);
             let hi = current / r;
             let hx = 0, hy = 0;
             if (radioA.value() == "em") {
-              hx = ((pole == "ns") ? -1 : 1) * hi * (y1 - yRod) / r;
-              hy = ((pole == "ns") ? 1 : -1) * hi * (x1 - xRod) / r - h0;
+              hx = -currentDir * hi * (y1 - yRod) / r;
+              hy = currentDir * hi * (x1 - xRod) / r - h0;
             } else {
               hy = -h0;
             }
@@ -430,8 +468,8 @@
           let x1 = 0, y1 = 0;
           let r = dist(x, y, xRod, yRod);
           let h1 = current / r;
-          let hex = 6 * h1 * (y - yRod) / r;
-          let hey = 6 * h1 * (xRod - x) / r;
+          let hex = 6 * currentDir * h1 * (y - yRod) / r;
+          let hey = 6 * currentDir * h1 * (xRod - x) / r;
           let hmx = 0;
           let hmy = 6 * h0;
           x1 += hmx + hex;
@@ -486,6 +524,14 @@
     function mousePressed() { touchStarted(); }
     function mouseDragged() { return touchMoved(); }
     function mouseReleased() { touchEnded(); }
+
+    // 供章节场景回归测试读取的真实状态，不另造一份演示数据。
+    window.__forceLab = {
+      getState: function() { return { pole: pole, currentDir: currentDir, aRod: aRod, xRod: xRod, vRod: vRod, mode: radioA.value() }; },
+      flipCurrent: function() { currentDir *= -1; setup2(); },
+      flipMagnet: function() { pole = (pole == 'ns') ? 'sn' : 'ns'; setup2(); },
+      reset: resetExperiment
+    };
   </script>
   <script>
     (function() {
