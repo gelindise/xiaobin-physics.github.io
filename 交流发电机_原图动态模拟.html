@@ -75,7 +75,7 @@
     <div class="note">
       <b>看点：</b>线圈平面转到与磁感线<span class="hl">垂直</span>的位置（<b>中性面</b>，θ=90°、270°）时，ab、cd 边不切割磁感线，<span class="hl">电流为零、灯泡熄灭</span>；
       线圈平面与磁感线<span class="hl">平行</span>时（θ=0°、180°）切割最快，电流最大、灯泡最亮。
-      线圈每转半圈，电流方向改变一次——这就是<span class="hl">交变电流</span>。线圈的两端各引出一根导体：<b>白色导体接里侧的铜环 K</b>，<b>黑色导体跨过 K、接到最外侧的铜环 L</b>。两个铜环都<b>固定不动</b>，线圈转动时带着这两根导体一起绕轴转，导体顶端就始终贴着各自铜环的环面滑动接触；电刷 A、B 也固定不动，把电流从铜环引到外电路。
+      线圈每转半圈，电流方向改变一次——这就是<span class="hl">交变电流</span>。线圈的两端各引出一根导体：<b>白色导体接里侧的铜环 K</b>，<b>黑色导体跨过 K、接到最外侧的铜环 L</b>。线圈、两根导体和两个铜环<b>固定连接成同一转子</b>，一起绕轴转动；引线与铜环之间没有相对滑动。电刷 A、B 固定不动，与转动的铜环保持<b>滑动接触</b>，把电流引到外电路。
     </div>
   </div>
 </div>
@@ -109,7 +109,9 @@ function axisPt(t){return {x:AX_S.x+UX*t, y:AX_S.y+UY*t};}
 var K_ST=68, L_ST=133;              // 两铜环在轴上的位置
 var RING_K={x:187,y:266}, RING_L={x:140,y:310};
 var RING_ROT=-0.35;
-var PHI_K=225*Math.PI/180, PHI_L=-19*Math.PI/180;  // θ=0 时两接触点的相位（照原图实测）
+// 引线与铜环是固定连接：K 引线在线圈径向负侧，L 引线在线圈径向正侧。
+// 两个接线点必须分别与对应引线保持同相位；滑动只发生在铜环与固定电刷之间。
+var PHI_K=Math.PI, PHI_L=0;
 var BRUSH_A={x1:208,y1:255,x2:246,y2:281};
 var BRUSH_B={x1:160,y1:305,x2:196,y2:330};
 var WIRE_TOP_Y=278, WIRE_BOT_Y=326, LAMP={x:418,y:302,r:13};
@@ -167,7 +169,7 @@ function drawCoil(cc){
   hollow([[cc.a.x,cc.a.y],[cc.b.x,cc.b.y]],3.0);         // ab 边
 }
 
-/* ---------- 铜环（固定不转） ---------- */
+/* ---------- 铜环（与线圈共同转动；轴对称外轮廓在投影中保持不变） ---------- */
 function ringBody(c,rx,ry){
   var rot=RING_ROT, bx=c.x+12, by=c.y-15;
   ctx.strokeStyle=INK; ctx.lineWidth=2.4;
@@ -182,31 +184,36 @@ function ringBody(c,rx,ry){
   ctx.lineWidth=1.4;
   ctx.beginPath(); ctx.ellipse(c.x,c.y,rx-3.5,ry-3.5,rot,0,7); ctx.stroke();
 }
-/* 环面上随线圈转动的接触点 */
+/* 环面上的固定材料点：与线圈、引线共同绕轴转动；轴对称的环轮廓本身不变。 */
 function ringPt(C,rx,ry,phi){
   var c=Math.cos(RING_ROT), s=Math.sin(RING_ROT);
   var ex=rx*Math.cos(phi), ey=ry*Math.sin(phi);
   return {x:C.x+ex*c-ey*s, y:C.y+ex*s+ey*c};
 }
 
-/* ---------- 转子：轴 + 两根随线圈转动的导体（白色接内侧环 K，黑色接外侧环 L） ---------- */
+/* ---------- 转子：轴 + 两根引线 + 两个铜环（同一刚体） ---------- */
 function drawRings(){ ringBody(RING_K,21,19); ringBody(RING_L,22,20); }
-/* 转子：黑色导体（线圈远边侧）→ 外环 L；白色导体（线圈近边侧）→ 内环 K。
-   两根导体刚性固定在线圈上，随线圈绕轴转动；铜环固定不转，导体顶端贴着环面滑动。 */
+/* 白色导体由近边空心段引出，接内环 K；黑色导体由近边实心段引出，越过 K 接外环 L。
+   引线出口与环上接线点共用 theta 和固定相位，四者作为一个转子运动，不再把引线端点当作滑块。 */
+function rotorPoints(cc,th){
+  if(th===undefined) th=theta;
+  var m1=lerp(cc.b,cc.c,0.40);   // 白色导体出口：径向系数 2×0.40−1=−0.20
+  var j2=lerp(cc.b,cc.c,0.53);   // 黑色导体出口：径向系数 2×0.53−1=+0.06
+  var cK=ringPt(RING_K,21*0.67,19*0.67,th+PHI_K); // 白线与 K 的固定接线点
+  var cL=ringPt(RING_L,22*0.45,20*0.45,th+PHI_L); // 黑线与 L 的固定接线点
+  return {m1:m1,j2:j2,cK:cK,cL:cL};
+}
 function drawRotor(cc){
-  var m1=lerp(cc.b,cc.c,0.40);   // 白色导体出口（近边空心段末端）
-  var j2=lerp(cc.b,cc.c,0.53);   // 黑色导体出口（远边实心段起点）
-  var cK=ringPt(RING_K,21*0.67,19*0.67,theta+PHI_K);   // 白—内环 K 接触点（滑动）
-  var cL=ringPt(RING_L,22*0.45,20*0.45,theta+PHI_L);   // 黑—外环 L 接触点（滑动）
-  // 黑色导体：线圈 → 沿轴越过内环 K → 外环 L 环面
+  var p=rotorPoints(cc), m1=p.m1, j2=p.j2, cK=p.cK, cL=p.cL;
+  // 黑色导体：线圈 → 沿轴越过内环 K → 外环 L
   solid([[j2.x,j2.y],[cL.x,cL.y]],7);
-  // 白色导体：线圈近边 → 内侧 → 内环 K 环面
+  // 白色导体：线圈近边 → 内环 K
   hollow([[m1.x,m1.y],[cK.x,cK.y]],2.8);
-  // 白色接触头（压在 K 环面内侧）
+  // 两个接线头均固定在各自铜环上，随转子共同运动
   ctx.fillStyle='#fff'; ctx.strokeStyle=INK; ctx.lineWidth=2.0;
   ctx.beginPath(); ctx.arc(cK.x,cK.y,3.2,0,7); ctx.fill(); ctx.stroke();
-  // 黑色接触头（压在 L 环面内侧）
   ctx.fillStyle=INK; ctx.beginPath(); ctx.arc(cL.x,cL.y,3.6,0,7); ctx.fill();
+  // 电刷位置固定，与旋转铜环滑动接触
   brush(BRUSH_A); brush(BRUSH_B);
 }
 function brush(b){
@@ -390,7 +397,7 @@ sp.addEventListener('input',function(){
 });
 if(!running){btnPlay.textContent='▶ 继续';}
 draw(); drawWave(); panel();
-window.__gen={get theta(){return theta;},set theta(v){theta=v;},draw:draw,coilCorners:coilCorners,current:current};
+window.__gen={get theta(){return theta;},set theta(v){theta=v;},draw:draw,coilCorners:coilCorners,rotorPoints:rotorPoints,current:current};
 })();
 </script>
 </body>
