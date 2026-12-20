@@ -102,6 +102,11 @@
     .bluerange input[type="range"]::-webkit-slider-thumb {
       background: #2563eb;
     }
+    .flexContainer button { border: 1px solid #93c5fd; border-radius: 8px; background: #eff6ff; color: #1d4ed8; padding: 8px 14px; font: 600 0.85rem inherit; cursor: pointer; }
+    .compare-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 1rem 0.9rem; background: #f8f9fa; }
+    .compare-item { border: 1px solid #dbe5ef; border-radius: 10px; padding: 9px 12px; color: #334155; font-size: 0.82rem; line-height: 1.55; text-align: left; }
+    .compare-item b { display: block; color: #1d4ed8; }
+    .compare-item strong { color: #dc2626; font-size: 1rem; }
 
     .info-cards {
       position: relative; z-index: 1;
@@ -143,6 +148,14 @@
     body.header-hidden { padding-top: 0; }
     @media (max-width: 768px) {
       body { padding-top: 48px; }
+      header { padding: 0.45rem 0.65rem; }
+      header .logo { font-size: 0.85rem; white-space: nowrap; }
+      header nav { display: flex; align-items: center; }
+      header nav a { padding: 0.3rem 0.42rem; font-size: 0.72rem; white-space: nowrap; }
+      .main-wrap { margin: 0.75rem auto; padding: 0 0.65rem; }
+      .main-card { padding: 0.8rem; }
+      .compare-strip { grid-template-columns: 1fr; padding: 0 0.65rem 0.75rem; }
+      .flexContainer { gap: 0.8rem; }
     }
   </style>
 <script src="auth-check.js"></script>
@@ -167,18 +180,24 @@
       <div class="flexContainer">
         <div class="flexItem">
           <span id="labelA">输电电压</span>
-          <input type="range" id="rangeA1" min="22" max="346" value="110" step="2">
-          <input type="range" id="rangeA2" min="22" max="346" value="220" step="2">
+          <input type="range" id="rangeA1" min="22" max="344" value="110" step="2">
+          <input type="range" id="rangeA2" min="22" max="344" value="220" step="2">
         </div>
         <div class="flexItem bluerange">
           <span id="labelB">输电电阻</span>
           <input type="range" id="rangeB1" min="0" max="440" value="220" step="22">
           <input type="range" id="rangeB2" min="0" max="440" value="220" step="22">
         </div>
+        <div class="flexItem">
+          <span>操作</span>
+          <button type="button" id="resetBtn">恢复默认对照</button>
+        </div>
+      </div>
+      <div class="compare-strip" aria-live="polite">
+        <div class="compare-item"><b>上路</b><span id="lossA">线路损耗 —</span><br><span id="effA">输电效率 —</span></div>
+        <div class="compare-item"><b>下路</b><span id="lossB">线路损耗 —</span><br><span id="effB">输电效率 —</span></div>
       </div>
     </div>
-  </div>
-</div>
 
 <div class="info-cards">
   <div class="info-card">
@@ -193,7 +212,7 @@
   <div class="info-card">
     <h3>操作指南</h3>
     <ul>
-      <li><strong>上排滑块</strong>控制上方回路的<strong>输电电压</strong>（22kV~345kV）和<strong>线路电阻</strong>（0~440Ω）。</li>
+      <li><strong>上排滑块</strong>控制上方回路的<strong>输电电压</strong>（22kV~344kV）和<strong>线路电阻</strong>（0~440Ω）。</li>
       <li><strong>下排滑块</strong>控制下方回路的<strong>输电电压</strong>和<strong>线路电阻</strong>。</li>
       <li>蓝色圆点表示电流流动方向和速度。</li>
       <li>红色文字显示高压侧的电压和电流，灰色文字显示低压侧数据。</li>
@@ -264,6 +283,7 @@ function setup() {
   rangeB[1] = select("#rangeB2");
   rangeA[0].input(setup2);
   rangeA[1].input(setup2);
+  document.getElementById('resetBtn').addEventListener('click', resetTransmission);
 
   // 初始化4个sector（上回路2个+下回路2个），每个sector有3段
   sector[0] = []; sector[1] = []; sector[2] = []; sector[3] = [];
@@ -298,11 +318,37 @@ function windowResized() {
 }
 
 function setup2() {
-  voltage[0] = rangeA[0].value();
-  voltage[1] = rangeA[1].value();
-  voltage[0] = min(voltage[0], 345);
-  voltage[1] = min(voltage[1], 345);
+  voltage[0] = Number(rangeA[0].value());
+  voltage[1] = Number(rangeA[1].value());
 }
+
+function transmissionStats(i) {
+  var u = Number(rangeA[i].value());
+  var r = Number(rangeB[i].value());
+  var current = 22 / u;
+  var loss = current * current * r;
+  return { voltage: u, resistance: r, current: current, loss: loss, efficiency: (22000 - loss) / 22000 };
+}
+
+function resetTransmission() {
+  rangeA[0].value(110); rangeA[1].value(220);
+  rangeB[0].value(220); rangeB[1].value(220);
+  setup2();
+}
+
+function updateTransmissionReadouts() {
+  [0, 1].forEach(function(i) {
+    var s = transmissionStats(i);
+    document.getElementById(i === 0 ? 'lossA' : 'lossB').innerHTML = '线路损耗 <strong>' + s.loss.toFixed(2) + ' W</strong>（I²R）';
+    document.getElementById(i === 0 ? 'effA' : 'effB').textContent = '输电效率 η = ' + (s.efficiency * 100).toFixed(3) + '%';
+  });
+}
+
+window.__transmissionLab = {
+  getState: function() { return [transmissionStats(0), transmissionStats(1)]; },
+  set: function(i, u, r) { rangeA[i].value(u); rangeB[i].value(r); setup2(); updateTransmissionReadouts(); },
+  reset: resetTransmission
+};
 
 function draw() {
   if (touches.length > 1) return;
@@ -362,13 +408,13 @@ function draw() {
     pop();
   }
 
-  // 计算电流
+  // 计算电流：两路与文字读数共用同一个 P = UI、P损 = I²R 模型
   for (var i = 0; i < sector.length; i++) {
-    sector[i][1].I = sector[i][0].I * 22 / voltage[floor(i / 2)];
-    var r = rangeB[floor(i / 2)].value();
-    var lossP = sector[i][1].I * sector[i][1].I * r;
-    sector[i][2].I = (22000 - lossP) / 220;
+    var stats = transmissionStats(floor(i / 2));
+    sector[i][1].I = stats.current;
+    sector[i][2].I = (22000 - stats.loss) / 220;
   }
+  updateTransmissionReadouts();
 
   // 更新和绘制电流动画点
   phase += 0.1;
@@ -453,7 +499,8 @@ function strPrefix(a) {
 </script>
   <script>
     (function() {
-      var header = document.querySelector('.header');
+      var header = document.querySelector('header');
+      if (!header) return;
       var hideTimer = null;
       var HIDE_DELAY = 800;
       function show() { clearTimeout(hideTimer); header.classList.remove('hidden'); document.body.classList.remove('header-hidden'); }

@@ -186,7 +186,8 @@ async function main() {
   try {
     for (const item of selected) {
       const started = Date.now();
-      const r = { ...item, exists: fs.existsSync(path.join(ROOT, item.file)), errors: [], warnings: [], requestFailures: [], interactions: null, desktop: null, mobile: null, screenshots: [] };
+      const localFile = item.file.split('#')[0].split('?')[0];
+      const r = { ...item, exists: fs.existsSync(path.join(ROOT, localFile)), errors: [], warnings: [], requestFailures: [], interactions: null, desktop: null, mobile: null, screenshots: [] };
       if (!r.exists) { r.errors.push('入口文件不存在'); results.push(r); continue; }
       const page = await browser.newPage();
       await page.setDefaultNavigationTimeout(35000);
@@ -195,7 +196,9 @@ async function main() {
       page.on('console', msg => { if (msg.type() === 'error') r.warnings.push(`console: ${msg.text().slice(0, 500)}`); });
       page.on('requestfailed', req => r.requestFailures.push(`${req.resourceType()} ${req.url().slice(0, 350)} :: ${req.failure() && req.failure().errorText}`));
       page.on('dialog', async d => { try { await d.dismiss(); } catch (_) {} });
-      const url = `${BASE}/${item.file.split('/').map(encodeURIComponent).join('/')}?trial=1`;
+      const fileParts = localFile.split('/').map(encodeURIComponent).join('/');
+      const separator = item.file.includes('?') ? '&' : '?';
+      const url = `${BASE}/${fileParts}${item.file.includes('?') ? item.file.slice(item.file.indexOf('?')) : ''}${separator}trial=1`;
       try {
         await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 1 });
         const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 35000 });
