@@ -74,7 +74,8 @@ async function open(page, name, viewport = { width: 1440, height: 1000, deviceSc
     await saveCanvas(page, '甲_默认Canvas.png');
     await fullShot(page, '甲_桌面默认.png');
 
-    await page.click('#fastBtn'); await sleep(650);
+    await page.click('#fastBtn');
+    await page.waitForFunction(() => { const s = window.__compressionLab.state; return s.ignited && Math.abs(s.c - 12) < .02; }, { timeout: 2000 });
     let state = await page.evaluate(() => ({ ...window.__compressionLab.state }));
     assert(state.ignited && state.ignitionT >= 453.15 && Math.abs(state.c - 12) < .02, JSON.stringify(state));
     ok('甲图正例：快速下压点燃硝化棉', { c: state.c, ignitionT: state.ignitionT, ignitionC: state.ignitionT - 273.15 });
@@ -83,7 +84,8 @@ async function open(page, name, viewport = { width: 1440, height: 1000, deviceSc
     state = await page.evaluate(() => ({ ...window.__compressionLab.state }));
     assert(!state.ignited && state.c === 1 && Math.abs(state.T - 293.15) < .001);
     ok('甲图快压后复位');
-    await page.click('#slowBtn'); await sleep(4200);
+    await page.click('#slowBtn');
+    await page.waitForFunction(() => window.__compressionLab.state.c >= 11.999, { timeout: 6000 });
     state = await page.evaluate(() => ({ ...window.__compressionLab.state }));
     assert(!state.ignited && Math.abs(state.c - 12) < .02, JSON.stringify(state));
     ok('甲图反例：缓慢压到底不点燃', { c: state.c, endC: state.T - 273.15 });
