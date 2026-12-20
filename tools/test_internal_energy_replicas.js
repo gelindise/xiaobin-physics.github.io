@@ -115,6 +115,9 @@ async function open(page, name, viewport = { width: 1440, height: 1000, deviceSc
     assert(health.unique > 30 && health.opaqueRatio > .99, JSON.stringify(health));
     ok('乙图默认Canvas非空', health);
     await noOverflow(page, '乙图桌面'); await saveCanvas(page, '乙_默认Canvas.png'); await fullShot(page, '乙_桌面默认.png');
+    let mechanism = await page.evaluate(() => window.__bottleLab.hoseMetrics());
+    assert(mechanism.startGap < .001 && mechanism.endGap < .001 && mechanism.maxSegmentRatio < 1.01 && mechanism.pointCount === 111, JSON.stringify(mechanism));
+    ok('乙图静止软管为一根连续等长管线', mechanism);
     await page.click('#leakCheck');
     for (let i = 0; i < 6; i++) await page.click('#pumpBtn');
     await sleep(250);
@@ -130,6 +133,17 @@ async function open(page, name, viewport = { width: 1440, height: 1000, deviceSc
     state = await page.evaluate(() => ({ ...window.__bottleLab.state }));
     assert(state.popped && state.p === 0 && state.T < 279.15 && state.mist > .05, JSON.stringify(state));
     ok('乙图正例：第5次打气跳塞，降温后生雾', { pumps: state.pumps, p: state.p, afterC: state.T - 273.15, mist: state.mist });
+    mechanism = await page.evaluate(() => {
+      const L = window.__bottleLab, G = L.G;
+      const restSpan = Math.hypot(G.hose.start[0] - 140, G.hose.start[1] - 181);
+      const cork = L.assemblyPoint([140, 181]), joint = L.assemblyPoint(G.hose.start);
+      return { metrics: L.hoseMetrics(), restSpan, movingSpan: Math.hypot(joint[0] - cork[0], joint[1] - cork[1]), tubeTopY: L.assemblyPoint([140, G.glass.top])[1], corkY: cork[1], jointY: joint[1] };
+    });
+    assert(mechanism.metrics.startGap < .001 && mechanism.metrics.endGap < .001, JSON.stringify(mechanism));
+    assert(mechanism.metrics.lengthError < .02 && mechanism.metrics.maxSegmentRatio < 1.08, JSON.stringify(mechanism));
+    assert(Math.abs(mechanism.restSpan - mechanism.movingSpan) < .001 && mechanism.tubeTopY > 0, JSON.stringify(mechanism));
+    ok('乙图冲塞后瓶塞与玻璃导管刚性整体运动', mechanism);
+    ok('乙图冲塞后软管两端连接且长度保持', mechanism.metrics);
     await saveCanvas(page, '乙_跳塞生雾Canvas.png'); await fullShot(page, '乙_跳塞生雾.png');
     await page.click('#resetBtn');
     state = await page.evaluate(() => ({ ...window.__bottleLab.state }));
