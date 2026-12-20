@@ -34,7 +34,7 @@ async function run() {
     await ctx.page.close();
   }
 
-  let c = await open('水蒸气对外做功.html', '__steamLab');
+  let c = await open('水蒸气对外做功_原图动态模拟.html', '__steamLab');
   let paused = await c.page.evaluate(() => { const L=__steamLab; L.reset(); L.step(5); return {T:L.state.T,steam:L.state.steam,cork:L.state.corkOff}; });
   check('水蒸气：停止加热不自动冲塞', paused.T===20 && paused.steam===0 && !paused.cork, paused);
   let steam = await c.page.evaluate(() => { const L=__steamLab; L.setPower(400); L.start(); let n=0; while(!L.state.corkOff && n++<1000)L.step(.1); return {steps:n,T:L.state.T,steam:L.state.steam,cork:L.state.corkOff,time:L.state.time}; });
