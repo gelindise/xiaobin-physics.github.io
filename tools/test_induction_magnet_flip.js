@@ -157,6 +157,62 @@ async function fieldArrow(page) {
   const row = await page.evaluate(() => document.querySelector('#recordBody tr').textContent);
   ok('记录表写入斜向运动', /左下/.test(row), row.replace(/\s+/g, ' ').slice(0, 60));
 
+  // ---- 磁铁外部场景 ----
+  await page.evaluate(() => __inductionLab.setMode('outside'));
+  await new Promise(r => setTimeout(r, 250));
+  const om = await page.evaluate(() => __inductionLab.getState());
+  ok('切到磁铁外部：mode/scale 正确', om.mode === 'outside' && Math.abs(om.scale - 0.3) < 1e-9, JSON.stringify({ mode: om.mode, scale: om.scale }));
+  const btnState = await page.evaluate(() => [document.getElementById('gapBtn').className, document.getElementById('outBtn').className]);
+  ok('位置按钮高亮同步', btnState[0] !== 'active' && btnState[1] === 'active', btnState.join(' / '));
+  await page.screenshot({ path: path.join(OUT, '06_磁铁外部_静止.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+
+  await page.click('#rightBtn');
+  await new Promise(r => setTimeout(r, 260));
+  const oRight = await page.evaluate(() => __inductionLab.getState());
+  ok('外部向右切割：有电流且右偏', oRight.current > 0.25 && oRight.current < 0.35, 'current=' + oRight.current.toFixed(3));
+  ok('外部电流约为磁极之间的 0.3 倍', Math.abs(oRight.current - 0.3) < 0.02, 'current=' + oRight.current.toFixed(3));
+  const oConcl = await page.evaluate(() => document.getElementById('conclusion').textContent);
+  ok('外部结论解释磁场弱', /磁铁外部也能生电/.test(oConcl) && /0\.3/.test(oConcl), oConcl.slice(0, 46));
+  await page.screenshot({ path: path.join(OUT, '07_磁铁外部_向右切割.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 450));
+
+  await page.click('#downBtn');
+  await new Promise(r => setTimeout(r, 220));
+  const oDown = await page.evaluate(() => __inductionLab.getState());
+  ok('外部竖直运动：仍无电流', Math.abs(oDown.current) < 1e-6, 'current=' + oDown.current);
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 350));
+
+  await page.click('#urBtn');
+  await new Promise(r => setTimeout(r, 220));
+  const oDiag = await page.evaluate(() => __inductionLab.getState());
+  ok('外部斜向：0.3×0.707≈0.212', Math.abs(Math.abs(oDiag.current) - 0.212) < 0.02, 'current=' + oDiag.current.toFixed(3));
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 350));
+
+  await page.click('#rightBtn');
+  await new Promise(r => setTimeout(r, 180));
+  const before = await page.evaluate(() => __inductionLab.getState().current);
+  await page.click('#magnetBtn');
+  await new Promise(r => setTimeout(r, 180));
+  const after = await page.evaluate(() => __inductionLab.getState().current);
+  ok('外部对调磁极：偏转反向', Math.sign(before) !== Math.sign(after), before.toFixed(2) + ' → ' + after.toFixed(2));
+  await page.click('#magnetBtn');
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 300));
+
+  await page.click('#rightBtn');
+  await new Promise(r => setTimeout(r, 180));
+  await page.click('#recordBtn');
+  const orow = await page.evaluate(() => document.querySelectorAll('#recordBody tr')[document.querySelectorAll('#recordBody tr').length - 1].textContent);
+  ok('记录表写入位置=磁铁外部', /磁铁外部/.test(orow), orow.replace(/\s+/g, ' ').slice(0, 52));
+
+  await page.click('#resetBtn');
+  await new Promise(r => setTimeout(r, 220));
+  const rs = await page.evaluate(() => __inductionLab.getState());
+  ok('复位回到磁极之间且电流归零', rs.mode === 'gap' && rs.current === 0 && !rs.moving, JSON.stringify({ mode: rs.mode, current: rs.current }));
+
   // 手机端布局
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
   await page.reload({ waitUntil: 'networkidle0' });
@@ -169,6 +225,13 @@ async function fieldArrow(page) {
   });
   ok('手机端斜向按钮可点', canClick);
   await page.screenshot({ path: path.join(OUT, '05_手机端.png'), fullPage: false });
+  await page.evaluate(() => __inductionLab.setMode('outside'));
+  await new Promise(r => setTimeout(r, 320));
+  const over2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  ok('手机端外部场景无横向溢出', over2 <= 0, 'overflow=' + over2);
+  const mBtn = await page.evaluate(() => { const b = document.getElementById('outBtn').getBoundingClientRect(); return b.width > 40 && b.height > 30; });
+  ok('手机端位置按钮可点', mBtn);
+  await page.screenshot({ path: path.join(OUT, '08_磁铁外部_手机.png'), fullPage: false });
 
   ok('无 JS 报错', errors.length === 0, errors.slice(0, 3).join(' | '));
 
