@@ -36,6 +36,26 @@ async function fieldArrow(page) {
   });
 }
 
+// 折线两两求交，用来验证“磁感线不能交叉”
+function segCross(a, b, c, d) {
+  const r = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
+  if (Math.abs(r) < 1e-12) return false;
+  const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / r;
+  const u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / r;
+  const eps = 1e-7;
+  return t > eps && t < 1 - eps && u > eps && u < 1 - eps;
+}
+function countCross(lines) {
+  let hits = 0;
+  for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+    const A = lines[i], B = lines[j];
+    for (let p = 0; p < A.length - 1; p++) for (let q = 0; q < B.length - 1; q++) {
+      if (segCross(A[p], A[p + 1], B[q], B[q + 1])) hits++;
+    }
+  }
+  return hits;
+}
+
 (async () => {
   const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage();
@@ -208,10 +228,50 @@ async function fieldArrow(page) {
   const orow = await page.evaluate(() => document.querySelectorAll('#recordBody tr')[document.querySelectorAll('#recordBody tr').length - 1].textContent);
   ok('记录表写入位置=磁铁外部', /磁铁外部/.test(orow), orow.replace(/\s+/g, ' ').slice(0, 52));
 
+  // ---- 磁感线不交叉 + U 型磁铁 ----
+  const barLines = await page.evaluate(() => __inductionLab.getFieldLines());
+  ok('条形磁铁外部磁感线 14 条', barLines.length === 14, 'n=' + barLines.length);
+  ok('条形磁铁外部磁感线互不交叉', countCross(barLines) === 0, 'cross=' + countCross(barLines));
+  await page.screenshot({ path: path.join(OUT, '06_磁铁外部_静止.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+
+  const shapeBtns = await page.evaluate(() => ['barBtn', 'uBtn'].map(id => { const b = document.getElementById(id); return { id, exists: !!b, text: b ? b.textContent.trim() : '' }; }));
+  ok('新增条形/U型磁铁切换按钮', shapeBtns.every(b => b.exists), shapeBtns.map(b => b.text).join(' / '));
+  await page.click('#uBtn');
+  await new Promise(r => setTimeout(r, 280));
+  const us = await page.evaluate(() => __inductionLab.getState());
+  ok('点击 U 型磁铁：shape=u 且在磁铁外部', us.shape === 'u' && us.mode === 'outside', JSON.stringify({ shape: us.shape, mode: us.mode }));
+  const uLines = await page.evaluate(() => __inductionLab.getFieldLines());
+  ok('U 型磁铁外部磁感线 10 条（7 层外环 + 3 条极间短弧）', uLines.length === 10, 'n=' + uLines.length);
+  ok('U 型磁铁磁感线互不交叉', countCross(uLines) === 0, 'cross=' + countCross(uLines));
+  const uHl = await page.evaluate(() => [document.getElementById('barBtn').className, document.getElementById('uBtn').className]);
+  ok('磁体形状按钮高亮同步', uHl[0] !== 'active' && uHl[1] === 'active', uHl.join(' / '));
+  await page.screenshot({ path: path.join(OUT, '09_U型磁铁外部_静止.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+  await page.click('#rightBtn');
+  await new Promise(r => setTimeout(r, 240));
+  const uRight = await page.evaluate(() => __inductionLab.getState());
+  ok('U 型磁铁外部向右切割：0.3 倍偏转', Math.abs(uRight.current - 0.3) < 0.02, 'current=' + uRight.current.toFixed(3));
+  await page.screenshot({ path: path.join(OUT, '10_U型磁铁外部_向右切割.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 350));
+  await page.click('#leftBtn');
+  await new Promise(r => setTimeout(r, 200));
+  const uBefore = await page.evaluate(() => __inductionLab.getState().current);
+  await page.click('#magnetBtn');
+  await new Promise(r => setTimeout(r, 200));
+  const uAfter = await page.evaluate(() => __inductionLab.getState().current);
+  ok('U 型磁铁对调磁极：偏转反向', Math.sign(uBefore) !== Math.sign(uAfter) && Math.abs(Math.abs(uAfter) - 0.3) < 0.02, uBefore.toFixed(2) + ' → ' + uAfter.toFixed(2));
+  await page.click('#recordBtn');
+  const urow = await page.evaluate(() => document.querySelectorAll('#recordBody tr')[document.querySelectorAll('#recordBody tr').length - 1].textContent);
+  ok('记录表写入位置=磁铁外部（U型）', /磁铁外部（U型）/.test(urow), urow.replace(/\s+/g, ' ').slice(0, 60));
+  await page.click('#magnetBtn');
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 250));
+
   await page.click('#resetBtn');
   await new Promise(r => setTimeout(r, 220));
   const rs = await page.evaluate(() => __inductionLab.getState());
   ok('复位回到磁极之间且电流归零', rs.mode === 'gap' && rs.current === 0 && !rs.moving, JSON.stringify({ mode: rs.mode, current: rs.current }));
+  ok('复位后形状回到条形磁铁', rs.shape === 'bar', 'shape=' + rs.shape);
 
   // 手机端布局
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
@@ -232,6 +292,13 @@ async function fieldArrow(page) {
   const mBtn = await page.evaluate(() => { const b = document.getElementById('outBtn').getBoundingClientRect(); return b.width > 40 && b.height > 30; });
   ok('手机端位置按钮可点', mBtn);
   await page.screenshot({ path: path.join(OUT, '08_磁铁外部_手机.png'), fullPage: false });
+  const uBtnOk = await page.evaluate(() => { const b = document.getElementById('uBtn').getBoundingClientRect(); return b.width > 40 && b.height > 30; });
+  ok('手机端 U 型磁铁按钮可点', uBtnOk);
+  await page.click('#uBtn');
+  await new Promise(r => setTimeout(r, 320));
+  const over3 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  ok('手机端 U 型磁铁场景无横向溢出', over3 <= 0, 'overflow=' + over3);
+  await page.screenshot({ path: path.join(OUT, '11_U型磁铁_手机.png'), fullPage: false });
 
   ok('无 JS 报错', errors.length === 0, errors.slice(0, 3).join(' | '));
 
