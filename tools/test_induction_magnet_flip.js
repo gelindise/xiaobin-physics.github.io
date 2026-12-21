@@ -1,0 +1,180 @@
+// 什么情况下磁可以生电：对调磁极后磁感线掉头 + 斜向切割方向
+// 用法：先 python3 -m http.server 8123，再 node tools/test_induction_magnet_flip.js
+const puppeteer = require('puppeteer');
+const fs = require('fs');
+const path = require('path');
+
+const BASE = process.env.BASE || 'http://127.0.0.1:8123';
+const PAGE = '/什么情况下磁可以生电.html?trial=1';
+const OUT = path.join(__dirname, '..', 'docs/实验巡检/九年级全一册/第二十章电与磁/磁生电磁极与斜向');
+const results = [];
+function ok(name, pass, detail) {
+  results.push({ name, pass: !!pass, detail: detail || '' });
+  console.log((pass ? 'PASS ' : 'FAIL ') + name + (detail ? '  ' + detail : ''));
+}
+
+// 取画布中央竖直带上，磁感线箭头的“头”在上还是在下：比较墨绿像素的竖直分布
+async function fieldArrow(page) {
+  return page.evaluate(() => {
+    const c = document.getElementById('simCanvas');
+    const ctx = c.getContext('2d');
+    // 取第 3 条磁感线所在列 x=349 附近，箭头头部三角较宽
+    const probe = (x) => {
+      const d = ctx.getImageData(x - 8, 160, 16, 212).data;
+      let top = 0, bot = 0;
+      for (let y = 0; y < 212; y++) {
+        let n = 0;
+        for (let i = 0; i < 16; i++) {
+          const p = (y * 16 + i) * 4;
+          if (d[p + 1] > 100 && d[p + 1] < 190 && d[p] < 90 && d[p + 2] < 130) n++;
+        }
+        if (n > 4) { if (y < 106) top++; else bot++; }
+      }
+      return { top, bot };
+    };
+    return { topProbe: probe(349), botProbe: probe(421) };
+  });
+}
+
+(async () => {
+  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 2 });
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('requestfailed', r => { if (!/favicon/.test(r.url())) errors.push('requestfailed ' + r.url()); });
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  page.on('response', r => { if (r.status() >= 400 && !/favicon/.test(r.url())) errors.push(r.status() + ' ' + r.url()); });
+
+  await page.goto(BASE + encodeURI(PAGE), { waitUntil: 'networkidle0' });
+  await page.waitForFunction('window.__inductionLab && window.__inductionLab.getState');
+  fs.mkdirSync(OUT, { recursive: true });
+
+  const s0 = await page.evaluate(() => __inductionLab.getState());
+  ok('初始状态 N 在上、B 向下', s0.bDir === 1 && s0.motion === '静止', JSON.stringify({ bDir: s0.bDir }));
+
+  // 初始：箭头头部在下方（下探墨绿更多）
+  const f0 = await fieldArrow(page);
+  ok('初始磁感线箭头朝下（下端更宽）', f0.topProbe.bot > f0.topProbe.top, JSON.stringify(f0.topProbe));
+  await page.screenshot({ path: path.join(OUT, '01_磁极未对调.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+
+  // 对调磁极
+  await page.click('#magnetBtn');
+  await new Promise(r => setTimeout(r, 260));
+  const s1 = await page.evaluate(() => __inductionLab.getState());
+  ok('点击后 bDir 取反为 -1', s1.bDir === -1, 'bDir=' + s1.bDir);
+  const f1 = await fieldArrow(page);
+  ok('对调磁极后磁感线箭头朝上（上端更宽）', f1.topProbe.top > f1.topProbe.bot, JSON.stringify(f1.topProbe));
+  ok('箭头确实掉了头（前后朝向相反）', (f0.topProbe.top > f0.topProbe.bot) !== (f1.topProbe.top > f1.topProbe.bot));
+  await page.screenshot({ path: path.join(OUT, '02_磁极对调后.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+  const label = await page.evaluate(() => {
+    const c = document.getElementById('simCanvas');
+    return c.width;
+  });
+
+  // 斜向按钮存在且可点
+  const btns = await page.evaluate(() => ['dlBtn', 'urBtn', 'ulBtn', 'drBtn'].map(id => {
+    const b = document.getElementById(id);
+    return { id, exists: !!b, text: b ? b.textContent.trim() : '' };
+  }));
+  ok('新增四个斜向按钮', btns.every(b => b.exists), btns.map(b => b.text).join(' / '));
+
+  // 恢复磁极
+  await page.click('#magnetBtn');
+  await new Promise(r => setTimeout(r, 200));
+
+  // 水平向右的最大偏转
+  await page.click('#rightBtn');
+  await new Promise(r => setTimeout(r, 240));
+  const right = await page.evaluate(() => __inductionLab.getState());
+  ok('向右切割：有感应电流且右偏', right.current > 0.9, 'current=' + right.current.toFixed(3));
+  const rightPeak = Math.abs(right.needle);
+  await page.screenshot({ path: path.join(OUT, '03_向右切割.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 500));
+
+  // 左下（斜向）
+  await page.click('#dlBtn');
+  await new Promise(r => setTimeout(r, 240));
+  const dl = await page.evaluate(() => __inductionLab.getState());
+  ok('左下：判为斜向且有切割', dl.diagonal && dl.moving, 'dir=' + dl.dir);
+  ok('左下：偏转方向与向右相反', dl.current < -0.5, 'current=' + dl.current.toFixed(3));
+  ok('左下：幅值≈水平的 0.7 倍', Math.abs(Math.abs(dl.current) - Math.SQRT1_2) < 0.06, 'current=' + dl.current.toFixed(3));
+  const dlRead = await page.evaluate(() => document.getElementById('motionRead').textContent + '|' + document.getElementById('cutRead').textContent);
+  ok('左下：读数显示左下/斜切', /左下/.test(dlRead) && /斜切/.test(dlRead), dlRead);
+  const concl = await page.evaluate(() => document.getElementById('conclusion').textContent);
+  ok('左下：结论解释水平分量', /水平分量/.test(concl), concl.slice(0, 40));
+  await page.screenshot({ path: path.join(OUT, '04_左下斜切.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 500));
+
+  // 右上：与左下相反
+  await page.click('#urBtn');
+  await new Promise(r => setTimeout(r, 240));
+  const ur = await page.evaluate(() => __inductionLab.getState());
+  ok('右上：偏转与左下相反（右偏）', ur.current > 0.5, 'current=' + ur.current.toFixed(3));
+  ok('右上：竖直分量为负（向上）', ur.vy < 0 && ur.vx > 0);
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 500));
+
+  // 左上 / 右下
+  await page.click('#ulBtn');
+  await new Promise(r => setTimeout(r, 200));
+  const ul = await page.evaluate(() => __inductionLab.getState());
+  ok('左上：左偏（vx<0）', ul.current < -0.5 && ul.vx < 0 && ul.vy < 0, 'current=' + ul.current.toFixed(3));
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 400));
+  await page.click('#drBtn');
+  await new Promise(r => setTimeout(r, 200));
+  const dr = await page.evaluate(() => __inductionLab.getState());
+  ok('右下：右偏（vx>0）', dr.current > 0.5 && dr.vx > 0 && dr.vy > 0, 'current=' + dr.current.toFixed(3));
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 400));
+
+  // 斜向 + 对调磁极 → 反向
+  await page.click('#dlBtn');
+  await new Promise(r => setTimeout(r, 200));
+  const dl2 = await page.evaluate(() => __inductionLab.getState());
+  await page.click('#magnetBtn');
+  await new Promise(r => setTimeout(r, 200));
+  const dl3 = await page.evaluate(() => __inductionLab.getState());
+  ok('斜向运动中磁极对调 → 偏转反向', Math.sign(dl2.current) !== Math.sign(dl3.current), `${dl2.current.toFixed(2)} → ${dl3.current.toFixed(2)}`);
+  await page.click('#resetBtn');
+  await new Promise(r => setTimeout(r, 200));
+
+  // 竖直运动仍不切割
+  await page.click('#downBtn');
+  await new Promise(r => setTimeout(r, 200));
+  const down = await page.evaluate(() => __inductionLab.getState());
+  ok('竖直向下：无感应电流、不切割', Math.abs(down.current) < 1e-6 && down.motion === '向下', 'current=' + down.current);
+
+  // 记录功能能记下斜向
+  await page.click('#resetBtn');
+  await new Promise(r => setTimeout(r, 150));
+  await page.click('#dlBtn');
+  await new Promise(r => setTimeout(r, 160));
+  await page.click('#recordBtn');
+  const row = await page.evaluate(() => document.querySelector('#recordBody tr').textContent);
+  ok('记录表写入斜向运动', /左下/.test(row), row.replace(/\s+/g, ' ').slice(0, 60));
+
+  // 手机端布局
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.waitForFunction('window.__inductionLab');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  ok('手机端无横向溢出', overflow <= 0, 'overflow=' + overflow);
+  const canClick = await page.evaluate(() => {
+    const b = document.getElementById('dlBtn').getBoundingClientRect();
+    return b.width > 40 && b.height > 30;
+  });
+  ok('手机端斜向按钮可点', canClick);
+  await page.screenshot({ path: path.join(OUT, '05_手机端.png'), fullPage: false });
+
+  ok('无 JS 报错', errors.length === 0, errors.slice(0, 3).join(' | '));
+
+  await browser.close();
+  const pass = results.filter(r => r.pass).length;
+  fs.writeFileSync(path.join(OUT, '验证结果.json'), JSON.stringify({ total: results.length, pass, results }, null, 2));
+  console.log(`\n${pass}/${results.length} 通过`);
+  process.exit(pass === results.length ? 0 : 1);
+})().catch(e => { console.error(e); process.exit(1); });
