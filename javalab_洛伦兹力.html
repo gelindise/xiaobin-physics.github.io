@@ -399,10 +399,22 @@
     }
 
     // 绘制磁感线
+    // ------------------------------------------------------------
+    // 磁极方向只该改变「线从哪头进、往哪头走」，线的形状必须始终落在两磁极
+    // 之间。上一版把 h0 的符号直接当步长：S 在上（h0 = -1）时，上半段从 yMin
+    // 朝上、下半段从 yMax 朝下，两段都往【磁体外面】推进，磁感线就画到了磁体
+    // 外侧，两极之间反而空着。
+    // 现在统一在「磁场向下（h0 = +1）」的标准坐标系里积分，S 在上时把整幅图
+    // 关于两磁极中垂线上下镜像回来 —— 间距、弧度、绕过导体的弯曲都和 N 在上
+    // 时严格对称，线的起点也永远在两极内侧的边界上。
     function drawMagneticLine() {
       let maxLine = 10;
-      let current = 60;
-      let h0 = (radioA.value() == "e") ? 0 : ((pole == "ns") ? 1 : -1);
+      let current = 30;
+      let nsMode = (pole == "ns");
+      let mid = (yMin + yMax) / 2;
+      // 标准坐标 → 屏幕坐标：S 在上时上下翻转
+      let fy = function (y) { return nsMode ? y : (yMin + yMax - y); };
+      let rodY = mid;                       // 标准坐标里导体始终在中线上
       noFill();
       stroke(0, 191, 0);
 
@@ -411,55 +423,59 @@
           let d = 36 + 15 * c * c;
           ellipse(xRod, yRod, d, d);
         }
-      } else {
-        for (let c = 0; c < maxLine; c++) {
-          let x1 = map(c, 0, maxLine - 1, xMin, xMax);
-          let y1 = yMin;
-          beginShape();
-          let guardTop = 0;
-          while (y1 <= (yMin + yMax) / 2 && guardTop++ < 180) {
-            let r = dist(x1, y1, xRod, yRod);
-            let hi = current / r;
-            let hx = 0, hy = 0;
-            if (radioA.value() == "em") {
-              hx = currentDir * hi * (y1 - yRod) / r;
-              hy = -currentDir * hi * (x1 - xRod) / r + h0;
-            } else {
-              hy = h0;
-            }
-            x1 += hx;
-            y1 += hy;
-            vertex(x1, y1);
-          }
-          endShape();
-
-          x1 = map(c, 0, maxLine - 1, xMin, xMax);
-          y1 = yMax;
-          beginShape();
-          let guardBottom = 0;
-          while (y1 >= (yMin + yMax) / 2 && guardBottom++ < 180) {
-            let r = dist(x1, y1, xRod, yRod);
-            let hi = current / r;
-            let hx = 0, hy = 0;
-            if (radioA.value() == "em") {
-              hx = -currentDir * hi * (y1 - yRod) / r;
-              hy = currentDir * hi * (x1 - xRod) / r - h0;
-            } else {
-              hy = -h0;
-            }
-            x1 += hx;
-            y1 += hy;
-            vertex(x1, y1);
-          }
-          endShape();
-        }
+        return;
       }
+
+      // 每条线从 N 极面出发，沿磁场连续追踪到 S 极面：整条线一笔画完，
+      // 不在中线处拼接，也就不会在导体附近出现「线断在半空」的接缝。
+      // 磁感线只画在两磁极之间：导体被推出磁极范围后，线不会追着它跑到磁体外面。
+      let cx = constrain(xRod, xMin, xMax);
+      let dc = drawingContext;
+      dc.save();
+      dc.beginPath();
+      dc.rect(xMin, yMin, xMax - xMin, yMax - yMin);
+      dc.clip();
+      let step = 2;                        // 固定弧长步进，曲率大处也不会抖
+      // 某点的磁场单位方向（标准坐标：匀强磁场竖直向下，导体在中线）
+      let dirAt = function (px, py) {
+        let rr = dist(px, py, cx, rodY);
+        if (rr < 6) rr = 6;
+        let hx = 0, hy = 1;
+        if (radioA.value() == "em") {
+          // 通电导体自身的环形磁场与匀强磁场叠加
+          let hi = current / rr;
+          hx = currentDir * hi * (py - rodY) / rr;
+          hy = -currentDir * hi * (px - cx) / rr + 1;
+        }
+        let mm = Math.sqrt(hx * hx + hy * hy) || 1;
+        return [hx / mm, hy / mm];
+      };
+      for (let c = 0; c < maxLine; c++) {
+        let x1 = map(c, 0, maxLine - 1, xMin, xMax);
+        let y1 = yMin;
+        beginShape();
+        let guard = 0;
+        while (guard++ < 1400) {
+          if (radioA.value() == "em" && dist(x1, y1, cx, rodY) < 10) break;  // 贴近导体：收笔，余下部分被导体棒圆面盖住
+          // 中点法：看半个步长处的方向，曲率大处也不会拐出折角
+          let d1 = dirAt(x1, y1);
+          let d2 = dirAt(x1 + d1[0] * step * 0.5, y1 + d1[1] * step * 0.5);
+          let nx = x1 + d2[0] * step;
+          let ny = y1 + d2[1] * step;
+          if (ny > yMax) { vertex(nx, fy(yMax)); break; }
+          if (ny < yMin) { vertex(nx, fy(yMin)); break; }  // 被导体磁场顶回上极面，就此收笔
+          x1 = nx; y1 = ny;
+          vertex(x1, fy(y1));
+        }
+        endShape();
+      }
+      dc.restore();
     }
 
     // 绘制磁场矢量
     function drawMagneticVector() {
       let maxLine = 10;
-      let current = (radioA.value() != "m") ? 60 : 0;
+      let current = (radioA.value() != "m") ? 30 : 0;
       let h0 = (radioA.value() == "e") ? 0 : 1;
       if (pole != "ns") h0 *= -1;
       noFill();
