@@ -273,6 +273,48 @@ function countCross(lines) {
   ok('复位回到磁极之间且电流归零', rs.mode === 'gap' && rs.current === 0 && !rs.moving, JSON.stringify({ mode: rs.mode, current: rs.current }));
   ok('复位后形状回到条形磁铁', rs.shape === 'bar', 'shape=' + rs.shape);
 
+  // ---- 刀闸开关（画面点击）、自动记录、放大表格 ----
+  const canvasClick = async (x, y) => { await page.evaluate(() => document.getElementById('simCanvas').scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 120)); const r = await page.evaluate(() => { const b = document.getElementById('simCanvas').getBoundingClientRect(); return { l: b.left, t: b.top, w: b.width, h: b.height }; }); await page.mouse.click(r.l + x * r.w / 960, r.t + y * r.h / 600); };
+  const recBase = await page.evaluate(() => __inductionLab.getState().records.length);
+  await page.click('#rightBtn');
+  await new Promise(r => setTimeout(r, 180));
+  const auto1 = await page.evaluate(() => __inductionLab.getState());
+  const last1 = auto1.records[auto1.records.length - 1];
+  ok('点击“向右切割”自动记录一行（无需点记录按钮）', auto1.records.length === recBase + 1 && /向右/.test(last1.motion) && /有感应电流/.test(last1.judge), JSON.stringify({ n: auto1.records.length, motion: last1.motion, meter: last1.meter }));
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await new Promise(r => setTimeout(r, 450));
+  await page.screenshot({ path: path.join(OUT, '12_刀闸开关_闭合.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+
+  const recBeforeSwitch = await page.evaluate(() => __inductionLab.getState().records.length);
+  await canvasClick(820, 180);
+  await new Promise(r => setTimeout(r, 320));
+  const sw1 = await page.evaluate(() => __inductionLab.getState());
+  ok('点击画面上的刀闸开关：刀片抬起、电路断开', sw1.closed === false && sw1.switchAngle < -0.4, 'closed=' + sw1.closed + ' angle=' + sw1.switchAngle.toFixed(3));
+  ok('点击开关自动记录一行“断开 / 指零”', sw1.records.length === recBeforeSwitch + 1 && sw1.records[sw1.records.length - 1].closed === '断开' && sw1.records[sw1.records.length - 1].meter === '指零', JSON.stringify(sw1.records[sw1.records.length - 1]));
+  const swLabel = await page.evaluate(() => document.getElementById('circuitRead').textContent + '|' + document.getElementById('switchBtn').textContent);
+  ok('电路读数与按钮同步为断开', /断开/.test(swLabel), swLabel);
+  await page.screenshot({ path: path.join(OUT, '13_刀闸开关_断开.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+  await canvasClick(820, 180);
+  await new Promise(r => setTimeout(r, 320));
+  const sw2 = await page.evaluate(() => __inductionLab.getState());
+  ok('再次点击开关：刀片落下、电路闭合', sw2.closed === true && sw2.switchAngle > -0.06, 'closed=' + sw2.closed + ' angle=' + sw2.switchAngle.toFixed(3));
+
+  // 放大表格弹窗
+  const recNow = await page.evaluate(() => __inductionLab.getState().records.length);
+  await page.click('#zoomBtn');
+  await new Promise(r => setTimeout(r, 220));
+  const modal1 = await page.evaluate(() => ({ hidden: document.getElementById('recordModal').hidden, rows: document.querySelectorAll('#modalBody tr').length, font: parseFloat(getComputedStyle(document.getElementById('modalTable')).fontSize), bodyRows: document.querySelectorAll('#recordBody tr').length }));
+  ok('点击“放大表格”打开弹窗并同步全部记录', modal1.hidden === false && modal1.rows === recNow && modal1.bodyRows === recNow, JSON.stringify(modal1));
+  await page.click('#zoomIn'); await page.click('#zoomIn');
+  await new Promise(r => setTimeout(r, 120));
+  const font2 = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('modalTable')).fontSize));
+  ok('弹窗 A＋ 可继续放大字号', font2 > modal1.font, modal1.font + ' → ' + font2);
+  await page.screenshot({ path: path.join(OUT, '14_放大表格.png') });
+  await page.click('#modalClose');
+  await new Promise(r => setTimeout(r, 120));
+  const modalClosed = await page.evaluate(() => document.getElementById('recordModal').hidden);
+  ok('点击关闭收起放大表格', modalClosed === true);
+
   // 手机端布局
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
   await page.reload({ waitUntil: 'networkidle0' });
@@ -299,6 +341,25 @@ function countCross(lines) {
   const over3 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   ok('手机端 U 型磁铁场景无横向溢出', over3 <= 0, 'overflow=' + over3);
   await page.screenshot({ path: path.join(OUT, '11_U型磁铁_手机.png'), fullPage: false });
+
+  // 手机端：点画面开关（外部场景开关在 800,105）与放大表格弹窗
+  await page.evaluate(() => document.getElementById('simCanvas').scrollIntoView({ block: 'center' }));
+  await new Promise(r => setTimeout(r, 200));
+  const mr = await page.evaluate(() => { const r = document.getElementById('simCanvas').getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; });
+  await page.mouse.click(mr.l + 800 * mr.w / 960, mr.t + 105 * mr.h / 600);
+  await new Promise(r => setTimeout(r, 260));
+  const mSw = await page.evaluate(() => __inductionLab.getState());
+  ok('手机端点击画面刀闸开关可断开', mSw.closed === false, 'closed=' + mSw.closed);
+  await page.evaluate(() => document.getElementById('zoomBtn').click());
+  await new Promise(r => setTimeout(r, 220));
+  const mModal = await page.evaluate(() => {
+    const m = document.getElementById('recordModal');
+    const card = m.querySelector('.modal-card').getBoundingClientRect();
+    return { hidden: m.hidden, cardW: Math.round(card.width), vw: window.innerWidth, pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+  });
+  ok('手机端放大表格弹窗不超出屏幕', mModal.hidden === false && mModal.cardW <= mModal.vw && mModal.pageOverflow <= 0, JSON.stringify(mModal));
+  await page.screenshot({ path: path.join(OUT, '15_放大表格_手机.png'), fullPage: false });
+  await page.evaluate(() => document.getElementById('modalClose').click());
 
   ok('无 JS 报错', errors.length === 0, errors.slice(0, 3).join(' | '));
 
