@@ -315,6 +315,72 @@ function countCross(lines) {
   const modalClosed = await page.evaluate(() => document.getElementById('recordModal').hidden);
   ok('点击关闭收起放大表格', modalClosed === true);
 
+  // ---- 导体前后（沿导体）移动 + 磁体左右移动 ----
+  await page.click('#resetBtn');
+  await new Promise(r => setTimeout(r, 200));
+  await page.click('#mlBtn');
+  await new Promise(r => setTimeout(r, 220));
+  const ml = await page.evaluate(() => __inductionLab.getState());
+  ok('磁体向左：磁体与磁感线左移、电流向右偏（相对导体向右切割）', ml.moving && ml.dir === 'ml' && ml.mx < -2 && ml.mvx < 0 && ml.current > 0.9, JSON.stringify({ mx: ml.mx, mvx: ml.mvx, cur: ml.current }));
+  const mlRead = await page.evaluate(() => document.getElementById('cutRead').textContent + '|' + document.getElementById('conclusion').textContent);
+  ok('磁体向左：读数“是（相对运动）”且结论说明相对切割', /相对运动/.test(mlRead) && /磁体左右移动/.test(mlRead), mlRead.slice(0, 80));
+  const mlRow = ml.records[ml.records.length - 1];
+  ok('磁体向左自动记录一行“有感应电流”', ml.records.length > 0 && /磁体向左/.test(mlRow.motion) && /有感应电流/.test(mlRow.judge), JSON.stringify(mlRow));
+  await page.screenshot({ path: path.join(OUT, '16_磁体向左.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  const mlStop = await page.evaluate(() => __inductionLab.getState());
+  ok('磁体移动结束：磁体停在左移位置、指针回零', mlStop.mx < -5 && mlStop.current === 0 && mlStop.moving === false, 'mx=' + mlStop.mx.toFixed(1) + ' cur=' + mlStop.current);
+
+  await page.click('#mrBtn');
+  await new Promise(r => setTimeout(r, 220));
+  const mrMove = await page.evaluate(() => __inductionLab.getState());
+  ok('磁体向右：电流反向（左偏），位移向右', mrMove.dir === 'mr' && mrMove.mx > 2 && mrMove.mvx > 0 && mrMove.current < -0.9, JSON.stringify({ mx: mrMove.mx, cur: mrMove.current }));
+  await page.screenshot({ path: path.join(OUT, '17_磁体向右.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await page.click('#magnetBtn');
+  await new Promise(r => setTimeout(r, 120));
+  await page.click('#mrBtn');
+  await new Promise(r => setTimeout(r, 180));
+  const mrFlip = await page.evaluate(() => __inductionLab.getState());
+  ok('对调磁极后磁体向右：电流方向反转', mrFlip.bDir === -1 && mrFlip.current > 0.9, 'cur=' + mrFlip.current.toFixed(2));
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await page.click('#magnetBtn');
+  await new Promise(r => setTimeout(r, 120));
+
+  await page.click('#fwdBtn');
+  await new Promise(r => setTimeout(r, 230));
+  const fwd = await page.evaluate(() => __inductionLab.getState());
+  ok('导体向前（沿导体轴）：不切割磁感线、电流为 0', fwd.moving && fwd.dir === 'fwd' && Math.abs(fwd.current) < 1e-9 && fwd.avx > 0 && fwd.avy < 0 && fwd.x > 2 && fwd.y < -2, JSON.stringify({ x: fwd.x, y: fwd.y, cur: fwd.current }));
+  const fwdRead = await page.evaluate(() => document.getElementById('cutRead').textContent + '|' + document.getElementById('conclusion').textContent);
+  ok('导体向前：读数“否”，结论说明沿导体未切割', /^否/.test(fwdRead) && /沿导体自身方向/.test(fwdRead), fwdRead.slice(0, 80));
+  const fwdRow = fwd.records[fwd.records.length - 1];
+  ok('导体向前自动记录一行“无感应电流”', /沿导体/.test(fwdRow.motion) && /无感应电流/.test(fwdRow.judge) && fwdRow.meter === '指零', JSON.stringify(fwdRow));
+  await page.screenshot({ path: path.join(OUT, '18_导体向前.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+  await page.waitForFunction('!__inductionLab.getState().moving');
+
+  await page.click('#backBtn');
+  await new Promise(r => setTimeout(r, 230));
+  const back = await page.evaluate(() => __inductionLab.getState());
+  ok('导体向后：沿导体反向抽动，仍不切割、电流为 0', back.dir === 'back' && Math.abs(back.current) < 1e-9 && back.avx < 0 && back.avy > 0 && back.x < -2 && back.y > 2, JSON.stringify({ x: back.x, y: back.y, cur: back.current }));
+  await page.screenshot({ path: path.join(OUT, '19_导体向后.png'), clip: { x: 0, y: 120, width: 1280, height: 700 } });
+  await page.waitForFunction('!__inductionLab.getState().moving');
+
+  // 磁铁外部：磁体左右移动也产生约 0.3 倍电流
+  await page.click('#outBtn');
+  await new Promise(r => setTimeout(r, 180));
+  await page.click('#mrBtn');
+  await new Promise(r => setTimeout(r, 200));
+  const outM = await page.evaluate(() => __inductionLab.getState());
+  ok('磁铁外部磁体向右：产生约 0.3 倍反向电流', outM.mode === 'outside' && outM.mx > 2 && Math.abs(outM.current + 0.3) < 0.02, 'cur=' + outM.current.toFixed(3));
+  await page.waitForFunction('!__inductionLab.getState().moving');
+  await page.click('#stopBtn');
+  await page.click('#resetBtn');
+  await new Promise(r => setTimeout(r, 200));
+  const resetM = await page.evaluate(() => __inductionLab.getState());
+  ok('复位后磁体位移归零、电流为 0', resetM.mx === 0 && resetM.x === 0 && resetM.current === 0, JSON.stringify({ mx: resetM.mx, x: resetM.x }));
+  const fwdBox = await page.evaluate(() => { const okAll = ['fwdBtn', 'backBtn', 'mlBtn', 'mrBtn'].every(id => { const b = document.getElementById(id).getBoundingClientRect(); return b.width > 40 && b.height > 30; }); return okAll; });
+  ok('四个新运动按钮尺寸可点', fwdBox);
+
   // 手机端布局
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
   await page.reload({ waitUntil: 'networkidle0' });
