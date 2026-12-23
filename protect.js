@@ -8,6 +8,6 @@
       console.log('💡 图片保存已禁用');
     }
   });
-  console.log('%c🔬 物理虚拟实验平台', 'font-size:24px;font-weight:bold;color:#3b82f6');
+  console.log('%c🔬 BIN物理虚拟实验平台', 'font-size:24px;font-weight:bold;color:#3b82f6');
   console.log('💡 如需学习和参考，欢迎在 GitHub 上联系我们');
 })();

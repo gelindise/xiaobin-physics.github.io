@@ -43,7 +43,7 @@ module.exports = async (req, res) => {
       channel: 'h5',
       app_id: MBD_APP_ID,
       amount_total: amountTotal,
-      description: `物理虚拟实验 - ${vipType}`,
+      description: `BIN物理虚拟实验平台 - ${vipType}`,
       out_trade_no: outTradeNo,
     };
     params.sign = sign(params, MBD_APP_KEY);
