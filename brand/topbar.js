@@ -32,10 +32,11 @@
     var h = barHeight();
     // 让顶栏精确铺满视口宽度（不受 body/容器内边距或滚动条宽度影响，避免横向溢出）
     if (bar && !isFrame) {
-      var vw = document.documentElement.clientWidth || window.innerWidth;
+      // 用相对宽度 100% + max-width:100vw 铺满视口，避免 resize 瞬间 clientWidth 未更新导致内联死像素残留（曾锁死在旧宽度造成整页横向滚动）
       bar.style.setProperty('margin-left', '0px', 'important');
       bar.style.setProperty('margin-right', '0px', 'important');
-      bar.style.setProperty('width', vw + 'px', 'important');
+      bar.style.setProperty('width', '100%', 'important');
+      bar.style.setProperty('max-width', '100vw', 'important');
       var leftNow = bar.getBoundingClientRect().left;
       if (Math.abs(leftNow) > 0.5) {
         bar.style.setProperty('margin-left', (-Math.round(leftNow * 100) / 100) + 'px', 'important');
@@ -93,7 +94,14 @@
   } else {
     syncLayout();
   }
-  window.addEventListener('resize', syncLayout);
+  var resizeRaf = 0;
+  window.addEventListener('resize', function () {
+    if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+    resizeRaf = window.requestAnimationFrame(function () {
+      resizeRaf = 0;
+      syncLayout();
+    });
+  });
   window.addEventListener('load', function () {
     setTimeout(syncLayout, 60);
     setTimeout(syncLayout, 500);
