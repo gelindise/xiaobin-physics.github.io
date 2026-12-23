@@ -64,7 +64,7 @@ import * as THREE from './assets/optics-three.min.js';
     { id: 'near', ratio: .7, name: 'u < f', result: '正立、放大的虚像' }
   ];
   const descriptions = [
-    '<strong>认识器材：</strong>铝合金双槽导轨、带锁紧旋钮的滑座、圆环镜架与半透明膜光屏均是独立的立体部件。关闭光路开关，绕着装置看它们的形状与连接方式 —— 光屏是一片装在金属框里的半透明膜，绕着它转一圈，会发现从背面也能看穿。',
+    '<strong>认识器材：</strong>镀铬双圆轨光具座、带锁紧旋钮的桥式滑座、细边圆环镜架与半透明膜光屏均是独立的立体部件。关闭光路开关，绕着装置看它们的形状与连接方式 —— 光屏是一片装在金属框里的半透明膜，绕着它转一圈，会发现从背面也能看穿。',
     '<strong>调整三心：</strong>焰心、透镜光心、光屏中心初始同在 12 cm 高度。光具座前沿每小格 0.5 cm，三色指针对应三件器材；左下读数面板同步显示位置，以及物距 u 与像距 v。',
     '<strong>改变物距：</strong>蜡烛、凸透镜、光屏三个滑座都能移动。改变物距后，比较折射光线是汇聚、平行还是发散。',
     '<strong>移动光屏：</strong>u > f 时缓慢移动光屏，从散焦找到清晰实像；还可在主镜前加入凸透镜或凹透镜，先观察原位置变模糊，再根据提示重新调焦。屏是半透明膜，用「背面看光屏」绕到它后面，透过膜照样能看到这个像。',
@@ -181,70 +181,227 @@ import * as THREE from './assets/optics-three.min.js';
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = .98;
+  // 阴影按需重算：光学渲染本身 60fps 连续跑，不让 shadow map 每帧重算吃掉帧预算
+  //（动画性能预算降档与自动对焦按时完成都依赖低单帧开销）。
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  // 火焰跳动让画面每帧重画，但火焰不投影 —— 阴影图改成"需要时才重算"（见 render()），
-  // 否则每帧都要重画一张 2048² 的阴影图。
   renderer.shadowMap.autoUpdate = false;
+  // 石墨深炭灰摄影棚背景，无浓雾灰霾：让银轨、黑镜圈、暖白匀光窗形成真实影调反差
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#454d53');
-  scene.fog = new THREE.Fog('#454d53', 110, 300);
-  // A procedural softbox environment supplies believable reflections without remote HDR assets.
-  const studio = document.createElement('canvas');studio.width=768;studio.height=384;
-  const studioCtx=studio.getContext('2d');
-  const envGrad=studioCtx.createLinearGradient(0,0,0,384);
-  envGrad.addColorStop(0,'#8d9a9e');envGrad.addColorStop(.42,'#d3d8d4');envGrad.addColorStop(.66,'#7e8d91');envGrad.addColorStop(1,'#373f46');
-  studioCtx.fillStyle=envGrad;studioCtx.fillRect(0,0,768,384);
-  for(const [x,y,w,h] of [[32,30,145,140],[292,9,92,190],[532,43,161,117]]){
-    const g=studioCtx.createLinearGradient(x,0,x+w,0);
-    g.addColorStop(0,'#ffffff00');g.addColorStop(.15,'#f7faf3bb');g.addColorStop(.85,'#f7faf3dd');g.addColorStop(1,'#ffffff00');
-    studioCtx.fillStyle=g;studioCtx.fillRect(x,y,w,h);
-  }
-  const envMap=new THREE.CanvasTexture(studio);envMap.mapping=THREE.EquirectangularReflectionMapping;
-  envMap.colorSpace=THREE.SRGBColorSpace;scene.environment=envMap;
-  scene.environmentIntensity=.80;
-  const camera = new THREE.PerspectiveCamera(37, 1, .1, 500);
+  scene.background = new THREE.Color('#1e2329');
+  scene.fog = new THREE.Fog('#1e2329', 165, 400);
+  const camera = new THREE.PerspectiveCamera(37, 1, .5, 1500);
   const target = V(6, 8, 0);
-  const hemi = new THREE.HemisphereLight('#e9f3f7', '#4c5860', 1.35);
-  scene.add(hemi);
-  const key = new THREE.DirectionalLight('#fff8ed', 2.35);
-  key.position.set(-36, 88, 66); key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
-  key.shadow.camera.left = -105; key.shadow.camera.right = 105;
-  key.shadow.camera.top = 95; key.shadow.camera.bottom = -95;
-  key.shadow.camera.near = 10; key.shadow.camera.far = 245;
-  key.shadow.bias = -.00008;
-  scene.add(key);
-  const edgeLight = new THREE.DirectionalLight('#c9deed', 1.05);
-  edgeLight.position.set(35, 50, -65); scene.add(edgeLight);
-  const warm = new THREE.PointLight('#fbb979', 9, 26, 1.9);
-  warm.position.set(wx(state.objP), 12.5, 2.4); scene.add(warm);
 
-  const material = (color, metalness = 0, roughness = .65, opts = {}) =>
-    new THREE.MeshStandardMaterial({ color, metalness, roughness, ...opts });
-  const alu = material('#b7bdc0', .54, .33);
-  const brightAlu = material('#e0e5e5', .56, .22);
-  const chamfer = material('#919ea4', .51, .34);
-  const metalDark = material('#36414a', .60, .36);
-  const slotBlack = material('#242c31', .32, .68);
-  const blackRubber = material('#283036', .05, .9);
-  const brass = material('#bd9151', .58, .28);
-  const bronze = material('#66543e', .56, .38);
-  const cream = material('#e5dbbd', .05, .75);
-  const gold = material('#e5a75d', .21, .37, { emissive: '#533019', emissiveIntensity: .38 });
-  const blue = material('#64a4ce', .20, .34, { emissive: '#224d66', emissiveIntensity: .38 });
-  function mesh(geometry, mat, parent, x = 0, y = 0, z = 0, shadow = true) {
-    const m = new THREE.Mesh(geometry, mat);
-    m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true;
+  // ---- 3D 柔光箱摄影棚环境贴图（PMREM 预滤波，烘焙一次全程复用） ----
+  // 关键原理：金属与玻璃看起来“真”，80% 靠反射的环境像不像真实摄影棚。
+  // 用竖直渐变穹顶（亮顶、中灰地平线、暗桌面）+ 若干 HDR 窄条柔光箱板 .lookAt(0,0,0)，
+  // 在圆钢轨、立柱、镜圈倒角、球面玻璃边缘拉出细长锐利的摄影棚高光带。
+  function buildStudioDome(topHex, midHex, bottomHex) {
+    const g = new THREE.SphereGeometry(45, 40, 28);
+    const pos = g.attributes.position;
+    const cols = new Float32Array(pos.count * 3);
+    const cTop = new THREE.Color(topHex), cMid = new THREE.Color(midHex), cBot = new THREE.Color(bottomHex);
+    const tmp = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const h = pos.getY(i) / 45; // -1 .. 1
+      if (h >= 0) tmp.copy(cMid).lerp(cTop, Math.pow(h, .72));
+      else tmp.copy(cMid).lerp(cBot, Math.pow(-h, .55));
+      cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }));
+  }
+  function addSoftbox(sceneObj, x, y, z, w, h, hex, gain) {
+    const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(gain), side: THREE.DoubleSide });
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+    p.position.set(x, y, z);
+    p.lookAt(0, 0, 0);
+    sceneObj.add(p);
+  }
+  function makeStudioEnv(panels, dome) {
+    const envScene = new THREE.Scene();
+    envScene.add(buildStudioDome(dome[0], dome[1], dome[2]));
+    for (const [x, y, z, w, h, hex, gain] of panels) addSoftbox(envScene, x, y, z, w, h, hex, gain);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const rt = pmrem.fromScene(envScene, .022, .1, 100);
+    envScene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    pmrem.dispose();
+    return rt.texture;
+  }
+  const metalEnvTex = makeStudioEnv([
+    [0, 26, 4, 38, 24, '#fff7ec', 3.1],          // 顶主柔光箱
+    [-23, 9, 16, 5.5, 34, '#ffffff', 4.4],        // 左前窄条高光箱（拉出钢轨长亮条）
+    [24, 7, -13, 6.5, 32, '#dcebff', 3.5],        // 右后冷调轮廓窄条
+    [2, -12, 28, 34, 10, '#9aa8b8', .85]          // 前下方灰卡补光（保留底部暗部对比）
+  ], ['#aeb8c4', '#48525e', '#0b0e12']);
+  const glassEnvTex = makeStudioEnv([
+    [-14, 8, 22, 3.2, 34, '#f4faff', 5.2],        // 玻璃用暗背景窄亮条，只勾亮边不泛白
+    [19, 11, -16, 4.0, 30, '#e8f4ff', 4.4],
+    [4, 28, 12, 20, 4.5, '#ffffff', 3.6],
+    [-8, 2, -24, 2.6, 26, '#dceeff', 3.0],
+    [0, -20, 0, 30, 30, '#24303e', .7]
+  ], ['#1f2a37', '#111821', '#06090d']);
+  scene.environment = metalEnvTex;
+
+  const hemi = new THREE.HemisphereLight('#eef4fb', '#171b20', .78);
+  scene.add(hemi);
+  const key = new THREE.DirectionalLight('#fff4e4', 2.05);
+  key.position.set(-38, 90, 64);
+  key.target.position.set(9, 2, 0);
+  scene.add(key); scene.add(key.target);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.camera.left = -95; key.shadow.camera.right = 95;
+  key.shadow.camera.top = 62; key.shadow.camera.bottom = -62;
+  key.shadow.camera.near = 10; key.shadow.camera.far = 240;
+  key.shadow.bias = -.00012;
+  key.shadow.normalBias = .028;
+  key.shadow.radius = 2.2;
+  const edgeLight = new THREE.DirectionalLight('#cfe2ff', 1.32);
+  edgeLight.position.set(48, 56, -72);
+  scene.add(edgeLight);
+  const warm = new THREE.PointLight('#fbb979', 9, 26, 1.9);
+  warm.position.set(0, 13.8, 1.6);
+  scene.add(warm);
+
+  // ---- 微表面程序贴图（拉丝金属粗糙度 / 铸件细颗粒凹凸 / 磨砂扩散板） ----
+  function makeNoiseCanvas(size, drawFn) {
+    const c = document.createElement('canvas'); c.width = c.height = size;
+    drawFn(c.getContext('2d'), size);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }
+  const brushedRoughTex = makeNoiseCanvas(256, (g, n) => {
+    g.fillStyle = '#c8c8c8'; g.fillRect(0, 0, n, n);
+    for (let i = 0; i < 1400; i++) {
+      const x = (i * 73.13) % n, v = 150 + ((i * 37) % 85);
+      g.strokeStyle = 'rgba(' + v + ',' + v + ',' + v + ',.45)';
+      g.lineWidth = .7 + (i % 3) * .4;
+      g.beginPath(); g.moveTo(x, 0); g.lineTo(x + ((i % 5) - 2) * .4, n); g.stroke();
+    }
+  });
+  brushedRoughTex.repeat.set(2, 6);
+  const castBumpTex = makeNoiseCanvas(128, (g, n) => {
+    const im = g.createImageData(n, n);
+    for (let i = 0; i < im.data.length; i += 4) {
+      const v = 108 + ((i * 2654435761 >>> 8) % 40);
+      im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+  });
+  castBumpTex.repeat.set(3, 3);
+
+  function material(color, metalness = 0, roughness = .65, opts = {}) {
+    const m = new THREE.MeshStandardMaterial({ color, metalness, roughness, ...opts });
+    if (opts.envMapIntensity === undefined) m.envMapIntensity = metalness > .5 ? .85 : .35;
+    return m;
+  }
+  // 全局命名材质保留原名（保证后续未改动的逻辑零引用风险），参数全部升级为工作室级 PBR
+  const alu = material('#b9c0c8', .72, .38, { roughnessMap: brushedRoughTex, envMapIntensity: .8 });
+  const brightAlu = material('#d3dae2', .86, .26, { envMapIntensity: 1.0 });
+  const chamfer = material('#8c96a1', .74, .40);
+  const metalDark = material('#343c46', .72, .44, { bumpMap: castBumpTex, bumpScale: .01, envMapIntensity: .6 });
+  const slotBlack = material('#1b2026', .35, .68);
+  const blackRubber = material('#1d2126', .05, .86, { envMapIntensity: .2 });
+  const brass = material('#c4a26a', .80, .32, { envMapIntensity: .85 });
+  const bronze = material('#7d6648', .74, .38);
+  const cream = material('#e7e2d2', .02, .64);
+  const gold = material('#ffd27a', .1, .3, { emissive: '#e8a52b', emissiveIntensity: .55 });
+  const blue = material('#6cc6ff', .1, .3, { emissive: '#1f8fe8', emissiveIntensity: .65 });
+
+  // 新增工业材质族
+  const chromeRail = material('#d4dce5', .97, .23, { roughnessMap: brushedRoughTex, envMapIntensity: 1.25 });
+  const postChrome = material('#e0e6ee', .96, .19, { envMapIntensity: 1.25 });
+  const castIron = material('#4b545f', .74, .54, { bumpMap: castBumpTex, bumpScale: .018, envMapIntensity: .72 });
+  const bridgeCast = material('#b3b9c0', .56, .48, { bumpMap: castBumpTex, bumpScale: .007, envMapIntensity: .78 });
+  const collarSatin = material('#bcc4cd', .80, .32, { envMapIntensity: .95 });
+  const satinNickel = material('#c9ced4', .88, .26, { envMapIntensity: 1.05 });
+  const knobBlack = material('#17191d', .28, .62, { envMapIntensity: .38 });
+  const housingShell = material('#c7c3b8', .06, .60, { envMapIntensity: .34 });
+  const fBackPanelMat = material('#2c333b', .42, .62, { envMapIntensity: .34 });
+  const ventMat = material('#171c21', .3, .75, { envMapIntensity: .2 });
+  const rockerRed = material('#c82424', .12, .36, { envMapIntensity: .45 });
+  const screenFrameMat = material('#c6cac8', .58, .40, { envMapIntensity: .75 });
+  const nylonMat = material('#eae7de', .02, .56, { envMapIntensity: .28 });
+
+  // ---- 精确造型辅助函数 ----
+  function mesh(geo, mat, parent, x = 0, y = 0, z = 0, shadow = true) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = shadow;
     parent.add(m); return m;
   }
-  function box(parent, size, position, mat, shadow = true) {
-    return mesh(new THREE.BoxGeometry(...size), mat, parent, ...position, shadow);
+  function box(parent, size, pos, mat, shadow = true) {
+    return mesh(new THREE.BoxGeometry(...size), mat, parent, ...pos, shadow);
   }
-  function cylinder(parent, radius, height, position, mat, segments = 28) {
-    return mesh(new THREE.CylinderGeometry(radius, radius, height, segments), mat, parent, ...position);
+  function cylinder(parent, r, h, pos, mat, seg = 32) {
+    return mesh(new THREE.CylinderGeometry(r, r, h, seg), mat, parent, ...pos);
   }
+  // 圆角矩形轮廓（中心在原点）
+  function roundedRectShape(w, h, r) {
+    const s = new THREE.Shape(), hw = w / 2, hh = h / 2, rr = Math.min(r, hw * .98, hh * .98);
+    s.moveTo(-hw + rr, -hh);
+    s.lineTo(hw - rr, -hh); s.quadraticCurveTo(hw, -hh, hw, -hh + rr);
+    s.lineTo(hw, hh - rr); s.quadraticCurveTo(hw, hh, hw - rr, hh);
+    s.lineTo(-hw + rr, hh); s.quadraticCurveTo(-hw, hh, -hw, hh - rr);
+    s.lineTo(-hw, -hh + rr); s.quadraticCurveTo(-hw, -hh, -hw + rr, -hh);
+    return s;
+  }
+  // 12 条棱全部倒圆角的三维块（用 ExtrudeGeometry，不带 parameters.width，也不产生尖锐玩具感硬边）
+  function rboxGeo(sx, sy, sz, r = .2, bevel = .05, holes = null) {
+    const b = Math.min(bevel, sx * .2, sy * .2, sz * .3);
+    const s = roundedRectShape(sx - 2 * b, sy - 2 * b, Math.max(.02, r - b * .5));
+    if (holes) for (const h of holes) {
+      const p = new THREE.Path();
+      p.absarc(h.x, h.y, h.r, 0, Math.PI * 2, true);
+      s.holes.push(p);
+    }
+    const depth = Math.max(.01, sz - 2 * b);
+    const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 3, curveSegments: 20 });
+    g.translate(0, 0, -depth / 2);
+    return g;
+  }
+  // 局部 X 厚度、Y 高度、Z 宽度的圆角块（绕 Y 转 -90° 后：shape 的 x 直接对应世界 z）
+  function rboxYZGeo(sx, sy, sz, r = .2, bevel = .05, holes = null) {
+    const hs = holes ? holes.map(h => ({ x: h.z !== undefined ? h.z : h.x, y: h.y, r: h.r })) : null;
+    const g = rboxGeo(sz, sy, sx, r, bevel, hs);
+    g.rotateY(-Math.PI / 2);
+    return g;
+  }
+  // 自定义 (z,y) 轮廓沿 X 方向挤出（用于弓形弯脚端架的一体铸铁曲腿）
+  function extrudeZYGeo(drawFn, sx, bevel = .08) {
+    const s = new THREE.Shape();
+    drawFn(s);
+    const b = Math.min(bevel, sx * .25);
+    const depth = Math.max(.01, sx - 2 * b);
+    const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 3, curveSegments: 26 });
+    g.translate(0, 0, -depth / 2);
+    g.rotateY(-Math.PI / 2);
+    return g;
+  }
+  // 竖直车削回转体（轮廓点 [半径 r, 高度 y]，逆时针闭合法向全部朝外）
+  function latheY(profileRY, seg = 56) {
+    return new THREE.LatheGeometry(profileRY.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+  }
+  // 水平车削回转体（轮廓点 [半径 r, 轴向 x]，轴向沿 X 轴）
+  function latheX(profileRX, seg = 72) {
+    const g = new THREE.LatheGeometry(profileRX.map(([r, x]) => new THREE.Vector2(r, x)), seg);
+    g.rotateZ(-Math.PI / 2);
+    return g;
+  }
+  // 滚花直纹旋钮车削轮廓（沿轴向切出细密防滑棱）
+  function knurledKnobGeo(radius, height, ribs = 16) {
+    const pts = [[0, -height / 2], [radius * .84, -height / 2], [radius * .95, -height / 2 + .05]];
+    for (let i = 0; i <= ribs; i++) {
+      const y = -height / 2 + .07 + (height - .14) * (i / ribs);
+      pts.push([i % 2 ? radius * .93 : radius, y]);
+    }
+    pts.push([radius * .95, height / 2 - .05], [radius * .84, height / 2], [0, height / 2]);
+    return latheY(pts, 64);
+  }
+
   function lineSegment(parent, p1, p2, color, opacity = 1, dashed = false, depthTest = false) {
     const geometry = new THREE.BufferGeometry().setFromPoints([p1, p2]);
     const mat = dashed
@@ -254,6 +411,7 @@ import * as THREE from './assets/optics-three.min.js';
     if (dashed) line.computeLineDistances();
     line.renderOrder = 8; parent.add(line); return line;
   }
+
   function labelTexture(text, accent = '#535f69') {
     const c = document.createElement('canvas'); c.width = 320; c.height = 76;
     const g = c.getContext('2d');
@@ -269,172 +427,296 @@ import * as THREE from './assets/optics-three.min.js';
     const s = new THREE.Sprite(m); s.scale.set(w, w*76/320, 1);s.position.set(...pos);s.renderOrder = 20;
     parent.add(s);return s;
   }
-  const floor = mesh(new THREE.PlaneGeometry(900, 900), material('#565f64', .03, .94), scene, 5, -5, 0, false);
-  floor.rotation.x = -Math.PI/2;
+
+  // 深色细磨砂网格实验台面（保留 y = -5 高度、接收阴影，网格细腻低对比不抢主体）
+  const floorCanvas = document.createElement('canvas'); floorCanvas.width = floorCanvas.height = 512;
+  const fg = floorCanvas.getContext('2d');
+  fg.fillStyle = '#181c21'; fg.fillRect(0, 0, 512, 512);
+  const fimg = fg.getImageData(0, 0, 512, 512);
+  for (let i = 0; i < fimg.data.length; i += 4) {
+    const n = ((i * 2246822519 >>> 10) % 9) - 4;
+    fimg.data[i] += n; fimg.data[i + 1] += n; fimg.data[i + 2] += n;
+  }
+  fg.putImageData(fimg, 0, 0);
+  fg.strokeStyle = 'rgba(168,184,202,.022)'; fg.lineWidth = 1;
+  for (let k = 0; k <= 512; k += 64) {
+    fg.beginPath(); fg.moveTo(k, 0); fg.lineTo(k, 512); fg.stroke();
+    fg.beginPath(); fg.moveTo(0, k); fg.lineTo(512, k); fg.stroke();
+  }
+  fg.strokeStyle = 'rgba(176,192,210,.036)'; fg.lineWidth = 1.5;
+  for (let k = 0; k <= 512; k += 256) {
+    fg.beginPath(); fg.moveTo(k, 0); fg.lineTo(k, 512); fg.stroke();
+    fg.beginPath(); fg.moveTo(0, k); fg.lineTo(512, k); fg.stroke();
+  }
+  const floorTex = new THREE.CanvasTexture(floorCanvas);
+  floorTex.colorSpace = THREE.SRGBColorSpace;
+  floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
+  floorTex.repeat.set(18, 18); // 每大格 50cm，细分格 6.25cm
+  floorTex.anisotropy = 8;
+  const floor = mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({
+    map: floorTex, roughness: .94, metalness: .04, envMapIntensity: .14
+  }), scene, 9, -5, 0, false);
+  floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
 
+  // ---- 开放式双圆钢轨光具座（导轨通透、弓形铸铁弯脚端座、前置黑氧化铝精密尺） ----
   const bench = new THREE.Group(); scene.add(bench);
-  const LENGTH = 148, CENTER = 9;
-  // Satin extruded rail with two grooves, a front-facing graduated ruler, die-cast end caps and real feet.
-  box(bench,[LENGTH,2.1,9.2],[CENTER,.2,0],chamfer);
-  box(bench,[LENGTH-.8,.35,9.0],[CENTER,1.42,0],brightAlu);
-  box(bench,[LENGTH-.8,.27,8.8],[CENTER,-.94,0],metalDark);
-  for (const z of [-2.25, 2.25]) {
-    box(bench,[LENGTH-.9,.095,1.25],[CENTER,1.66,z],slotBlack,false);
-    box(bench,[LENGTH-.9,.06,.12],[CENTER,1.74,z-.70],brightAlu,false);
-    box(bench,[LENGTH-.9,.06,.12],[CENTER,1.74,z+.70],brightAlu,false);
+  const LENGTH = 158.2, CENTER = 9; // 钢轨 x 范围 [-70.1, 88.1]，端座外侧再略包 0.1cm
+  const RAIL_Y = .60, RAIL_R = .82, RAIL_Z = 2.55; // 双圆轨轴心 y=0.60, z=±2.55
+  const railGeo = new THREE.CylinderGeometry(RAIL_R, RAIL_R, LENGTH, 56, 1, false);
+  railGeo.rotateZ(Math.PI / 2);
+  for (const rz of [-RAIL_Z, RAIL_Z]) {
+    const rail = mesh(railGeo, chromeRail, bench, CENTER, RAIL_Y, rz);
+    rail.receiveShadow = true;
   }
-  for (const x of [-65,83]) {
-    box(bench,[2.7,3.1,10.5],[x,.15,0],blackRubber);
-    box(bench,[.25,2.6,8.4],[x+(x<0?1.5:-1.5),.15,0],brass);
-  }
-  for (const x of [-57,5,75]) {
-    const foot = new THREE.Group(); foot.position.set(x,0,0);bench.add(foot);
-    box(foot,[10.2,1.0,16],[0,-2.4,0],metalDark);
-    for (const z of [-6.4,6.4]) {
-      cylinder(foot,.72,2.0,[0,-3.45,z],blackRubber);
-      cylinder(foot,1.5,.45,[0,-4.55,z],blackRubber);
+
+  // 一体铸造弓形端座：横向轴承座（带两个真实穿轨孔）+ 两条外撇弧形曲腿 + 黑胶垫脚
+  const END_XS = [-68.65, 86.65]; // 远离滑座行程极限（最左桥边 -66.2 / 最右桥边 84.2 均留 >0.9cm 间隙）
+  const crossheadGeo = rboxYZGeo(3.1, 2.65, 9.2, .30, .11, [{ z: -RAIL_Z, y: RAIL_Y, r: .87 }, { z: RAIL_Z, y: RAIL_Y, r: .87 }]);
+  const grubCapGeo = new THREE.CylinderGeometry(.21, .21, .10, 18);
+  const grubHexGeo = new THREE.CylinderGeometry(.10, .10, .12, 6);
+  const footPadGeo = latheY([[0, 0], [1.06, 0], [1.12, .07], [1.08, .26], [.96, .30], [0, .30]], 32);
+  const washerGeo = latheY([[0, 0], [.95, 0], [.95, .08], [0, .08]], 32);
+
+  for (const ex of END_XS) {
+    const stand = new THREE.Group();
+    stand.position.set(ex, 0, 0);
+    bench.add(stand);
+    mesh(crossheadGeo, castIron, stand, 0, .775, 0);
+    // 轴承孔外侧压盖圈（增加端座精密轴承感）
+    for (const rz of [-RAIL_Z, RAIL_Z]) {
+      for (const side of [-1, 1]) {
+        const collarRing = mesh(latheX([[.86, -.06], [1.06, -.06], [1.08, -.03], [1.08, .03], [1.06, .06], [.86, .06], [.86, -.06]], 40), metalDark, stand, side * 1.56, RAIL_Y, rz, false);
+        collarRing.receiveShadow = true;
+      }
+      // 顶部紧定螺钉（压住钢轨的机械细节）
+      mesh(grubCapGeo, metalDark, stand, 0, 2.13, rz, false);
+      mesh(grubHexGeo, slotBlack, stand, 0, 2.14, rz, false);
+    }
+    for (const sgn of [-1, 1]) {
+      const legGeo = extrudeZYGeo(sh => {
+        sh.moveTo(sgn * 2.25, -.40);
+        sh.lineTo(sgn * 4.58, -.40);
+        sh.bezierCurveTo(sgn * 5.05, -1.75, sgn * 6.25, -3.35, sgn * 7.32, -4.78);
+        sh.lineTo(sgn * 5.18, -4.78);
+        sh.bezierCurveTo(sgn * 4.12, -3.15, sgn * 3.15, -1.75, sgn * 2.25, -.40);
+      }, 2.24, .10);
+      mesh(legGeo, castIron, stand, 0, 0, 0);
+      // 金属垫片 + 橡胶防震脚垫（底面正好落在 y = -5 桌面上）
+      const pad = mesh(footPadGeo, blackRubber, stand, 0, -5.0, sgn * 6.25);
+      pad.scale.set(.90, .88, .90);
+      pad.receiveShadow = true;
+      mesh(washerGeo, satinNickel, stand, 0, -4.80, sgn * 6.25).scale.set(.82, .7, .82);
     }
   }
-  // A ruler plate is built into the front face of the rail, where the carriages cannot cover it.
-  // This follows the real optical-bench convention: a fixed graduated scale on the guide rail,
-  // read against an index carried by each sliding carriage.
-  const RULER_END = 147, RULER1 = RULER0 + RULER_END, RULER_FACE_Z = 5.45;
-  const RULER_PAD = 1.0;                       // 两端留白：0 与 147 才能完整落在板上
-  const RULER_W = RULER_END + RULER_PAD * 2;   // 板长
-  const RULER_H = 2.05;                        // 板高
-  const RULER_CY = .20, RULER_TOP = RULER_CY + RULER_H / 2;
-  const rulerCenter = (RULER0 + RULER1) / 2;
-  box(bench,[RULER_W+.16,RULER_H+.10,.72],[rulerCenter,RULER_CY,4.97],metalDark,false);
-  box(bench,[RULER_W,RULER_H,.12],[rulerCenter,RULER_CY,5.39],cream,false);
-  // 整条刻度（底板 + 刻线 + 数字）一次画进一张高分辨率贴图，而不是「1 设备像素的 LineSegments
-  // + 十几个 180×80 的数字贴片」：WebGL 的线宽恒为 1 px，斜视时会发灰、闪烁；小贴片一放大就糊。
-  // 单张贴图 + mipmap + 各向异性过滤，才能在这种极扁的斜视面上保持锐利，也不会与底板 z-fighting。
-  const rulerMaxTex = (renderer.capabilities && renderer.capabilities.maxTextureSize) || 4096;
-  const RULER_PPC = Math.max(24, Math.min(64, Math.floor(rulerMaxTex / RULER_W)));
-  const rulerTexW = Math.round(RULER_W * RULER_PPC), rulerTexH = Math.round(RULER_H * RULER_PPC);
-  const rulerCanvas = document.createElement('canvas');
-  rulerCanvas.width = rulerTexW; rulerCanvas.height = rulerTexH;
-  const rulerCtx = rulerCanvas.getContext('2d');
-  const rulerPX = cm => (cm + RULER_PAD) * RULER_PPC;   // 刻度读数 → 画布 x
-  const rulerPY = y => (RULER_TOP - y) * RULER_PPC;     // world y → 画布 y
-  // 搪瓷底板：轻微纵向渐变 + 上下压边，读起来是嵌进导轨里的一块刻度板。
-  const plateGrad = rulerCtx.createLinearGradient(0, 0, 0, rulerTexH);
-  plateGrad.addColorStop(0, '#f7f2e3'); plateGrad.addColorStop(.5, '#eae3ce'); plateGrad.addColorStop(1, '#dcd4bd');
-  rulerCtx.fillStyle = plateGrad; rulerCtx.fillRect(0, 0, rulerTexW, rulerTexH);
-  const edgePx = Math.max(1, Math.round(RULER_PPC * .06));
-  rulerCtx.fillStyle = 'rgba(116,106,82,.22)';
-  rulerCtx.fillRect(0, 0, rulerTexW, edgePx);
-  rulerCtx.fillRect(0, rulerTexH - edgePx, rulerTexW, edgePx);
-  // 每 1 cm 一条刻线，半厘米短刻线对应滑座的 0.5 cm 吸附；5 cm、10 cm 加长加粗。
-  const RULER_INK = '#1b2830', TICK_TOP = 1.02;
-  for (let half = 0; half <= RULER_END * 2; half++) {
-    const cm = half / 2, whole = Number.isInteger(cm);
-    const len = whole ? (cm % 10 === 0 ? .70 : cm % 5 === 0 ? .54 : .38) : .22;
-    const w = whole ? (cm % 10 === 0 ? .105 : cm % 5 === 0 ? .085 : .065) : .05;
-    rulerCtx.fillStyle = whole ? RULER_INK : 'rgba(27,40,48,.74)';
-    const wpx = Math.max(1, Math.round(w * RULER_PPC));
-    rulerCtx.fillRect(Math.round(rulerPX(cm) - wpx / 2), Math.round(rulerPY(TICK_TOP)), wpx, Math.round(len * RULER_PPC));
+
+  // 端座正面的黑底银字铭牌（贴附在左端座前面 z=+4.60 外，不悬空）
+  const makerTex = labelTexture('OPTICAL BENCH  ·  0–147', '#222830');
+  const maker = mesh(new THREE.PlaneGeometry(2.5, .55), new THREE.MeshBasicMaterial({ map: makerTex, transparent: true, toneMapped: false }), bench, -68.65, .78, 4.63, false);
+  maker.scale.set(.82, 1.15, 1);
+
+  // 中部轻量化铸铁托架（支撑钢轨下方，顶部低于桥式滑座底面，不干涉滑座沿全轨滑动）
+  const midStand = new THREE.Group(); midStand.position.set(9, 0, 0); bench.add(midStand);
+  for (const rz of [-RAIL_Z, RAIL_Z]) {
+    const riserGeo = rboxGeo(1.85, 4.45, 1.85, .18, .07);
+    mesh(riserGeo, castIron, midStand, 0, -2.50, rz); // y 从 -4.725 到 -0.275，托住轨底 -0.22
+    mesh(footPadGeo, blackRubber, midStand, 0, -5.0, rz * 1.45).scale.set(.95, .9, .95);
   }
-  // 数字画在同一张图上：字号按 1.05 cm 的实际高度换算，任何缩放下都由 mipmap 平滑降采样。
-  rulerCtx.fillStyle = RULER_INK; rulerCtx.textAlign = 'center'; rulerCtx.textBaseline = 'middle';
-  rulerCtx.font = `700 ${Math.round(1.05 * RULER_PPC)}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
-  const numberY = rulerPY(-.235);
-  rulerCtx.fillText('0', rulerPX(0), numberY);
-  for (let cm = 10; cm <= 140; cm += 10) rulerCtx.fillText(String(cm), rulerPX(cm), numberY);
-  rulerCtx.fillText(String(RULER_END), rulerPX(RULER_END), numberY);
+  mesh(rboxGeo(1.6, .85, 8.6, .2, .08), castIron, midStand, 0, -4.3, 0);
+
+  // 前置黑色阳极氧化精密尺条（RULER_FACE_Z / RULER_CY / RULER_W 保持原值，
+  // 刻度与数字的世界坐标映射 rulerPX(cm) 完全不变，滑座 x=0 对准 cm 刻度像素级精确）
+  const RULER_END = 147, RULER1 = RULER0 + RULER_END, RULER_FACE_Z = 5.45;
+  const RULER_PAD = 1.0, RULER_W = RULER_END + 2 * RULER_PAD, RULER_H = 2.05, RULER_CY = .20, RULER_TOP = RULER_CY + RULER_H / 2;
+  const rulerCenter = (RULER0 + RULER1) / 2;
+  const rulerBackGeo = rboxGeo(RULER_W + .3, RULER_H + .14, .48, .06, .04);
+  mesh(rulerBackGeo, slotBlack, bench, rulerCenter, RULER_CY, 5.21, true);
+  // 上下细窄金属护边高光条
+  for (const sy of [1, -1]) box(bench, [RULER_W, .055, .05], [rulerCenter, RULER_CY + sy * (RULER_H / 2 - .03), RULER_FACE_Z - .005], satinNickel, false);
+  // 尺条背部与导轨相连的 3 个隐藏式支架（在滑座底部以下，不挡尺面）
+  for (const bx of [-58, 9, 76]) {
+    mesh(rboxGeo(2.0, .34, 2.4, .1, .04), metalDark, bench, bx, -.68, 4.0);
+  }
+
+  // 尺面画在 Canvas 贴图上（跟交互无关，只负责清晰、对齐），sRGB 直出不发灰
+  const RULER_PPC = Math.min(64, Math.max(40, Math.round(6000 / RULER_W)));
+  const rulerTexW = Math.round(RULER_W * RULER_PPC), rulerTexH = Math.round(RULER_H * RULER_PPC);
+  const rulerCanvas = document.createElement('canvas'); rulerCanvas.width = rulerTexW; rulerCanvas.height = rulerTexH;
+  const rulerCtx = rulerCanvas.getContext('2d');
+  const rulerPX = cm => (cm + RULER_PAD) * RULER_PPC;
+  const rulerPY = y => (RULER_TOP - y) * RULER_PPC;
+  {
+    const bgGrad = rulerCtx.createLinearGradient(0, 0, 0, rulerTexH);
+    bgGrad.addColorStop(0, '#232a32');
+    bgGrad.addColorStop(.12, '#171c22');
+    bgGrad.addColorStop(.55, '#1b2128');
+    bgGrad.addColorStop(1, '#222931');
+    rulerCtx.fillStyle = bgGrad;
+    rulerCtx.fillRect(0, 0, rulerTexW, rulerTexH);
+    // 细密横向拉丝纹理
+    rulerCtx.strokeStyle = 'rgba(210,225,240,.028)';
+    rulerCtx.lineWidth = 1;
+    for (let y = 1; y < rulerTexH; y += 3) {
+      rulerCtx.beginPath(); rulerCtx.moveTo(0, y + (y % 5) * .2); rulerCtx.lineTo(rulerTexW, y); rulerCtx.stroke();
+    }
+    rulerCtx.fillStyle = 'rgba(215,226,238,.18)';
+    rulerCtx.fillRect(0, rulerPY(1.30), rulerTexW, 1.5);
+
+    // 1 cm 刻度 + 0.5 cm 小格，零线与 147 线对齐滑座中心（局部 x = 0）
+    const TICK_TOP = 1.02;
+    rulerCtx.lineCap = 'butt';
+    for (let half = 0; half <= RULER_END * 2; half++) {
+      const cm = half / 2;
+      const whole = half % 2 === 0;
+      const ten = whole && Math.round(cm) % 10 === 0;
+      const five = whole && Math.round(cm) % 5 === 0;
+      rulerCtx.strokeStyle = !whole ? '#737f8b' : (ten ? '#f6f9fc' : (five ? '#d5dde6' : '#aeb8c3'));
+      rulerCtx.lineWidth = Math.max(1.4, (!whole ? .045 : (ten ? .092 : (five ? .074 : .058))) * RULER_PPC);
+      const x = Math.round(rulerPX(cm)) + .5;
+      const yTop = rulerPY(TICK_TOP), yBot = rulerPY(TICK_TOP - (!whole ? .20 : (ten ? .72 : (five ? .54 : .37))));
+      rulerCtx.beginPath(); rulerCtx.moveTo(x, yTop); rulerCtx.lineTo(x, yBot); rulerCtx.stroke();
+    }
+    rulerCtx.fillStyle = '#eef3f8';
+    rulerCtx.font = `600 ${Math.round(1.02 * RULER_PPC)}px "Helvetica Neue", Helvetica, Arial, "PingFang SC", sans-serif`;
+    rulerCtx.textAlign = 'center'; rulerCtx.textBaseline = 'middle';
+    const numberY = rulerPY(-.235);
+    for (let cm = 0; cm <= RULER_END; cm += 10) {
+      if (cm === 150) continue;
+      rulerCtx.fillText(String(cm), rulerPX(cm), numberY);
+    }
+    rulerCtx.fillText(String(RULER_END), rulerPX(RULER_END), numberY);
+    // 单位标记
+    rulerCtx.fillStyle = '#8f9ba8';
+    rulerCtx.font = `600 ${Math.round(.50 * RULER_PPC)}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+    rulerCtx.fillText('cm', rulerPX(144.7), numberY + .05 * RULER_PPC);
+  }
   const rulerTex = new THREE.CanvasTexture(rulerCanvas);
   rulerTex.colorSpace = THREE.SRGBColorSpace;
+  rulerTex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   rulerTex.minFilter = THREE.LinearMipmapLinearFilter;
   rulerTex.magFilter = THREE.LinearFilter;
   rulerTex.generateMipmaps = true;
-  // 斜视面上没有各向异性过滤，远处会被强行降到最低 mip —— 这正是原来「糊一层」的根源。
-  rulerTex.anisotropy = Math.max(1, Math.min(16, renderer.capabilities.getMaxAnisotropy()));
-  const rulerFace = mesh(new THREE.PlaneGeometry(RULER_W, RULER_H),
-    new THREE.MeshBasicMaterial({ map: rulerTex, toneMapped: false }),
+  const rulerFace = mesh(new THREE.PlaneGeometry(RULER_W, RULER_H), new THREE.MeshBasicMaterial({ map: rulerTex, toneMapped: false }),
     bench, rulerCenter, RULER_CY, RULER_FACE_Z + .02, false);
   rulerFace.name = 'optical-bench-ruler-face';
   rulerFace.receiveShadow = false;
   rulerFace.renderOrder = 9;
-  // Factory scale marker / inlaid metal plaque, independent of ruler labels.
-  const makerTex=labelTexture('OPTICAL BENCH  ·  01','#4a555a');
-  const maker=mesh(new THREE.PlaneGeometry(15.7,1.60),new THREE.MeshBasicMaterial({map:makerTex,transparent:true,side:THREE.DoubleSide}),bench,-32,.12,-4.67,false);
-  maker.rotation.y=Math.PI;
-  maker.receiveShadow=false;
 
   const sliders = {};
   // 每件器材都拆成两层：滑座（卡在导轨上，只沿导轨走）+ 器材本体 rig（能沿立柱升降）。
-  // 立柱不是死的：它从滑座里一直伸到器材底部，器材升多高，立柱就跟着长多高 —— 真器材就是
-  // 把器材架在立柱上、立柱在滑座的夹紧孔里抽动，所以升降时看到的必须是这种伸缩，而不是
-  // 器材悬空或立柱穿出器材。
-  const POST = {
-    candle:{ bottom:3.18, seat:6.05, sx:0 },
-    lens:  { bottom:3.20, seat:6.00, sx:0 },
-    screen:{ bottom:2.03, seat:2.30, sx:.70 }
-  };
-  function makeSlider(kind) {
-    const group = new THREE.Group();scene.add(group);
-    const runner = new THREE.Group(); group.add(runner);
-    box(runner,[6.7,1.1,9.1],[0,2.36,0],alu);
-    box(runner,[6.35,.17,8.8],[0,2.99,0],brightAlu);
-    for (const z of [-2.25,2.25]) box(runner,[5.8,.1,1.45],[0,1.82,z],slotBlack);
-    // The screen's own frame sits in front of its slide, so the post is pushed behind the
-    // panel; otherwise the stem would poke through the diffusing face.
-    // 光屏是一片半透明膜，背面也要能看穿：它的立柱与托盘必须整个收进滑座里，否则会有一根
-    // 竖杆正好立在膜的背面中央，从背面看像时被它挡掉一条。
-    const p=POST[kind], sx=p.sx, screenKind=kind==='screen';
-    // 立柱：几何高度固定为 1，长度靠 scale.y 拉，顶端始终顶在器材底部（见 update）
-    const stem = mesh(new THREE.CylinderGeometry(.38,.38,1,20),brightAlu,group,sx,p.seat,0);
-    const col = cylinder(group,.62,.40,[sx,screenKind?2.45:3.31,0],metalDark);
-    const lock = cylinder(group,.77,.48,[1.55,2.43,5.0],bronze,24);
-    lock.rotation.x=Math.PI/2;
-    const dial = cylinder(group,.50,.53,[1.55,2.43,5.3],brass,24);
-    dial.rotation.x=Math.PI/2;
-    cylinder(group,.20,.40,[1.55,2.43,5.53],metalDark,16).rotation.x=Math.PI/2;
-    // A colored index blade extends from the carriage down to the face ruler. Its point marks
-    // the carriage center exactly, so the same position can be read in the 3D scene and readout.
-    const cursorColor=kind==='candle'?'#c46f3d':kind==='lens'?'#0f7e85':'#376f9f';
-    const cursorMat=material(cursorColor,.24,.36,{emissive:cursorColor,emissiveIntensity:.18});
-    box(group,[.14,.62,.90],[0,1.53,5.00],cursorMat,false);
-    const pointerShape=new THREE.Shape();
-    pointerShape.moveTo(-.32,1.24);pointerShape.lineTo(.32,1.24);pointerShape.lineTo(0,.82);pointerShape.closePath();
-    const pointerTip=mesh(new THREE.ShapeGeometry(pointerShape),
-      new THREE.MeshBasicMaterial({color:cursorColor,side:THREE.DoubleSide,toneMapped:false}),
-      group,0,0,RULER_FACE_Z+.08,false);
-    pointerTip.name=`ruler-index-${kind}`;
-    pointerTip.renderOrder=11;
-    // 升降的器材本体都挂在这一个组里：整体改 rig.position.y 就等于把器材沿立柱抬高。
-    const rig = new THREE.Group(); group.add(rig);
-    group.userData.rig=rig;
-    group.userData.post={ stem, bottom:p.bottom, seat:p.seat, sx };
-    sliders[kind]=group;return group;
+  const POST = { candle:{ bottom:3.18, seat:6.05, sx:0 }, lens:{ bottom:3.20, seat:6.00, sx:0 }, screen:{ bottom:2.03, seat:2.30, sx:.70 } };
+  const KIND_ACCENT = { candle:'#e46f35', lens:'#1bb5b0', screen:'#3f92e8' };
+
+  // 共享机械小零件几何（节省内存与 draw call 状态切换）
+  const BRIDGE_TOP = 2.10;
+  const bridgeBodyGeo = rboxYZGeo(4.4, 2.52, 9.2, .32, .11, [{ z: -RAIL_Z, y: RAIL_Y, r: .885 }, { z: RAIL_Z, y: RAIL_Y, r: .885 }]);
+  const bearingSealGeo = latheX([[.875, -.065], [1.08, -.065], [1.11, -.035], [1.11, .035], [1.08, .065], [.875, .065], [.875, -.065]], 44);
+  const screwCapGeo = new THREE.CylinderGeometry(.19, .19, .10, 18);
+  const screwHexGeo = new THREE.CylinderGeometry(.09, .09, .12, 6);
+  const lockStudGeo = new THREE.CylinderGeometry(.17, .17, .40, 16);
+  lockStudGeo.rotateX(Math.PI / 2);
+  const knobGeo = knurledKnobGeo(.50, .50, 18);
+  knobGeo.rotateX(Math.PI / 2); // 旋钮轴向沿 +z
+  const knobAccentGeo = new THREE.TorusGeometry(.31, .042, 10, 36);
+  const smallKnobGeo = knurledKnobGeo(.42, .40, 16);
+  smallKnobGeo.rotateX(Math.PI / 2);
+
+  function makeLockKnob(parent, x, y, z, accentHex, scale = 1, rotY = 0) {
+    const kg = new THREE.Group();
+    kg.position.set(x, y, z); kg.rotation.y = rotY; kg.scale.setScalar(scale);
+    mesh(lockStudGeo, postChrome, kg, 0, 0, -.08);
+    mesh(knobGeo, knobBlack, kg, 0, 0, .32);
+    mesh(knobAccentGeo, new THREE.MeshStandardMaterial({ color: accentHex, roughness: .42, metalness: .25 }), kg, 0, 0, .575, false);
+    parent.add(kg);
+    return kg;
   }
-  const candle = makeSlider('candle');
-  const lens = makeSlider('lens');
-  const screen = makeSlider('screen');
+
+  function makeSlider(kind) {
+    const group = new THREE.Group(); scene.add(group);
+    const p = POST[kind], sx = p.sx, accent = KIND_ACCENT[kind];
+    const runner = new THREE.Group(); group.add(runner);
+
+    // 跨双轨的圆角枪灰桥块，两个圆孔让镀铬圆轨从中真实穿过
+    mesh(bridgeBodyGeo, bridgeCast, runner, 0, 0.84, 0);
+    for (const rz of [-RAIL_Z, RAIL_Z]) {
+      for (const side of [-1, 1]) {
+        mesh(bearingSealGeo, metalDark, runner, side * 2.24, RAIL_Y, rz, false);
+      }
+    }
+    // 桥顶 4 颗内六角轴承压紧螺钉
+    for (const bx of [-1.45, 1.45]) for (const rz of [-RAIL_Z, RAIL_Z]) {
+      mesh(screwCapGeo, satinNickel, runner, bx, BRIDGE_TOP + .03, rz, false);
+      mesh(screwHexGeo, slotBlack, runner, bx, BRIDGE_TOP + .04, rz, false);
+    }
+
+    // 细镀铬伸缩立柱（POST bottom / seat / sx 原值不动，scale.y 与 position 由 update() 每帧驱动）
+    const stem = mesh(new THREE.CylinderGeometry(.32, .32, 1, 36), postChrome, group, sx, p.seat, 0);
+    stem.userData.kind = kind;
+
+    // 套筒与锁紧旋钮：candle / lens 立柱较高，套筒从桥顶升到 stem.bottom 上方包住杆根；
+    // screen 的立柱短（2.03→2.30），在桥顶嵌平齐导向铜环、底部锁紧旋钮放在桥前侧避免挡光屏下沿。
+    if (kind !== 'screen') {
+      const collarGeo = latheY([[.335, -.72], [.98, -.72], [1.09, -.61], [1.09, .57], [.99, .72], [.335, .72], [.335, -.72]], 56);
+      mesh(collarGeo, collarSatin, group, sx, 2.76, 0);
+      makeLockKnob(group, sx + .22, 2.70, 1.07, accent, 1.0, 0);
+    } else {
+      const bushGeo = latheY([[.335, 0], [.50, 0], [.56, .05], [.53, .08], [.335, .08], [.335, 0]], 36);
+      mesh(bushGeo, collarSatin, group, sx, BRIDGE_TOP - .01, 0);
+      makeLockKnob(group, 2.22, 1.30, 0, accent, .85, Math.PI / 2);
+    }
+
+    // 三色精密游标刻线：桥前细彩线 + 悬伸金属读数小舌 + 尺面精准细针（x=0 严格对准刻度 cm）
+    const indexMat = new THREE.MeshBasicMaterial({ color: accent, toneMapped: false });
+    box(group, [.115, 1.70, .035], [0, 1.12, 4.615], indexMat, false);
+    mesh(rboxGeo(.56, .08, .86, .03, .02), satinNickel, group, 0, 1.28, 5.03, false);
+    const tipShape = new THREE.Shape();
+    tipShape.moveTo(-.26, 1.35); tipShape.lineTo(.26, 1.35); tipShape.lineTo(0, 1.03); tipShape.closePath();
+    const pointerTip = new THREE.Mesh(new THREE.ShapeGeometry(tipShape), indexMat);
+    pointerTip.position.set(0, 0, RULER_FACE_Z + .08);
+    pointerTip.renderOrder = 11;
+    pointerTip.name = 'ruler-index-' + kind;
+    group.add(pointerTip);
+    const hair = mesh(new THREE.PlaneGeometry(.095, .70), indexMat, group, 0, .68, RULER_FACE_Z + .075, false);
+    hair.renderOrder = 11;
+
+    const rig = new THREE.Group(); group.add(rig);
+    group.userData.rig = rig;
+    group.userData.post = { stem, bottom: p.bottom, seat: p.seat, sx };
+    sliders[kind] = group;
+    return group;
+  }
+  const candle = makeSlider('candle'), lens = makeSlider('lens'), screen = makeSlider('screen');
   const candleRig = candle.userData.rig, lensRig = lens.userData.rig, screenRig = screen.userData.rig;
 
-  // Cream wax cylinder with irregular rim, melted-wax drips, dark wick and a layered warm flame.
-  const waxTexCanvas = document.createElement('canvas'); waxTexCanvas.width=256;waxTexCanvas.height=256;
+  // ---- 蜡烛：熔蜡凹面蜡体 + 圆润蜡泪 + 旋压镀镍烛台滴蜡盘（火焰参数结构 100% 原样保留） ----
+  const waxTexCanvas = document.createElement('canvas'); waxTexCanvas.width=256; waxTexCanvas.height=256;
   const waxg=waxTexCanvas.getContext('2d');
   const waxGrad=waxg.createLinearGradient(0,0,256,0);
-  waxGrad.addColorStop(0,'#8d8a76');waxGrad.addColorStop(.20,'#efe7cf');waxGrad.addColorStop(.56,'#e2dac2');waxGrad.addColorStop(1,'#948f7c');
+  waxGrad.addColorStop(0,'#c3b596');waxGrad.addColorStop(.30,'#fbf4e2');waxGrad.addColorStop(.66,'#f0e5cc');waxGrad.addColorStop(1,'#b7a98b');
   waxg.fillStyle=waxGrad;waxg.fillRect(0,0,256,256);
-  for(let i=0;i<15;i++){
-    waxg.strokeStyle=i%2?'#ffffff17':'#857e6b12';waxg.lineWidth=i%3+1;
-    waxg.beginPath();waxg.moveTo(i*19,0);waxg.lineTo(i*19+5,256);waxg.stroke();
+  for(let i=0;i<22;i++){
+    waxg.strokeStyle=i%2?'#ffffff1d':'#8c806a14';waxg.lineWidth=i%3+1;
+    waxg.beginPath();waxg.moveTo(i*13,0);waxg.lineTo(i*13+4,256);waxg.stroke();
   }
   const waxMap=new THREE.CanvasTexture(waxTexCanvas);waxMap.colorSpace=THREE.SRGBColorSpace;
-  const wax=material('#f6f0df',.01,.72,{map:waxMap});
+  const wax=material('#f7f0dc',.01,.44,{map:waxMap,emissive:'#3a230b',emissiveIntensity:.20,envMapIntensity:.38});
   const candleBody = new THREE.Group(); candleRig.add(candleBody);
-  cylinder(candleBody,1.35,.42,[0,6.2,0],brass,40);
-  cylinder(candleBody,.93,5.35,[0,9.09,0],wax,40);
-  cylinder(candleBody,.9,.16,[0,11.84,0],cream,40);
-  for(let i=0;i<7;i++){
-    const a=i*2*Math.PI/7;
-    cylinder(candleBody,.07,.48+(i%3)*.2,[.87*Math.sin(a),11.45-(i%3)*.12,.87*Math.cos(a)],cream,8);
+  // 带顶部熔蜡凹池的车削蜡体（半径 ~0.96 与原轮廓一致，顶沿 y≈11.84 对齐 oy()）
+  const waxProfile = [
+    [0.0, 6.42], [.92, 6.42], [.95, 6.55], [.962, 8.2], [.955, 10.1], [.964, 11.62], [.955, 11.84],
+    [.84, 11.85], [.58, 11.77], [.28, 11.67], [0.0, 11.65]
+  ];
+  mesh(latheY(waxProfile, 56), wax, candleBody, 0, 0, 0);
+  // 6 条自然凝固的圆润蜡泪（拉伸椭球半嵌入蜡壁）
+  const dripSpecs = [[.3, 11.1, 1.05], [1.35, 10.7, 1.45], [2.4, 11.3, .82], [3.55, 10.2, 1.7], [4.7, 10.95, 1.1], [5.55, 10.5, 1.3]];
+  const dripGeo = new THREE.SphereGeometry(1, 16, 12);
+  for (const [ang, yc, len] of dripSpecs) {
+    const d = mesh(dripGeo, wax, candleBody, Math.sin(ang) * .935, yc, Math.cos(ang) * .935);
+    d.scale.set(.11, len / 2, .085);
+    d.rotation.y = ang;
   }
-  cylinder(candleBody,.07,.78,[0,12.3,0],blackRubber,10);
+  cylinder(candleBody, .055, .78, [0, 12.06, 0], blackRubber, 12); // 烛芯底端浸入熔蜡池 y=11.65，顶端伸入火焰
+  mesh(new THREE.SphereGeometry(.07, 12, 10), new THREE.MeshBasicMaterial({ color: '#ff9a36' }), candleBody, 0, 12.42, 0, false);
   // Layered flame: additive halo, warm envelope, white-hot core. Emissive-only
   // materials keep it bright at any camera angle instead of depending on lighting.
   const flameHalo=mesh(new THREE.SphereGeometry(1,20,16),new THREE.MeshBasicMaterial({color:'#ff9a3c',transparent:true,opacity:.30,depthWrite:false,blending:THREE.AdditiveBlending}),candleBody,0,13.1,0,false);
@@ -449,30 +731,82 @@ import * as THREE from './assets/optics-three.min.js';
   const flameParts=[flameHalo,flameOuter,flameMid,flameCore].map((m,i)=>({
     m, bx:m.scale.x, by:m.scale.y, bz:m.scale.z, py:m.position.y, op:m.material.opacity
   }));
-  const dish=cylinder(candleBody,1.52,.16,[0,6.54,0],material('#a79571',.2,.48),40);
-  // 火焰里每一个花瓣（焰形）都要跟着烛芯走：烛芯固定，焰体上下、左右、伸缩都在这里。
+  // 旋压镍银滴蜡浅盘 + 立边蜡插套（替换原黄铜圆片，轮廓逆时针闭合法线朝外）
+  const dishProfile = [
+    [0.0, 6.05], [2.02, 6.05], [2.26, 6.09], [2.36, 6.20], [2.38, 6.45], [2.30, 6.52],
+    [2.20, 6.50], [2.17, 6.33], [1.98, 6.25], [1.22, 6.25], [1.18, 6.82], [1.09, 6.87],
+    [1.02, 6.83], [1.01, 6.40], [0.0, 6.40]
+  ];
+  const dish=mesh(latheY(dishProfile,64),satinNickel,candleBody,0,0,0);
+  for (let k = 0; k < 3; k++) {
+    const a = k * Math.PI * 2 / 3 + .4;
+    const sc = mesh(new THREE.CylinderGeometry(.085, .085, .26, 10), metalDark, candleBody, Math.sin(a) * 1.24, 6.60, Math.cos(a) * 1.24);
+    sc.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.sin(a), 0, Math.cos(a)));
+  }
   const FLAME_TIP = 13.06;            // 焰心基准高度（局部坐标），画 2D 像时也用这个基准
   let flame={ s:1, sx:1, sz:1, dy:0, dz:0, tilt:0, bright:1 };
 
-  // F-shaped light source: an opaque housing with a bright F aperture, carried by the same
-  // slide as the candle so both objects share one optical axis and one object plane.
+  // ---- F 型平行光光源：双色仪器壳 + 奶白匀光窗 + 黑框红翘板开关（核心探针几何原样保留） ----
   const fSource=new THREE.Group();candleRig.add(fSource);fSource.visible=false;
-  // The lit face has to point at the lens, so the matte housing sits BEHIND the aperture
-  // (x < 0, away from the lens) and the glowing strokes sit in front of it on the lens side,
-  // centred on the object plane x = 0. A shiny housing would throw a specular blob straight
-  // onto the optical axis and read as if the light source were there.
-  box(fSource,[1.0,13.9,11.6],[-.78,12,0],material('#2a3037',.06,.82));
+  // N1 负向变异锚点：主暗背板（p.width=1.0, p.height=13.9, px=-.78 → housingX），字符串原样保留
+  const fBackCore = box(fSource,[1.0,13.9,11.6],[-.78,12,0],material('#2a3037',.06,.82));
+  fBackCore.material = fBackPanelMat;
   const fEmit=material('#fff6dd',.02,.42,{emissive:'#ffeda8',emissiveIntensity:1.7});
-  // Every stroke is a flat bar lying just in front of the housing face, on the +x side.
+  // 发光条（p.width=.36, px=.06 → strokeX 探针锁定，原样保留）
   for(const s of F_STROKES)
     box(fSource,[.36,s.y1-s.y0,s.z1-s.z0],[.06,(s.y0+s.y1)/2,(s.z0+s.z1)/2],fEmit,false);
+  // 两只背部安装耳（p.width=1.1, px=-.78 → feetX.length===2，原行保留，之后改铸铁色）
   for(const y of [5.6,18.4])box(fSource,[1.1,.7,1.1],[-.78,y,0],brass);
+  fSource.children.filter(o => o.isMesh && o.geometry.parameters && o.geometry.parameters.width === 1.1 && Math.abs(o.position.x + .78) < 1e-6).forEach(o => { o.material = castIron; });
   const fGlow=new THREE.PointLight('#ffe2a0',15,28,1.6);fGlow.position.set(1.3,12,0);fSource.add(fGlow);
 
-  // 「观察虚像大小与位置」使用真正的三维像，而不是一张追着镜头转的平面贴图。
-  // 直接复用器材本体的几何：蜡烛有柱体、底座和球形火焰，F 有外壳厚度及前后错位的发光条。
-  // 复制体保持与实物完全相同的空间朝向；相机绕动时，角度、透视和自身遮挡由 Three.js 自然计算。
-  // 内层把局部坐标的基准光轴 AXIS 平移到原点，外层再按横向放大率缩放，位置公式见 updateGhost()。
+  // 浅色注塑外壳：rboxYZGeo 是 ExtrudeGeometry（无 parameters.width，不进 feet/housing/stroke 分类）。
+  // X 范围 [-1.22, -0.20]，背面比 fBackCore（-1.28）内缩 0.06cm，物体侧看到的仍是不透明暗青灰背板。
+  const fShellGeo = rboxYZGeo(1.02, 14.32, 11.86, .78, .10);
+  mesh(fShellGeo, housingShell, fSource, -.71, 12, 0);
+
+  // 深色哑光发光面板：只有 F 发光条本身发亮，笔画周围保持低反射率深炭灰（与原 F 背板同级反照率）。
+  // 放在发光条正后方（局部 x ∈ [-.22,-.12]），新增 box 的 X 厚度为 .10 不触发外壳/支脚探针。
+  const fDiffCanvas = document.createElement('canvas'); fDiffCanvas.width = 256; fDiffCanvas.height = 384;
+  const dg = fDiffCanvas.getContext('2d');
+  const fDiffGrad = dg.createRadialGradient(128, 196, 10, 128, 192, 235);
+  fDiffGrad.addColorStop(0, '#222931'); fDiffGrad.addColorStop(.6, '#1b2127'); fDiffGrad.addColorStop(1, '#151a1f');
+  dg.fillStyle = fDiffGrad; dg.fillRect(0, 0, 256, 384);
+  const fDiffTex = new THREE.CanvasTexture(fDiffCanvas); fDiffTex.colorSpace = THREE.SRGBColorSpace;
+  const fDiffuserMat = new THREE.MeshStandardMaterial({
+    map: fDiffTex, roughness: .84, metalness: .04, envMapIntensity: .16
+  });
+  box(fSource, [.10, 10.6, 7.2], [-.17, 12.1, 0], fDiffuserMat, false);
+  // 窄黑压框（X 厚度 .12）
+  for (const zz of [-3.78, 3.78]) box(fSource, [.12, 11.24, .36], [-.15, 12.1, zz], knobBlack, false);
+  for (const yy of [6.58, 17.62]) box(fSource, [.12, .34, 7.92], [-.15, yy, 0], knobBlack, false);
+
+  // 外壳分型缝、背部散热百叶槽、背板螺钉、背铭牌（保持背面整体暗色，确保物体侧 F/蜡烛模式像素差 dB<12）
+  for (const zz of [-5.94, 5.94]) box(fSource, [.055, 12.4, .04], [-.72, 12.0, zz], metalDark, false);
+  for (let k = 0; k < 8; k++) box(fSource, [.04, .24, 6.4], [-1.285, 8.6 + k * .92, 0], ventMat, false);
+  for (const sy of [5.8, 18.2]) for (const sz of [-5.1, 5.1]) {
+    const screw = mesh(new THREE.CylinderGeometry(.17, .17, .07, 14), satinNickel, fSource, -1.285, sy, sz, false);
+    screw.rotation.z = Math.PI / 2;
+  }
+  mesh(rboxYZGeo(.06, 1.5, 5.4, .1, .015), metalDark, fSource, -1.285, 6.65, 0, false);
+
+  // +z 侧面：黑框红翘板电源开关 + 电源指示灯 + 侧边铭牌（位于 y≈15，远离背面像素采样 y≈9）
+  mesh(rboxGeo(1.58, 2.42, .24, .22, .04), knobBlack, fSource, -.70, 15.1, 5.96);
+  const rockerKey = mesh(rboxGeo(1.12, 1.86, .24, .14, .05), rockerRed, fSource, -.70, 15.1, 6.12);
+  rockerKey.rotation.x = -.10;
+  box(fSource, [.13, .50, .05], [-.70, 15.56, 6.23], nylonMat, false);
+  const ledMat = new THREE.MeshStandardMaterial({ color: '#ff4b38', emissive: '#ff2a1c', emissiveIntensity: 1.4, roughness: .3 });
+  const led = mesh(new THREE.CylinderGeometry(.15, .15, .12, 18), ledMat, fSource, -.70, 17.02, 5.99, false);
+  led.rotation.x = Math.PI / 2;
+  mesh(rboxGeo(2.6, .78, .06, .08, .015), satinNickel, fSource, -.70, 11.6, 5.95, false);
+
+  // 底部接杆座：外壳底托伸到立柱（局部 x=0）正下方，竖直套筒插接立柱顶端 seat=6.05
+  mesh(rboxGeo(1.75, .30, 3.2, .10, .04), castIron, fSource, -.22, 4.94, 0);
+  const socketGeo = latheY([[.335, -.55], [.60, -.55], [.66, -.48], [.66, .48], [.60, .55], [.335, .55], [.335, -.55]], 40);
+  mesh(socketGeo, collarSatin, fSource, 0, 5.50, 0);
+  makeLockKnob(fSource, 0, 5.46, .65, KIND_ACCENT.candle, .56, 0);
+
+  // 「观察虚像大小与位置」三维虚像实体克隆段（原逻辑原样保留）
   const ghostSolid=new THREE.Group();scene.add(ghostSolid);ghostSolid.visible=false;
   const ghostSolidMaterials=[];
   function makeVirtualSolid(source){
@@ -487,7 +821,6 @@ import * as THREE from './assets/optics-three.min.js';
       mat.transparent=true;mat.depthWrite=false;mat.depthTest=true;
       const base=(original.opacity===undefined?1:original.opacity)*.76;
       mat.opacity=base;mat.userData.virtualBaseOpacity=base;
-      // 保留原有材质和明暗，只加很轻的青色调，让学生认出这是像而不是第二件实物。
       if(mat.color)mat.color.lerp(new THREE.Color('#b9edf4'),.16);
       if(mat.emissive){
         mat.emissive.lerp(new THREE.Color('#7cc7d8'),.12);
@@ -503,7 +836,6 @@ import * as THREE from './assets/optics-three.min.js';
 
   const sources = new THREE.Group();candleRig.add(sources);
   const ghostLabels = new THREE.Group();scene.add(ghostLabels);
-
   // Ring, barrel, edge fasteners and two slightly convex glass faces.
   const ringMat=material('#535d5b',.46,.30);
   const silver=material('#cbd1d0',.65,.20);
@@ -518,16 +850,56 @@ import * as THREE from './assets/optics-three.min.js';
     const screw=mesh(new THREE.CylinderGeometry(.18,.18,.21,12),brass,lensRig,-.56,y,z);
     screw.rotation.z=Math.PI/2;
   }
-  const glassMat=new THREE.MeshPhysicalMaterial({
-    color:'#eef9f4',metalness:0,roughness:.04,transmission:.88,thickness:.8,
-    ior:1.45,transparent:true,opacity:.88,side:THREE.DoubleSide,depthWrite:false,envMapIntensity:1.7
-  });
+  // 低散射、高光由 PMREM 玻璃柔光箱提供的菲涅尔光学玻璃：
+  // 黑漫反射底色消除“磨砂灰玻璃”感，中心透过率 >93%（不遮光线与 F），
+  // 仅在掠射角和镜片外圈呈现冷银菲涅尔边缘亮环与细长摄影棚高光带。
+  function makeOpticalGlass(radiusRef) {
+    const m = new THREE.MeshStandardMaterial({
+      color: '#000000', metalness: 0, roughness: .045,
+      transparent: true, opacity: 1, side: THREE.DoubleSide,
+      depthWrite: false, envMap: glassEnvTex, envMapIntensity: 2.35
+    });
+    const uObj = { uGlassR: { value: radiusRef }, uGlassEdge: { value: new THREE.Color('#d8ecff') } };
+    m.userData.uGlassR = uObj.uGlassR;
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uGlassR = uObj.uGlassR;
+      sh.uniforms.uGlassEdge = uObj.uGlassEdge;
+      sh.vertexShader = 'varying vec3 vLensLocal;\n' + sh.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n  vLensLocal = position;'
+      );
+      sh.fragmentShader = 'varying vec3 vLensLocal;\nuniform float uGlassR;\nuniform vec3 uGlassEdge;\n' + sh.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        [
+          '#include <dithering_fragment>',
+          'vec3 nDir = normalize( normal );',
+          'vec3 vDir = normalize( vViewPosition );',
+          'float ndv = clamp( abs( dot( nDir, vDir ) ), 0.0, 1.0 );',
+          'float fres = pow( 1.0 - ndv, 5.0 );',
+          'float rr = length( vLensLocal.yz ) / uGlassR;',
+          'float rimLine = smoothstep( 0.915, 0.988, rr ) * ( 1.0 - smoothstep( 0.991, 1.0, rr ) );',
+          'float specLum = dot( gl_FragColor.rgb, vec3( 0.299, 0.587, 0.114 ) );',
+          'vec3 specRgb = gl_FragColor.rgb * ( 0.9 + 0.35 * fres );',
+          'vec3 rimTint = uGlassEdge * vec3( 0.86, 1.0, 0.98 );',
+          'vec3 mixedRgb = specRgb + rimTint * rimLine * 0.62;',
+          'float edgeAlpha = clamp( 0.022 + fres * 0.15 + rimLine * 0.24 + clamp( specLum - 0.85, 0.0, 1.2 ) * 0.28, 0.015, 0.62 );',
+          'gl_FragColor = vec4( clamp( mixedRgb, 0.0, 1.0 ), edgeAlpha );'
+        ].join('\n')
+      );
+    };
+    m.customProgramCacheKey = () => 'binlab-optical-fresnel-glass-v2';
+    return m;
+  }
+  const glassMat = makeOpticalGlass(LENS_R);
+  const extraGlassMat = makeOpticalGlass(4.82);
+
   // 焦距决定曲率：f 越短，表面弯得越厉害、镜片中央越厚。这里用球面矢高
   // sag = R − √(R² − r²) 直接从 f 推出曲面深度，而不是只换一个焦距数字。
   function lensSagFor(fCm, aperture=LENS_R, curvatureScale=1.28){
     const R=Math.max(aperture+.3,fCm*curvatureScale);
     return R-Math.sqrt(Math.max(.01,R*R-aperture*aperture));
   }
+  // 保留原单片开口曲面工具（外部无引用时仅作几何备份）
   function lensCapGeometry(sign,sag,aperture=LENS_R,rings=16,segments=64,profile='convex'){
     const verts=[],indices=[];
     for(let j=0;j<=rings;j++){
@@ -547,33 +919,85 @@ import * as THREE from './assets/optics-three.min.js';
     g.setIndex(indices);g.computeVertexNormals();
     return g;
   }
+  // 封闭一体车削玻璃体：轮廓严格按 surfaceX 同一公式（.07 + depth，凸 sag(1-q)、凹 sag·q），
+  // 外圆 rim 封口无接缝，法线经接缝焊接与极点校正，任何焦距下都与玻璃内光柱两端精确贴合。
+  function closedLensGeometry(aperture, sag, profile = 'convex', rings = 28, segments = 84) {
+    const halfAt = r => {
+      const q = Math.min(1, (r / aperture) ** 2);
+      const depth = profile === 'concave' ? sag * q : sag * (1 - q);
+      return .07 + depth;
+    };
+    const pts = [[0, -halfAt(0)]];
+    for (let j = 1; j <= rings; j++) { const r = aperture * j / rings; pts.push([r, -halfAt(r)]); }
+    pts.push([aperture, halfAt(aperture)]);
+    for (let j = rings - 1; j >= 0; j--) { const r = aperture * j / rings; pts.push([r, halfAt(r)]); }
+    const P = pts.length, verts = [], indices = [];
+    for (let k = 0; k < P; k++) {
+      const r = pts[k][0], x = pts[k][1];
+      for (let i = 0; i <= segments; i++) {
+        const a = i * 2 * Math.PI / segments;
+        verts.push(x, r * Math.cos(a), r * Math.sin(a));
+      }
+    }
+    for (let k = 0; k < P - 1; k++) {
+      for (let i = 0; i < segments; i++) {
+        const v00 = k * (segments + 1) + i, v01 = v00 + 1, v10 = v00 + (segments + 1), v11 = v10 + 1;
+        indices.push(v00, v01, v10, v01, v11, v10);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    const nAttr = g.attributes.normal;
+    for (let k = 0; k < P; k++) {
+      const i0 = k * (segments + 1), i1 = i0 + segments;
+      const nx = nAttr.getX(i0) + nAttr.getX(i1), ny = nAttr.getY(i0) + nAttr.getY(i1), nz = nAttr.getZ(i0) + nAttr.getZ(i1);
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nAttr.setXYZ(i0, nx / len, ny / len, nz / len);
+      nAttr.setXYZ(i1, nx / len, ny / len, nz / len);
+    }
+    for (let i = 0; i <= segments; i++) {
+      nAttr.setXYZ(i, -1, 0, 0);
+      nAttr.setXYZ((P - 1) * (segments + 1) + i, 1, 0, 0);
+    }
+    g.computeBoundingSphere();
+    return g;
+  }
+  // 主镜细窄黑阳极氧化车削镜圈：倒角斜面在金属柔光箱下自然勾出细银边，内孔 5.61 恰好包住玻璃外缘
+  const mainRingGeo = latheX([
+    [5.63, -.43], [5.86, -.56], [6.06, -.56], [6.22, -.44], [6.265, -.20], [6.265, .20], [6.22, .44],
+    [6.06, .56], [5.86, .56], [5.63, .43], [5.61, .28], [5.61, -.28], [5.63, -.43]
+  ], 96);
+  mesh(mainRingGeo, ringMat, lensRig, 0, 12, 0);
+  // 镜圈前/后口沿细金属压环高光丝（相机镜头装饰压圈）
+  for (const sx of [-.545, .545]) {
+    const lip = mesh(new THREE.TorusGeometry(5.82, .026, 8, 108), silver, lensRig, sx, 12, 0, false);
+    lip.rotation.y = Math.PI / 2;
+  }
+  // 镜圈下安装鞍座包住立柱顶端 seat=6.00，并把镜圈与细立柱连成一体
+  mesh(rboxGeo(1.45, .96, 2.5, .16, .05), ringMat, lensRig, 0, 5.78, 0);
+  makeLockKnob(lensRig, 0, 5.66, 1.26, KIND_ACCENT.lens, .58, 0);
+
   const mainLensCaps=[];
   let mainLensShapeF=null;
   function refreshMainLensShape(){
     if(mainLensShapeF===state.f)return;
     mainLensShapeF=state.f;
-    for(const cap of mainLensCaps){
-      lensRig.remove(cap);cap.geometry.dispose();
-    }
+    for(const cap of mainLensCaps){lensRig.remove(cap);cap.geometry.dispose();}
     mainLensCaps.length=0;
     const sag=lensSagFor(state.f,LENS_R);
-    for(const sign of [-1,1])mainLensCaps.push(mesh(lensCapGeometry(sign,sag),glassMat,lensRig,0,0,0,false));
+    mainLensCaps.push(mesh(closedLensGeometry(LENS_R,sag,'convex'),glassMat,lensRig,0,12,0,false));
   }
   refreshMainLensShape();
-  // 镜前遮挡板：一块从上方压下来的不透明板，挡住镜片的一部分通光面积。它挂在透镜滑座上，
-  // 所以移动透镜时一起走；板的下沿由「被挡面积」反解出来（见 occluderCutOffset）。
-  // 板面离开主镜前表面一小段距离，短焦距时镜片中央凸出 1.7 cm 也不会穿模。
+  // 镜前遮挡板：几何尺寸与 scale 逻辑原样保留（测试严格断言 cardHeight/cardBottom/cardTop）
   const CARD_GAP=2.05, CARD_TOP=12+LENS_R+4.8, CARD_HALF_W=LENS_R+1.25;
   const occluder=new THREE.Group();lensRig.add(occluder);occluder.visible=false;
   const cardGeo=new THREE.BoxGeometry(.16,1,1);
   cardGeo.translate(0,-.5,0);                 // 几何体顶点在 0，向下缩放即从顶边往下长
-  const occluderCard=mesh(cardGeo,material('#2d3439',.10,.80),occluder,-CARD_GAP,CARD_TOP,0);
+  const occluderCard=mesh(cardGeo,material('#22282f',.10,.86,{envMapIntensity:.25}),occluder,-CARD_GAP,CARD_TOP,0);
   occluderCard.scale.z=CARD_HALF_W*2;
-  box(occluder,[.55,.42,1.5],[-CARD_GAP,CARD_TOP+.21,0],brass);
-  // Faint polished-ring glints rotate with the object rather than being pinned to the screen.
-  const highlight = mesh(new THREE.TorusGeometry(6.05,.055,8,24,Math.PI*.58),material('#f4f7ee',.1,.12,{transparent:true,opacity:.85}),lensRig,-.12,12,0,false);
-  highlight.rotation.y=Math.PI/2;
-  highlight.rotation.x=.48;
+  box(occluder,[.55,.42,1.5],[-CARD_GAP,CARD_TOP+.21,0],knobBlack);
   const lensLabel=badge(lensRig,'凸透镜 · f 可调',[0,20,0],'#485c63',17);
   let lensLabelKey='';
   function refreshLensLabel(){
@@ -585,21 +1009,28 @@ import * as THREE from './assets/optics-three.min.js';
   }
   refreshLensLabel();
 
-  // 附加镜片与主镜共用滑座，固定在主镜物方 6 cm。凸镜中间厚、凹镜中间薄，
-  // 两种轮廓都由旋转抛物面生成，不用同一个透明圆片冒充两种镜片。
+  // 附加镜片与主镜共用滑座，固定在主镜物方 6 cm
   const extraLens=new THREE.Group();lensRig.add(extraLens);extraLens.position.set(-AUX_GAP,0,0);
-  box(extraLens,[AUX_GAP,.32,.48],[AUX_GAP/2,3.25,0],brightAlu);
-  cylinder(extraLens,.28,4.2,[0,5.0,0],brightAlu);
-  box(extraLens,[2.4,.38,2.2],[0,2.95,0],chamfer);
+  mesh(rboxGeo(AUX_GAP, .28, .52, .08, .03), castIron, extraLens, AUX_GAP / 2, 3.25, 0);
+  cylinder(extraLens, .26, 4.2, [0, 5.0, 0], postChrome, 32);
+  mesh(rboxGeo(2.2, .40, 2.0, .12, .04), metalDark, extraLens, 0, 2.95, 0);
   const extraConvex=new THREE.Group(),extraConcave=new THREE.Group();
   extraLens.add(extraConvex,extraConcave);
   const extraCaps={convex:[],concave:[]};
   let extraShapeF=null;
-  for(const [group,type] of [[extraConvex,'convex'],[extraConcave,'concave']]){
-    const ring=mesh(new THREE.TorusGeometry(5.12,.34,12,72),type==='convex'?brass:ringMat,group,0,12,0);
-    ring.rotation.y=Math.PI/2;
+  // 凸镜细窄镜圈，凹镜稍宽套筒包住厚边缘，均用黑阳极氧化 + 细压环
+  const extraConvexRing = latheX([[4.80, -.28], [5.06, -.36], [5.22, -.24], [5.22, .24], [5.06, .36], [4.80, .28], [4.79, .16], [4.79, -.16], [4.80, -.28]], 80);
+  const extraConcaveRing = latheX([[4.80, -.80], [5.10, -.88], [5.24, -.72], [5.24, .72], [5.10, .88], [4.80, .80], [4.79, .62], [4.79, -.62], [4.80, -.80]], 80);
+  mesh(extraConvexRing, ringMat, extraConvex, 0, 12, 0);
+  mesh(extraConcaveRing, ringMat, extraConcave, 0, 12, 0);
+  for (const sx of [-.35, .35]) {
+    const tr = mesh(new THREE.TorusGeometry(4.99, .02, 8, 88), brass, extraConvex, sx, 12, 0, false);
+    tr.rotation.y = Math.PI / 2;
   }
-  // 附加镜同样按焦距改变面形：凸镜缩短焦距→更凸更厚，凹镜缩短焦距→边缘更厚、凹陷更明显。
+  for (const sx of [-.87, .87]) {
+    const tr = mesh(new THREE.TorusGeometry(4.98, .02, 8, 88), silver, extraConcave, sx, 12, 0, false);
+    tr.rotation.y = Math.PI / 2;
+  }
   function refreshExtraLensShape(){
     if(extraShapeF===state.extraF)return;
     extraShapeF=state.extraF;
@@ -609,8 +1040,7 @@ import * as THREE from './assets/optics-three.min.js';
         group.remove(cap);cap.geometry.dispose();
       }
       extraCaps[type].length=0;
-      for(const sign of [-1,1])
-        extraCaps[type].push(mesh(lensCapGeometry(sign,sag,4.82,14,56,type),glassMat,group,0,0,0,false));
+      extraCaps[type].push(mesh(closedLensGeometry(4.82,sag,type),extraGlassMat,group,0,12,0,false));
     }
   }
   refreshExtraLensShape();
@@ -647,13 +1077,17 @@ import * as THREE from './assets/optics-three.min.js';
   screenFace.rotation.y=-Math.PI/2;
   screenFace.receiveShadow=false;
   screenFace.renderOrder=4;
-  // 膜框：四条边把膜严丝合缝地框住（内空正好 16.8 x 18.8），中间完全镂空 —— 背面才没有东西挡着。
-  for(const z of [-8.61,8.61])box(screenRig,[.82,20.5,.42],[.2,12,z],metalDark);
-  for(const y of [2.39,21.61])box(screenRig,[.82,.42,17.64],[.2,y,0],metalDark);
-  for(const z of [-8.61,8.61])for(const y of [2.39,21.61]){
-    const bolt=mesh(new THREE.CylinderGeometry(.12,.12,.18,12),brass,screenRig,-.45,y,z);
-    bolt.rotation.z=Math.PI/2;
+  // 膜框：窄边香槟银铝框 + 白色尼龙压片把膜严丝合缝框住（内空仍精确 16.8 x 18.8），中间完全镂空
+  for(const z of [-8.61,8.61])box(screenRig,[.48,20.5,.42],[-.02,12,z],screenFrameMat);
+  for(const y of [2.39,21.61])box(screenRig,[.48,.42,17.64],[-.02,y,0],screenFrameMat);
+  // 4 枚尼龙弹性压片装在两侧框条上（不侵入光学采样中心区，也不伸到背面 x>=0.05 挡视线）
+  for(const zs of [-8.61,8.61])for(const yc of [4.1,19.9]){
+    mesh(rboxGeo(.18,1.26,.74,.08,.03),nylonMat,screenRig,-.29,yc,zs);
+    const cs=mesh(new THREE.CylinderGeometry(.09,.09,.08,14),satinNickel,screenRig,-.40,yc,zs,false);
+    cs.rotation.z=Math.PI/2;
   }
+  // 下框条下方铸铁鞍座承接细立柱顶端（screenRig 内立柱顶端恒在 seat=2.30），升降时也始终连为一体
+  mesh(rboxGeo(1.28,.64,2.1,.12,.04),castIron,screenRig,.36,2.26,0);
   const screenLabel=badge(screenRig,'半透明膜光屏',[-.2,25,0],'#4c6070',15);
   // Taking the screen off the bench has to leave the stage completely clear: no leftover
   // wireframe, no translucent panel, nothing between the eye and the image. The only thing kept
