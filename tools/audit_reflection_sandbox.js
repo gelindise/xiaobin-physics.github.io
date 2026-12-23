@@ -329,13 +329,13 @@ async function runBrowserAssertions(baseUrl) {
       const m = window.__sandbox.state.items.find(i => i.type === 'mirror');
       return { count: window.__sandbox.state.items.length, mirrorPos: m ? { x: m.x, z: m.z } : null };
     });
-    assert(afterLibDrag.count === 2 && afterLibDrag.mirrorPos, 'Mirror added via catalog drag: ' + JSON.stringify(afterLibDrag));
+    assert(afterLibDrag.count === 1 && afterLibDrag.mirrorPos, 'Mirror added via catalog drag onto 0-item empty bench: ' + JSON.stringify(afterLibDrag));
     assert(Math.hypot(afterLibDrag.mirrorPos.x - 120, afterLibDrag.mirrorPos.z - (-80)) < 45, 'dropped near target world point');
 
     await page.evaluate(() => document.querySelector('#undoBtn').click());
     await page.evaluate(() => window.__sandbox.setPaused(true));
     const afterUndo = await page.evaluate(() => window.__sandbox.state.items.length);
-    assert.strictEqual(afterUndo, 1, 'Undo restores 1 item');
+    assert.strictEqual(afterUndo, 0, 'Undo restores blank 0-item bench');
     console.log('PASS [沙盒] 真实鼠标从器材栏拖入平面镜 + 撤销恢复正常');
 
     // 多器材接力联动 + 三维像素非空
@@ -361,6 +361,32 @@ async function runBrowserAssertions(baseUrl) {
     assert(relay.lit > 5000 && relay.green > 40, '3D canvas renders bright instrument pixels and green beam pixels: ' + JSON.stringify(relay));
     console.log('PASS [沙盒] 多器材接力主屏焦点精确汇聚 + 三维像素非空且含绿色光束像素');
 
+    // 三处体验修复回归：默认空白 0 件、顶栏 Logo 不溢出、全屏只留器材栏+画布
+    const triFix = await page.evaluate(async () => {
+      const sb = window.__sandbox;
+      sb.preset('空实验台');
+      sb.setPaused(true);
+      const logoR = document.querySelector('header.bin-topbar img').getBoundingClientRect();
+      const defaultItems = sb.state.items.length;
+      const defaultPreset = sb.state.activePreset;
+      sb.enterFullscreen();
+      await new Promise(r => setTimeout(r, 150));
+      const vis = sel => getComputedStyle(document.querySelector(sel)).display !== 'none';
+      const fsState = {
+        isFs: sb.isFullscreen(),
+        libVis: vis('.lib-panel'), stageVis: vis('#stageCol'),
+        sideHidden: !vis('.side-panel'), headHidden: !vis('.bench-head'), barHidden: !vis('header.bin-topbar')
+      };
+      sb.exitFullscreen();
+      return { logoH: logoR.height, logoW: logoR.width, defaultItems, defaultPreset, fsState, exitOk: !sb.isFullscreen() };
+    });
+    assert(triFix.logoH <= 40 && triFix.logoW <= 240, 'topbar logo constrained: ' + JSON.stringify(triFix));
+    assert(triFix.defaultItems === 0 && triFix.defaultPreset === '空实验台', 'default bench must be blank: ' + JSON.stringify(triFix));
+    assert(triFix.fsState.isFs && triFix.fsState.libVis && triFix.fsState.stageVis &&
+      triFix.fsState.sideHidden && triFix.fsState.headHidden && triFix.fsState.barHidden && triFix.exitOk,
+      'fullscreen only lib+stage: ' + JSON.stringify(triFix));
+    console.log('PASS [沙盒三修复] 默认 0 件空实验台、Logo 尺寸受控、全屏仅器材栏+画布且可退出');
+
     // 手机端
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
     await new Promise(r => setTimeout(r, 900));
@@ -377,6 +403,10 @@ async function runBrowserAssertions(baseUrl) {
 
 (async () => {
   runPhysicsAssertions();
+  if (process.argv.includes('--physics-only')) {
+    console.log('\n✅ 纯物理内核 7 项断言全部通过（--physics-only）');
+    return;
+  }
   const server = await startStaticServer();
   const port = server.address().port;
   const baseUrl = `http://127.0.0.1:${port}`;
