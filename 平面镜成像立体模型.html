@@ -145,6 +145,9 @@
             box-shadow: 0 0 0 3px rgba(52, 211, 153, .14), 0 0 18px rgba(52, 211, 153, .3);
         }
         .lab3d-stage .stage-record.ready .cnt { background: rgba(52, 211, 153, .32); color: #ecfdf5; }
+        @media (min-width: 960px) {
+          .lab3d-stage .stage-bar { right: 184px; }
+        }
         .lab3d-stage .stage-help {
             min-width: 0; pointer-events: none;
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1419,6 +1422,16 @@
       let frameBoxes = [];
       // 标签盒的几何：锚点 → 实际画出来的矩形。label() 和避让算法【共用这一个】——
       // 各写一套的话，避让算的是 A 位置、画出来的是 B 位置，等于没避。
+      function rrPath(x, y, w, h, r) {
+        r = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
       function labelBox(p, text, size, align) {
         ctx.font = '600 ' + size + 'px Inter, "Microsoft YaHei", sans-serif';
         const wpx = ctx.measureText(text).width;
@@ -1445,7 +1458,9 @@
         const b = labelBox(p, text, size, align);
         const x = align === 'left' ? b.x + pad : align === 'right' ? b.x + wpx + pad : b.cx;
         ctx.fillStyle = 'rgba(2,6,23,.74)';
-        ctx.fillRect(b.x, b.y, b.w, b.h);
+        rrPath(b.x, b.y, b.w, b.h, 4);
+        ctx.fillStyle = 'rgba(24,27,32,.85)'; ctx.fill();
+        ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.stroke();
         ctx.fillStyle = color;
         ctx.fillText(text, x, b.cy);
         frameBoxes.push(b);
@@ -1517,13 +1532,13 @@
        * 场景绘制
        * ============================================================ */
       function drawBackdrop(w, h) {
-        const g = ctx.createRadialGradient(w * 0.5, h * 0.14, 10, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
-        g.addColorStop(0, '#0b2036');
-        g.addColorStop(0.55, '#061423');
-        g.addColorStop(1, '#020a14');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, w, h);
-      }
+  const g = ctx.createRadialGradient(w * 0.46, h * 0.24, 20, w * 0.5, h * 0.52, Math.max(w, h) * 0.78);
+  g.addColorStop(0, '#2e3033');
+  g.addColorStop(0.52, '#222426');
+  g.addColorStop(1, '#151618');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+}
 
       const rectPts = (x0, z0, x1, z1, y, q) => [
         project([x0, y, z0], q), project([x1, y, z0], q),
@@ -1532,66 +1547,325 @@
 
       // 桌面 + 白纸 + 方格 + 刻度尺 + 位置环 + 记录点。全都在 y=0 平面上，
       // 永远最先画（场景里没有低于桌面的东西），不必参与深度排序。
-      function drawTable(q) {
-        poly(rectPts(-TABLE_W, -TABLE_D, TABLE_W, TABLE_D, 0, q),
-             'rgba(19,29,44,.97)', 'rgba(125,211,252,.26)', 1.4);
-
-        // 白纸：实验是在白纸上做的，纸上还要画点、连线。
-        // 亮度压到 .40：再亮就成了一块发光的板，把玻璃板和蜡烛全压下去，暗色主题里也不好看。
-        poly(rectPts(-PT_W, -PT_D, PT_W, PT_D, 0.004, q),
-             'rgba(203,216,230,.40)', 'rgba(148,178,200,.55)', 1.2);
-        // 方格（每 5 cm 一条），既是尺子也是「像与物对称」的参照
-        for (let x = -PT_W + 0.5; x < PT_W; x += 0.5) {
-          line([project([x, 0.005, -PT_D], q), project([x, 0.005, PT_D], q)], 'rgba(125,160,190,.34)', 1);
-        }
-        for (let z = -PT_D + 0.5; z < PT_D; z += 0.5) {
-          line([project([-PT_W, 0.005, z], q), project([PT_W, 0.005, z], q)], 'rgba(125,160,190,.34)', 1);
-        }
-        // 器材区：白纸右侧那块空地，没点燃的 B 和光屏一开始摆在这里。
-        // 画出来是为了让「器材搁在台子右边、要自己拿过来」这件事在画面里说得清——
-        // 不画的话两个物件孤零零杵在右边，看不出它们是「还没放进实验」的。
-        const stg = [
-          project([STAGE.x0, 0.006, STAGE.z0], q), project([STAGE.x1, 0.006, STAGE.z0], q),
-          project([STAGE.x1, 0.006, STAGE.z1], q), project([STAGE.x0, 0.006, STAGE.z1], q)
-        ];
-        // 【颜色别调太淡】默认视角是斜俯视，纸面本身就有渐变，0.055 的填充和 0.32 的虚线
-        // 在默认视角下几乎看不见（俯视图里才清楚）。加浓一点，任何视角都能看出这是「一块区域」。
-        // 【名字不在这里画】区域名要挑一个不压住别的位置，得等本帧所有标签都画完
-        // （见 render 末尾的 drawStageLabel）——在这里画的话它是最早的一个，
-        // 谁压住谁全凭运气，390px 窄屏上实测被「光屏」压掉 14%。
-        poly(stg, 'rgba(34,211,238,.085)', null, 0);
-        line(stg.concat([stg[0]]), 'rgba(103,232,249,.52)', 1.4, [7, 5]);
-
-        // 玻璃板与纸面的交线（白纸上的「镜面线」，量距离的基准）。
-        // 【它不随倾角变】板是绕这条线倾倒的，所以交线永远是 z = gz 那条横线。
-        line([project([state.gx - state.gw - 0.18, 0.007, state.gz], q),
-              project([state.gx + state.gw + 0.18, 0.007, state.gz], q)],
-             'rgba(56,189,248,.72)', 2);
-
-        if (state.showRuler) drawRuler(q);
-        // 位置环：蜡烛 / 像 / 光屏 落在白纸上的位置。实验里本来就要在纸上标出这些点。
-        // 【测量模式里全部不画】这些圈就是「答案」——物点和像点该在哪儿，
-        // 一眼就看见了，那还叫什么「自己找像、自己标点」。测量模式下让学生自己点。
-        if (!state.meas.on) {
-          ring(state.ax, state.az, 0.20, 'rgba(248,113,113,.85)', null, q);
-          if (!state.onlyFront) {
-            ring(state.bx, state.bz, 0.20, 'rgba(74,222,128,.85)', null, q);
-            if (state.showGhost) {
-              const im = imagePos();
-              ring(im.x, im.z, 0.20, 'rgba(103,232,249,.75)', [4, 4], q);
-              // 像被镜面「抬」到桌面上方（倾角为正）或「压」到桌面以下（倾角为负）之后，
-              // 从纸上的像位拉一条细虚线连到像的底面——不画的话，纸上的圈和离开桌面的像
-              // 看上去像两件互不相干的东西。两个方向都要画（原来只画了抬起来那一种）。
-              if (Math.abs(im.y) > 0.01) {
-                line([project([im.x, 0.009, im.z], q), project([im.x, im.y, im.z], q)],
-                     'rgba(103,232,249,.40)', 1.1, [3, 4]);
-              }
-            }
-            ring(state.sx, state.sz, 0.26, 'rgba(226,232,240,.55)', [3, 5], q);
+      /* ================= 实物外观工厂：光影、接触软影、实体面排序 ================= */
+      function groundShadow(cx, cz, rx, rz, alpha, q) {
+        for (let i = 0; i < 5; i++) {
+          const f = 1 - i * 0.165;
+          const pts = [];
+          for (let k = 0; k < 28; k++) {
+            const a = k / 28 * PI2;
+            pts.push(project([cx + Math.cos(a) * rx * f, 0.0055, cz + Math.sin(a) * rz * f], q));
           }
+          poly(pts, 'rgba(15,17,18,' + (alpha * (0.17 + i * 0.085)).toFixed(4) + ')', null, 0);
         }
-        if (state.showMarks && !state.meas.on) drawMarks(q);
       }
+      function seamShadow(x0, z0, x1, z1, width, alpha, q) {
+        const p0 = project([x0, 0.008, z0], q), p1 = project([x1, 0.008, z1], q);
+        const ws = [width, width * 0.58, width * 0.30, 1.3];
+        const as = [0.045, 0.08, 0.13, 0.28];
+        for (let i = 0; i < 4; i++) {
+          line([p0, p1], 'rgba(22,30,24,' + (as[i] * alpha).toFixed(4) + ')', ws[i]);
+        }
+      }
+      function drawSolidFaces(list, q) {
+        const arr = [];
+        for (const it of list) {
+          let cx = 0, cy = 0, cz = 0;
+          for (const v of it.p) { cx += v[0]; cy += v[1]; cz += v[2]; }
+          const n = it.p.length;
+          arr.push({ p: it.p.map(v => project(v, q)), d: project([cx / n, cy / n, cz / n], q).z,
+                     fill: it.fill, stroke: it.stroke, lw: it.lw });
+        }
+        arr.sort((a, b) => b.d - a.d);
+        for (const it of arr) poly(it.p, it.fill, it.stroke, it.lw || 0);
+      }
+      function boxFaces(cx, y0, cz, hx, hy, hz, colors) {
+        // 六面体（供光屏底座/灯箱使用）：y 从 y0 到 y0+2*hy
+        const y1 = y0 + 2 * hy;
+        const P = (dx, y, dz) => [cx + dx * hx, y, cz + dz * hz];
+        const faces = [
+          { p: [P(-1, y1, -1), P(1, y1, -1), P(1, y1, 1), P(-1, y1, 1)], fill: colors.top, stroke: colors.edge, lw: 0.8 },
+          { p: [P(-1, y0, 1), P(1, y0, 1), P(1, y1, 1), P(-1, y1, 1)], fill: colors.front, stroke: colors.edge, lw: 0.8 },
+          { p: [P(1, y0, -1), P(-1, y0, -1), P(-1, y1, -1), P(1, y1, -1)], fill: colors.back, stroke: colors.edge, lw: 0.8 },
+          { p: [P(-1, y0, -1), P(-1, y0, 1), P(-1, y1, 1), P(-1, y1, -1)], fill: colors.left, stroke: colors.edge, lw: 0.8 },
+          { p: [P(1, y0, 1), P(1, y0, -1), P(1, y1, -1), P(1, y1, 1)], fill: colors.right, stroke: colors.edge, lw: 0.8 }
+        ];
+        return faces;
+      }
+
+      // 桌面文具陈设：磨砂透明三角尺 + 六角黄杆铅笔（平放在器材区空地，纯静态地面层，不遮挡任何可拖器材）
+      function drawDeskTools(q) {
+        // —— 透明三角尺（45° 直角等腰，内孔镂空，刻度沿两条直角边）——
+        const tO = [[2.36, 0.012, 0.08], [1.52, 0.012, 0.08], [2.36, 0.012, 0.92]];
+        const tc = [2.08, 0.36];
+        const tI = tO.map(p => [p[0] + (tc[0] - p[0]) * 0.44, 0.012, p[2] + (tc[1] - p[2]) * 0.44]);
+        groundShadow(2.04, 0.42, 0.50, 0.44, 0.16, q);
+        const po = tO.map(p => project(p, q)), pi = tI.map(p => project(p, q));
+        ctx.save();
+        ctx.beginPath();
+        po.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+        ctx.closePath();
+        pi.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(166,184,192,.36)';
+        ctx.fill('evenodd');
+        ctx.lineWidth = 1.1; ctx.strokeStyle = 'rgba(248,252,253,.82)';
+        ctx.stroke();
+        ctx.restore();
+        // 内孔一圈较实描边（亚克力倒角）
+        line(pi.concat([pi[0]]), 'rgba(226,238,242,.78)', 1.2);
+        line(po.concat([po[0]]), 'rgba(64,78,86,.42)', 1);
+        // 刻度线（沿 z 向直角边与 x 向直角边）
+        for (let i = 1; i < 10; i++) {
+          const f = i / 10;
+          const major = i % 5 === 0;
+          const L1 = major ? 0.085 : 0.048;
+          // x 向边（从直角顶点 (2.36, 0.08) 往 -x）
+          const xA = 2.36 - f * 0.84;
+          line([project([xA, 0.014, 0.08], q), project([xA, 0.014, 0.08 + L1], q)],
+               'rgba(40,52,58,' + (major ? '.72' : '.45') + ')', major ? 1.0 : 0.8);
+          // z 向边（从 (2.36, 0.08) 往 +z）
+          const zB = 0.08 + f * 0.84;
+          line([project([2.36, 0.014, zB], q), project([2.36 - L1, 0.014, zB], q)],
+               'rgba(40,52,58,' + (major ? '.72' : '.45') + ')', major ? 1.0 : 0.8);
+        }
+
+        // —— 六角黄杆铅笔（橡皮 + 金属箍 + 六棱笔杆 + 削尖木锥 + 石墨尖）——
+        const ax0 = 1.42, az0 = 1.34, ax1 = 2.48, az1 = 1.08;
+        const dx = ax1 - ax0, dz = az1 - az0, L = Math.hypot(dx, dz);
+        const ux = dx / L, uz = dz / L;               // 轴向（橡皮 → 笔尖）
+        const vx = -uz, vz = ux;                      // 横向
+        const rPen = 0.038, yc = 0.036;
+        const base = (u, side, up) => {
+          const along = u * L;
+          return [ax0 + ux * along + vx * side, yc + up, az0 + uz * along + vz * side];
+        };
+        // 地面接触影（沿轴多段柔影）
+        for (let i = 0; i <= 8; i++) {
+          const u = i / 8;
+          groundShadow(ax0 + dx * u + 0.025, az0 + dz * u + 0.022, 0.075, 0.075, 0.22, q);
+        }
+        // 六角截面 6 个角：0..5，绕轴向旋转（θ = k*60°）
+        const hex = k => {
+          const a = k / 6 * PI2 + Math.PI / 6;
+          return { s: Math.cos(a) * rPen, h: Math.sin(a) * rPen, nx: vx * Math.cos(a), ny: Math.sin(a), nz: vz * Math.cos(a) };
+        };
+        const light = [-0.42, 0.86, 0.30];
+        const nlOf = (nx, ny, nz) => {
+          const l = Math.hypot(nx, ny, nz);
+          return (nx * light[0] + ny * light[1] + nz * light[2]) / (l * Math.hypot(light[0], light[1], light[2]));
+        };
+        const seg3D = (uA, uB, colFn) => {
+          const faces = [];
+          for (let k = 0; k < 6; k++) {
+            const k2 = (k + 1) % 6, A = hex(k), B = hex(k2);
+            const nx = (A.nx + B.nx) * 0.5, ny = (A.ny + B.ny) * 0.5, nz = (A.nz + B.nz) * 0.5;
+            const nl = nlOf(nx, ny, nz);
+            faces.push({
+              p: [base(uA, A.s, A.h), base(uB, A.s, A.h), base(uB, B.s, B.h), base(uA, B.s, B.h)],
+              fill: colFn(nl, k), stroke: null, lw: 0
+            });
+          }
+          return faces;
+        };
+        const cones = (uA, uB, rScaleEnd, colFn) => {
+          const faces = [];
+          for (let k = 0; k < 6; k++) {
+            const k2 = (k + 1) % 6, A = hex(k), B = hex(k2);
+            const nx = (A.nx + B.nx) * 0.5, ny = (A.ny + B.ny) * 0.5, nz = (A.nz + B.nz) * 0.5;
+            const nl = nlOf(nx, ny, nz);
+            faces.push({
+              p: [base(uA, A.s, A.h), base(uA, B.s, B.h), base(uB, B.s * rScaleEnd, B.h * rScaleEnd),
+                  base(uB, A.s * rScaleEnd, A.h * rScaleEnd)],
+              fill: colFn(nl), stroke: null, lw: 0
+            });
+          }
+          return faces;
+        };
+        const greyHex = (nl, baseL) => {
+          const v = Math.round(baseL + 42 * nl);
+          return 'rgb(' + v + ',' + (v + 3) + ',' + (v + 6) + ')';
+        };
+        // 先画笔尖木锥与石墨（远离橡皮端，可能被笔杆端面遮挡顺序由面深度排序统一处理）
+        drawSolidFaces(cones(0.80, 0.955, 0.24, nl => {
+          const v = Math.round(206 + 36 * nl);
+          return 'rgb(' + v + ',' + Math.round(v * 0.79) + ',' + Math.round(v * 0.58) + ')';
+        }), q);
+        drawSolidFaces(cones(0.955, 1.0, 0.0, nl => greyHex(nl * 0.4, 42)), q);
+        drawSolidFaces(seg3D(0.135, 0.80, nl => {
+          const l = Math.max(36, Math.min(76, 58 + nl * 20));
+          return 'hsl(43, 92%, ' + l.toFixed(1) + '%)';
+        }), q);
+        drawSolidFaces(seg3D(0.075, 0.135, nl => greyHex(nl, 178)), q);
+        drawSolidFaces(seg3D(0.0, 0.075, nl => {
+          const v = Math.round(210 + 32 * nl);
+          return 'rgb(' + v + ',' + Math.round(v * 0.66) + ',' + Math.round(v * 0.66) + ')';
+        }), q);
+        // 金属箍两道压槽细环 + 笔杆清漆高光棱线
+        for (const u of [0.088, 0.122]) {
+          const p1 = project(base(u, hex(0).s, hex(0).h), q), p2 = project(base(u, hex(1).s, hex(1).h), q);
+          line([p1, p2], 'rgba(90,98,106,.55)', 1);
+        }
+        line([project(base(0.15, hex(0).s, hex(0).h), q), project(base(0.79, hex(0).s, hex(0).h), q)],
+             'rgba(255,244,190,.55)', 1);
+      }
+      function drawTable(q) {
+  const TP = rectPts(-TABLE_W, -TABLE_D, TABLE_W, TABLE_D, 0, q);
+  const TB = rectPts(-TABLE_W, -TABLE_D, TABLE_W, TABLE_D, -0.11, q);
+  // 工作台厚度侧面（近侧两条边画侧面，增加厚实台垫感）
+  const sides = [[0, 1], [1, 2], [2, 3], [3, 0]];
+  for (const [i, j] of sides) {
+    const p0 = TP[i], p1 = TP[j];
+    // 外法线朝向相机的判断
+    const w0 = [[-TABLE_W, 0, -TABLE_D], [TABLE_W, 0, -TABLE_D], [TABLE_W, 0, TABLE_D], [-TABLE_W, 0, TABLE_D]][i];
+    const w1 = [[-TABLE_W, 0, -TABLE_D], [TABLE_W, 0, -TABLE_D], [TABLE_W, 0, TABLE_D], [-TABLE_W, 0, TABLE_D]][j];
+    const mx = (w0[0] + w1[0]) * 0.5, mz = (w0[2] + w1[2]) * 0.5;
+    const nx = mz !== 0 && Math.abs(w0[2]) === Math.abs(w1[2]) && w0[2] === w1[2] ? 0 : (w0[0] === w1[0] ? Math.sign(w0[0]) : 0);
+    const nz = w0[2] === w1[2] ? Math.sign(w0[2]) : 0;
+    const vx = q.eye[0] - mx, vz = q.eye[2] - mz;
+    if (nx * vx + nz * vz > 0) {
+      poly([p0, p1, TB[j], TB[i]], nz !== 0 ? 'rgba(24,26,28,.98)' : 'rgba(31,33,36,.98)', 'rgba(255,255,255,.06)', 1);
+    }
+  }
+  const gt = ctx.createLinearGradient(TP[0].x, TP[0].y, TP[2].x, TP[2].y);
+  gt.addColorStop(0, '#3c3f43');
+  gt.addColorStop(0.5, '#313438');
+  gt.addColorStop(1, '#282a2e');
+  poly(TP, gt, 'rgba(12,13,15,.85)', 1.5);
+  // 桌面细网格（参考站深炭灰桌面上的浅灰细格，极淡、不抢戏）
+  ctx.save();
+  ctx.beginPath();
+  TP.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+  ctx.closePath();
+  ctx.clip();
+  for (let x = -TABLE_W; x <= TABLE_W + 1e-6; x += 0.5) {
+    line([project([x, 0.001, -TABLE_D], q), project([x, 0.001, TABLE_D], q)], 'rgba(232,236,240,.048)', 0.8);
+  }
+  for (let z = -TABLE_D; z <= TABLE_D + 1e-6; z += 0.5) {
+    line([project([-TABLE_W, 0.001, z], q), project([TABLE_W, 0.001, z], q)], 'rgba(232,236,240,.048)', 0.8);
+  }
+  ctx.restore();
+
+  // —— 白纸：实色暖米白厚卡坐标纸，纸边有厚度、桌上有柔和外投影 ——
+  for (let k = 0; k < 3; k++) {
+    const e = 0.06 - k * 0.02;
+    poly(rectPts(-PT_W - e, -PT_D - e, PT_W + e, PT_D + e, 0.003, q),
+         'rgba(12,13,14,' + (0.07 + k * 0.04) + ')', null, 0);
+  }
+  const PP = rectPts(-PT_W, -PT_D, PT_W, PT_D, 0.004, q);
+  const PB = rectPts(-PT_W, -PT_D, PT_W, PT_D, -0.016, q);
+  for (const [i, j] of [[0, 1], [1, 2], [2, 3], [3, 0]]) {
+    const w0 = [[-PT_W, 0, -PT_D], [PT_W, 0, -PT_D], [PT_W, 0, PT_D], [-PT_W, 0, PT_D]][i];
+    const w1 = [[-PT_W, 0, -PT_D], [PT_W, 0, -PT_D], [PT_W, 0, PT_D], [-PT_W, 0, PT_D]][j];
+    const mx = (w0[0] + w1[0]) * 0.5, mz = (w0[2] + w1[2]) * 0.5;
+    const nx = w0[0] === w1[0] ? Math.sign(w0[0]) : 0;
+    const nz = w0[2] === w1[2] ? Math.sign(w0[2]) : 0;
+    if (nx * (q.eye[0] - mx) + nz * (q.eye[2] - mz) > 0) {
+      poly([PP[i], PP[j], PB[j], PB[i]], nz !== 0 ? '#c8c3b8' : '#d5d1c7', 'rgba(120,114,104,.4)', 0.6);
+    }
+  }
+  const pg = ctx.createLinearGradient(PP[0].x, PP[0].y, PP[2].x, PP[2].y);
+  pg.addColorStop(0, '#f0ede6');
+  pg.addColorStop(0.55, '#e8e5de');
+  pg.addColorStop(1, '#dad7cf');
+  poly(PP, pg, 'rgba(150,144,134,.55)', 1.1);
+
+  // 白边与三级方格（学参考站 10.5 mm 白边 + 三级网格 + 防摩尔纹线宽自适应）
+  const M = 0.17;
+  const gx0 = -PT_W + M, gx1 = PT_W - M, gz0 = -PT_D + M, gz1 = PT_D - M;
+  const G0 = [project([gx0, 0.006, gz0], q), project([gx1, 0.006, gz0], q),
+              project([gx1, 0.006, gz1], q), project([gx0, 0.006, gz1], q)];
+  ctx.save();
+  ctx.beginPath();
+  G0.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+  ctx.closePath();
+  ctx.clip();
+  const stepPx = st => {
+    const a = project([0, 0.006, 0], q), b = project([st, 0.006, 0], q), c = project([0, 0.006, st], q);
+    return Math.min(Math.hypot(b.x - a.x, b.y - a.y), Math.hypot(c.x - a.x, c.y - a.y));
+  };
+  // 0.05（5 mm）细格：屏幕间距足够时才显现，防止糊成灰片
+  const p5 = stepPx(0.05);
+  if (p5 >= 5.0) {
+    const a5 = Math.min(0.28, 0.28 * (p5 - 4.6) / 3.0);
+    for (let x = Math.ceil(gx0 / 0.05) * 0.05; x <= gx1; x += 0.05) {
+      line([project([x, 0.006, gz0], q), project([x, 0.006, gz1], q)], 'rgba(176,142,146,' + a5.toFixed(3) + ')', 0.7);
+    }
+    for (let z = Math.ceil(gz0 / 0.05) * 0.05; z <= gz1; z += 0.05) {
+      line([project([gx0, 0.006, z], q), project([gx1, 0.006, z], q)], 'rgba(176,142,146,' + a5.toFixed(3) + ')', 0.7);
+    }
+  }
+  // 0.10（1 cm）中格
+  const p10 = stepPx(0.10);
+  if (p10 >= 4.2) {
+    for (let x = Math.ceil(gx0 / 0.1) * 0.1; x <= gx1 + 1e-6; x += 0.1) {
+      if (Math.abs(x * 10 - Math.round(x * 10)) < 1e-4 && Math.abs(Math.round(x * 10) % 5) === 0) continue;
+      line([project([x, 0.0065, gz0], q), project([x, 0.0065, gz1], q)], 'rgba(168,132,136,.30)', 0.85);
+    }
+    for (let z = Math.ceil(gz0 / 0.1) * 0.1; z <= gz1 + 1e-6; z += 0.1) {
+      if (Math.abs(z * 10 - Math.round(z * 10)) < 1e-4 && Math.abs(Math.round(z * 10) % 5) === 0) continue;
+      line([project([gx0, 0.0065, z], q), project([gx1, 0.0065, z], q)], 'rgba(168,132,136,.30)', 0.85);
+    }
+  }
+  // 0.50（5 cm）大格
+  for (let x = Math.ceil(gx0 / 0.5) * 0.5; x <= gx1 + 1e-6; x += 0.5) {
+    line([project([x, 0.007, gz0], q), project([x, 0.007, gz1], q)], 'rgba(154,114,120,.46)', 1.05);
+  }
+  for (let z = Math.ceil(gz0 / 0.5) * 0.5; z <= gz1 + 1e-6; z += 0.5) {
+    line([project([gx0, 0.007, z], q), project([gx1, 0.007, z], q)], 'rgba(154,114,120,.46)', 1.05);
+  }
+  ctx.restore();
+  // 外圈砖红框线（参考站实测色 rgb(176,68,67)）
+  line(G0.concat([G0[0]]), 'rgba(176,68,67,.88)', 1.5);
+
+  // 器材区：白纸右侧放待取器材的空地
+  const stg = [
+    project([STAGE.x0, 0.008, STAGE.z0], q), project([STAGE.x1, 0.008, STAGE.z0], q),
+    project([STAGE.x1, 0.008, STAGE.z1], q), project([STAGE.x0, 0.008, STAGE.z1], q)
+  ];
+  poly(stg, 'rgba(13,148,136,.065)', null, 0);
+  line(stg.concat([stg[0]]), 'rgba(13,148,136,.56)', 1.4, [7, 5]);
+
+  // —— 器材接触软影与玻璃底边接触影缝（只给实物画，不随 showGhost 变，保证差分干净）——
+  if (!state.onlyFront) groundShadow(state.ax, state.az, 0.23, 0.23, 0.34, q);
+  if (!state.onlyBack) {
+    groundShadow(state.bx, state.bz, 0.23, 0.23, 0.34, q);
+    if (!state.meas.on) groundShadow(state.sx, state.sz, SCR_W * 1.06, 0.20, 0.34, q);
+  }
+  for (const ss of [-1, 1]) {
+    for (const nvOff of [0.24, -state.thk - 0.24]) {
+      const w = mp(ss * state.gw, 0, nvOff);
+      groundShadow(w[0], w[2], 0.19, 0.28, 0.26, q);
+    }
+  }
+  seamShadow(state.gx - state.gw, state.gz, state.gx + state.gw, state.gz, 7.5, 1, q);
+
+  // 桌面文具（三角尺、铅笔）画在地面层，所有 3D 器材都在它们之后画，不会被挡住
+  drawDeskTools(q);
+
+  // 玻璃板与纸面的交线（白纸上的镜面线，量距离的基准）
+  line([project([state.gx - state.gw - 0.18, 0.009, state.gz], q),
+        project([state.gx + state.gw + 0.18, 0.009, state.gz], q)],
+       'rgba(14,116,144,.78)', 2);
+
+  if (state.showRuler) drawRuler(q);
+  if (!state.meas.on) {
+    ring(state.ax, state.az, 0.20, 'rgba(220,38,38,.88)', null, q);
+    if (!state.onlyFront) {
+      ring(state.bx, state.bz, 0.20, 'rgba(22,163,74,.90)', null, q);
+      if (state.showGhost) {
+        const im = imagePos();
+        ring(im.x, im.z, 0.20, 'rgba(8,145,178,.90)', [4, 4], q);
+        if (Math.abs(im.y) > 0.01) {
+          line([project([im.x, 0.009, im.z], q), project([im.x, im.y, im.z], q)],
+               'rgba(8,145,178,.45)', 1.2, [3, 4]);
+        }
+      }
+      ring(state.sx, state.sz, 0.26, 'rgba(71,85,105,.72)', [3, 5], q);
+    }
+  }
+  if (state.showMarks && !state.meas.on) drawMarks(q);
+}
       // 器材区那块地儿的名字。画在【最后】（render 末尾调用）：这时候 frameBoxes 里
       // 已经有本帧所有标签了，可以挑一个不打架的落点。两个候选是区域的近边和远边——
       // 一条竖带的两端，总有一头是空的。（390px 窄屏上「器材区」曾被「光屏」压掉 14%。）
@@ -1653,9 +1927,9 @@
         ctx.beginPath();
         pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
         ctx.closePath();
-        ctx.fillStyle = 'rgba(34,211,238,.15)';
+        ctx.fillStyle = 'rgba(251,191,36,.20)';
         ctx.fill();
-        ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(103,232,249,.88)';
+        ctx.lineWidth = 2.2; ctx.strokeStyle = 'rgba(217,119,6,.95)';
         ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
         ctx.restore();
       }
@@ -1669,44 +1943,44 @@
       // 并没有把它在纸面上转开——这正是「绕底部那条线转」和「绕竖直轴转」的区别。
       // 尺身按白纸可用范围裁剪：板靠边时尺子会被裁短一点。
       function drawRuler(q) {
-        const x = RULER_X;                      // 尺身固定在纸左边一带
-        const zc = state.gz;                    // 零刻度 = 镜面线
-        const L = PT_D - 0.16;
-        const lo = Math.max(-L, -PAPER_Z - zc);
-        const hi = Math.min(L, PAPER_Z - zc);
-        if (hi - lo < 0.6) return;
-        const w = 0.13;
-        // 尺身上的一点：s 沿 z（到镜面的距离）、a 沿 x（尺宽方向）、y 抬一点离开纸面
-        const P = (s, a, y) => project([x + a, y, zc + s], q);
-        poly([P(lo, -w, 0.010), P(lo, w, 0.010), P(hi, w, 0.010), P(hi, -w, 0.010)],
-             'rgba(250,204,21,.20)', 'rgba(250,204,21,.55)', 1.1);
-        // 数字要不要隔一个标，取决于相邻两个数字在【屏幕上】的实际间距，而不是
-        // 世界里的 5 cm：手机画布只有 ~350px 时，尺子整根才几十像素，每 5 cm 一个
-        // 数字会挤成一团（实测相邻标注盒重叠 50%+）。刻度线照旧，只把数字放稀。
-        const pe0 = P(lo, 0, 0.011), pe1 = P(hi, 0, 0.011);
-        const spanPx = Math.hypot(pe1.x - pe0.x, pe1.y - pe0.y);
-        const nMaj = Math.max(1, Math.round((hi - lo) * U / 5));   // 每 5 cm 一个「大格」
-        const spacing = s => spanPx * s / (nMaj * 5);              // 步距 s(cm) 时相邻数字的像素间距
-        let stride = 5;
-        while (stride < 20 && spacing(stride) < 20) stride *= 2;   // 至少留 20px 才不打架
-        for (let cm = Math.ceil(lo * U); cm <= Math.floor(hi * U); cm++) {
-          const s = cm / U;                       // 到镜面的距离（世界单位）
-          const major = cm % 5 === 0;
-          const len = major ? w * 0.95 : w * 0.5;
-          // 刻度线从尺子一侧穿向另一侧（原来是从尺边指向尺心）
-          line([P(s, -w, 0.011), P(s, -w + len, 0.011)],
-               major ? 'rgba(253,224,71,.85)' : 'rgba(253,224,71,.45)', major ? 1.3 : 1);
-          const off = Math.abs(cm);               // 刻度读数 = 到镜面的垂距
-          if (major && off !== 0 && off % stride === 0) {
-            label(P(s, -w - 0.13, 0.011), String(off), 'rgba(253,224,71,.85)', 10);
-          }
-        }
-        // 零刻度：镜面线所在处（被裁出纸外时这一帧没有零点，如实跳过）
-        if (lo <= 1e-9 && hi >= -1e-9) label(P(0, -w - 0.13, 0.011), '0', 'rgba(56,189,248,.95)', 11);
-        // 单位「cm」不能跟在末端的数字后面——那个数字和它只差 0.20，盒子会叠上。
-        // 数字列在尺子一侧，单位就放到另一侧的末端，各占一边。
-        label(P(hi - 0.10, w + 0.16, 0.011), 'cm', 'rgba(253,224,71,.75)', 10);
-      }
+  const x = RULER_X;                      // 尺身固定在纸左边一带
+  const zc = state.gz;                    // 零刻度 = 镜面线
+  const L = PT_D - 0.16;
+  const lo = Math.max(-L, -PAPER_Z - zc);
+  const hi = Math.min(L, PAPER_Z - zc);
+  if (hi - lo < 0.6) return;
+  const w = 0.13;
+  const P = (s, a, y) => project([x + a, y, zc + s], q);
+  // 尺下柔和接触影
+  seamShadow(x, zc + lo, x, zc + hi, 9, 0.55, q);
+  // 亚克力厚度侧面（2.2 mm 磨砂侧边）
+  poly([P(lo, -w, 0.012), P(lo, -w, 0.004), P(hi, -w, 0.004), P(hi, -w, 0.012)],
+       'rgba(120,130,136,.38)', null, 0);
+  // 磨砂透明尺身（参考站透明直尺思路：浅雾灰半透 + 顶边亮倒角线）
+  poly([P(lo, -w, 0.012), P(lo, w, 0.012), P(hi, w, 0.012), P(hi, -w, 0.012)],
+       'rgba(236,239,241,.56)', 'rgba(96,108,116,.45)', 1);
+  line([P(lo, -w, 0.013), P(hi, -w, 0.013)], 'rgba(255,255,255,.88)', 1.1);
+  line([P(lo, w, 0.013), P(hi, w, 0.013)], 'rgba(255,255,255,.60)', 0.9);
+  const pe0 = P(lo, 0, 0.011), pe1 = P(hi, 0, 0.011);
+  const spanPx = Math.hypot(pe1.x - pe0.x, pe1.y - pe0.y);
+  const nMaj = Math.max(1, Math.round((hi - lo) * U / 5));   // 每 5 cm 一个「大格」
+  const spacing = s => spanPx * s / (nMaj * 5);              // 步距 s(cm) 时相邻数字的像素间距
+  let stride = 5;
+  while (stride < 20 && spacing(stride) < 20) stride *= 2;   // 至少留 20px 才不打架
+  for (let cm = Math.ceil(lo * U); cm <= Math.floor(hi * U); cm++) {
+    const s = cm / U;                       // 到镜面的距离（世界单位）
+    const major = cm % 5 === 0;
+    const len = major ? w * 0.95 : w * 0.5;
+    line([P(s, -w, 0.014), P(s, -w + len, 0.014)],
+         major ? 'rgba(31,41,51,.92)' : 'rgba(45,58,70,.62)', major ? 1.3 : 1);
+    const off = Math.abs(cm);               // 刻度读数 = 到镜面的垂距
+    if (major && off !== 0 && off % stride === 0) {
+      label(P(s, -w - 0.13, 0.011), String(off), 'rgba(253,224,71,.85)', 10);
+    }
+  }
+  if (lo <= 1e-9 && hi >= -1e-9) label(P(0, -w - 0.13, 0.011), '0', 'rgba(56,189,248,.95)', 11);
+  label(P(hi - 0.10, w + 0.16, 0.011), 'cm', 'rgba(253,224,71,.75)', 10);
+}
 
       // 记录下来的位置点：A 点、B 点、连线（连线垂直于玻璃板正是要证的结论之一）
       function drawMarks(q) {
@@ -1765,53 +2039,61 @@
       // ax（可选）= 光源的轴线方向。像斜躺着时，火苗也得跟着斜——否则一支斜躺的
       // 蜡烛上竖着一团火，一眼假。做法：在屏幕上量出轴线的倾角，把画布转过去再画。
       function drawFlame(p, q, size, alpha, ax) {
-        const s = project(p, q);
-        const r = Math.max(1.5, size * s.s);
-        const f = flameShake(state.t);
-        let ang = 0;
-        if (ax) {
-          const e = project([p[0] + ax[0], p[1] + ax[1], p[2] + ax[2]], q);
-          ang = Math.atan2(e.x - s.x, -(e.y - s.y));      // 0 = 屏幕上朝上
-        }
-        const ca = Math.cos(ang), sa = Math.sin(ang);
-        const tipLx = r * f.sw, tipLy = -r * 1.95 * f.sy;
-        const tipS = { x: s.x + tipLx * ca - tipLy * sa, y: s.y + tipLx * sa + tipLy * ca };
-        const lum = alpha * f.lu;
-        let g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r * 3.1 * f.gl);
-        g.addColorStop(0, 'rgba(255,214,102,' + aOf(0.40 * lum) + ')');
-        g.addColorStop(0.42, 'rgba(255,152,44,' + aOf(0.18 * lum) + ')');
-        g.addColorStop(1, 'rgba(255,120,20,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(s.x, s.y, r * 3.1 * f.gl, 0, PI2); ctx.fill();
+  const s = project(p, q);
+  const r = Math.max(1.5, size * s.s);
+  const f = flameShake(state.t);
+  let ang = 0;
+  if (ax) {
+    const e = project([p[0] + ax[0], p[1] + ax[1], p[2] + ax[2]], q);
+    ang = Math.atan2(e.x - s.x, -(e.y - s.y));      // 0 = 屏幕上朝上
+  }
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const tipLx = r * f.sw, tipLy = -r * 1.95 * f.sy;
+  const tipS = { x: s.x + tipLx * ca - tipLy * sa, y: s.y + tipLx * sa + tipLy * ca };
+  const lum = alpha * f.lu;
+  // 外层柔和暖光晕（两层径向渐变，边缘更干净，不像生硬圆饼）
+  let g = ctx.createRadialGradient(s.x, s.y - r * 0.15, 0, s.x, s.y - r * 0.15, r * 2.85 * f.gl);
+  g.addColorStop(0, 'rgba(255,206,96,' + aOf(0.34 * lum) + ')');
+  g.addColorStop(0.45, 'rgba(255,148,36,' + aOf(0.14 * lum) + ')');
+  g.addColorStop(1, 'rgba(255,120,20,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(s.x, s.y - r * 0.15, r * 2.85 * f.gl, 0, PI2); ctx.fill();
 
-        // 火苗本体画在【转过 ang 的局部坐标系】里（局部坐标里「上」是 −y）
-        ctx.save();
-        ctx.translate(s.x, s.y);
-        if (ang) ctx.rotate(ang);
-        ctx.beginPath();
-        ctx.moveTo(tipLx, tipLy);
-        ctx.bezierCurveTo(r * 0.92 * f.sx, -r * 0.55 * f.sy,
-                          r * 0.76 * f.sx, r * 0.92, 0, r);
-        ctx.bezierCurveTo(-r * 0.76 * f.sx, r * 0.92,
-                          -r * 0.92 * f.sx, -r * 0.55 * f.sy, tipLx, tipLy);
-        const g2 = ctx.createLinearGradient(0, tipLy, 0, r);
-        g2.addColorStop(0, 'rgba(255,240,182,' + aOf(0.95 * lum) + ')');
-        g2.addColorStop(0.48, 'rgba(255,193,64,' + aOf(0.98 * lum) + ')');
-        g2.addColorStop(1, 'rgba(255,132,26,' + aOf(0.88 * lum) + ')');
-        ctx.fillStyle = g2; ctx.fill();
-        // 内芯：让火焰有层次，不然只是一块橙色
-        ctx.beginPath();
-        ctx.ellipse(tipLx * 0.6, r * 0.22, r * 0.34 * f.sx, r * 0.62 * f.sy, 0, 0, PI2);
-        ctx.fillStyle = 'rgba(255,255,238,' + aOf(0.72 * lum) + ')';
-        ctx.fill();
-        ctx.restore();
-        // 自检用：把【这一帧真正画出去的火苗尖端】记下来（平时零开销）。
-        // 火焰动画没法靠读 state 证明——state.t 变了不等于画出来的形状变了，
-        // 所以测的就是这里记下的、实际参与绘图的那两个坐标（已含旋转）。
-        if (window.__mirFlameLog) {
-          window.__mirFlameLog.push({ x: s.x, y: s.y, tipX: tipS.x, tipY: tipS.y, r: r });
-        }
-      }
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  if (ang) ctx.rotate(ang);
+  // 外焰：底部圆润、尖端微摆的泪滴形
+  ctx.beginPath();
+  ctx.moveTo(tipLx, tipLy);
+  ctx.bezierCurveTo(r * 0.62 * f.sx, -r * 0.92 * f.sy,
+                    r * 0.98 * f.sx, -r * 0.10, r * 0.72 * f.sx, r * 0.62);
+  ctx.bezierCurveTo(r * 0.52 * f.sx, r * 1.08, -r * 0.52 * f.sx, r * 1.08, -r * 0.72 * f.sx, r * 0.62);
+  ctx.bezierCurveTo(-r * 0.98 * f.sx, -r * 0.10, -r * 0.62 * f.sx, -r * 0.92 * f.sy, tipLx, tipLy);
+  const g2 = ctx.createLinearGradient(0, tipLy, 0, r * 0.95);
+  g2.addColorStop(0, 'rgba(255,236,160,' + aOf(0.96 * lum) + ')');
+  g2.addColorStop(0.38, 'rgba(255,196,62,' + aOf(0.98 * lum) + ')');
+  g2.addColorStop(0.80, 'rgba(250,132,24,' + aOf(0.92 * lum) + ')');
+  g2.addColorStop(1, 'rgba(226,84,18,' + aOf(0.78 * lum) + ')');
+  ctx.fillStyle = g2; ctx.fill();
+
+  // 焰基：蜡烛完全燃烧区底部的淡蓝色焰环（科学细节，也让火苗更像真火）
+  ctx.beginPath();
+  ctx.ellipse(tipLx * 0.12, r * 0.64, r * 0.50 * f.sx, r * 0.30 * f.sy, 0, 0, PI2);
+  ctx.fillStyle = 'rgba(88,158,255,' + aOf(0.36 * lum) + ')';
+  ctx.fill();
+
+  // 明亮内焰核
+  ctx.beginPath();
+  ctx.moveTo(tipLx * 0.58, tipLy * 0.42);
+  ctx.bezierCurveTo(r * 0.46 * f.sx, -r * 0.12, r * 0.42 * f.sx, r * 0.70, 0, r * 0.74);
+  ctx.bezierCurveTo(-r * 0.42 * f.sx, r * 0.70, -r * 0.46 * f.sx, -r * 0.12, tipLx * 0.58, tipLy * 0.42);
+  ctx.fillStyle = 'rgba(255,252,232,' + aOf(0.86 * lum) + ')';
+  ctx.fill();
+  ctx.restore();
+  if (window.__mirFlameLog) {
+    window.__mirFlameLog.push({ x: s.x, y: s.y, tipX: tipS.x, tipY: tipS.y, r: r });
+  }
+}
 
       // 沿光源轴线取一点：base + ax·t。t = 0 是底面中心。
       const ptOn = (f, t) => [f.base[0] + f.ax[0] * t, f.base[1] + f.ax[1] * t, f.base[2] + f.ax[2] * t];
@@ -1833,42 +2115,122 @@
       // 一支蜡烛。ghost=true 时画成半透明的「像」，颜色偏冷。
       // 高度读 state.ch（可调），不能写死 CH——否则调高蜡烛时身子长了、火焰还钉在旧位置。
       // 【frame】底面 + 正交基：站着的蜡烛轴竖直；镜面一倾，像就是斜躺的（轴随倾角转）。
-      function drawCandle(frame, q, opt) {
-        const N = 26;
-        const hC = state.ch;
-        const sil = cylSilhouette(frame.base, frame.e1, frame.e2, frame.ax, CR, hC, q, N);
-        const a = opt.alpha == null ? 1 : opt.alpha;
-        const edge = opt.ghost ? 'rgba(165,243,252,' + (0.72 * a) + ')' : 'rgba(30,41,59,' + (0.55 * a) + ')';
+      function drawCandlePedestal(frame, q, opt, scaleT) {
+  // 深灰电木/金属烛台底座：套在蜡烛底部外面，不改变蜡烛本体几何（hC、CR 不变）
+  const a = opt.alpha == null ? 1 : opt.alpha;
+  const rP = CR * 1.32, hP = 0.075;
+  const bSil = cylSilhouette(frame.base, frame.e1, frame.e2, frame.ax, rP, hP, q, 28);
+  const xs = bSil.bot.map(p => p.x), xL = Math.min.apply(null, xs), xR = Math.max.apply(null, xs);
+  if (opt.ghost) {
+    const gb = ctx.createLinearGradient(xL, 0, xR, 0);
+    gb.addColorStop(0, 'rgba(125,180,198,' + (0.42 * a) + ')');
+    gb.addColorStop(0.5, 'rgba(186,232,242,' + (0.28 * a) + ')');
+    gb.addColorStop(1, 'rgba(110,166,186,' + (0.42 * a) + ')');
+    poly(bSil.outline, gb, 'rgba(165,243,252,' + (0.62 * a) + ')', 1);
+    line(bSil.outline.concat([bSil.outline[0]]), 'rgba(165,243,252,' + (0.75 * a) + ')',
+         opt.solid ? 1.4 : 1.0, opt.solid ? [] : [4, 4]);
+    poly(bSil.top, 'rgba(206,242,248,' + (0.30 * a) + ')', 'rgba(165,243,252,' + (0.5 * a) + ')', 0.9);
+    return;
+  }
+  // 实体深色烛台柱面（金属电木质感）
+  const g = ctx.createLinearGradient(xL, 0, xR, 0);
+  g.addColorStop(0, 'rgba(92,98,105,' + a + ')');
+  g.addColorStop(0.22, 'rgba(74,79,85,' + a + ')');
+  g.addColorStop(0.55, 'rgba(46,50,55,' + a + ')');
+  g.addColorStop(1, 'rgba(24,27,30,' + a + ')');
+  poly(bSil.outline, g, 'rgba(12,14,16,.85)', 1);
+  // 顶环平台（外径 rP，内径 CR*0.98 镂空环，不盖蜡烛身）
+  const inner = [];
+  for (let k = 0; k < bSil.top.length; k++) {
+    const p = project(ptOn(frame, hP), q);
+    const v = bSil.top[k];
+    // 把顶圆点朝顶圆中心缩回 CR/rP 比例
+    const sx = v.x + (p.x - v.x) * (1 - 0.98 * CR / rP);
+    const sy = v.y + (p.y - v.y) * (1 - 0.98 * CR / rP);
+    inner.push({ x: sx, y: sy });
+  }
+  ctx.save();
+  ctx.beginPath();
+  bSil.top.forEach((v, i) => i ? ctx.lineTo(v.x, v.y) : ctx.moveTo(v.x, v.y));
+  ctx.closePath();
+  inner.forEach((v, i) => i ? ctx.lineTo(v.x, v.y) : ctx.moveTo(v.x, v.y));
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(88,94,101,.98)';
+  ctx.fill('evenodd');
+  ctx.restore();
+  line(bSil.top.concat([bSil.top[0]]), 'rgba(178,186,194,.45)', 1);
+}
 
-        // 侧带
-        const xL = Math.min.apply(null, sil.bot.map(p => p.x));
-        const xR = Math.max.apply(null, sil.bot.map(p => p.x));
-        const gl = ctx.createLinearGradient(xL, 0, xR, 0);
-        if (opt.ghost) {
-          gl.addColorStop(0, 'rgba(125,211,252,' + (0.54 * a) + ')');
-          gl.addColorStop(0.5, 'rgba(186,230,253,' + (0.30 * a) + ')');
-          gl.addColorStop(1, 'rgba(56,189,248,' + (0.54 * a) + ')');
-        } else {
-          gl.addColorStop(0, 'rgba(248,250,252,' + a + ')');
-          gl.addColorStop(0.42, 'rgba(253,246,227,' + a + ')');
-          gl.addColorStop(1, 'rgba(176,190,204,' + a + ')');
-        }
-        poly(sil.outline, gl, edge, opt.ghost ? 1.1 : 1.3);
-        // 像的轮廓用虚线再勾一遍——一眼就能和实心的 B 区分开。
-        // 【平面镜例外】镜面反射的像非常清晰，所以用【实线】（opt.solid）——
-        // 「虚像」的「虚」是指承接不到，不是画得虚；镜子里那个像本来就该是实的。
-        if (opt.ghost) line(sil.outline.concat([sil.outline[0]]), 'rgba(165,243,252,' + (0.85 * a) + ')',
-                            opt.solid ? 1.9 : 1.4, opt.solid ? [] : [6, 5]);
-        // 顶盖（从上方看得到）
-        poly(sil.top, opt.ghost ? 'rgba(186,230,253,' + (0.38 * a) + ')' : 'rgba(255,252,240,' + a + ')', edge, 1.1);
+function drawCandle(frame, q, opt) {
+  const N = 26;
+  const hC = state.ch;
+  const sil = cylSilhouette(frame.base, frame.e1, frame.e2, frame.ax, CR, hC, q, N);
+  const a = opt.alpha == null ? 1 : opt.alpha;
 
-        // 烛芯（沿轴线）
-        line([project(ptOn(frame, hC), q), project(ptOn(frame, hC + WK), q)],
-             opt.ghost ? 'rgba(186,230,253,' + (0.5 * a) + ')' : 'rgba(69,26,3,' + (0.9 * a) + ')', 1.6);
+  // 蜡烛身侧带：五色标模拟圆柱漫反射（象牙白蜡质）
+  const xL = Math.min.apply(null, sil.bot.map(p => p.x));
+  const xR = Math.max.apply(null, sil.bot.map(p => p.x));
+  const gl = ctx.createLinearGradient(xL, 0, xR, 0);
+  if (opt.ghost) {
+    gl.addColorStop(0, 'rgba(150,220,236,' + (0.44 * a) + ')');
+    gl.addColorStop(0.34, 'rgba(226,248,252,' + (0.32 * a) + ')');
+    gl.addColorStop(0.72, 'rgba(170,228,242,' + (0.38 * a) + ')');
+    gl.addColorStop(1, 'rgba(122,204,226,' + (0.44 * a) + ')');
+  } else {
+    gl.addColorStop(0, 'rgba(214,207,192,' + a + ')');
+    gl.addColorStop(0.16, 'rgba(252,248,236,' + a + ')');
+    gl.addColorStop(0.38, 'rgba(245,239,225,' + a + ')');
+    gl.addColorStop(0.76, 'rgba(210,201,183,' + a + ')');
+    gl.addColorStop(1, 'rgba(166,157,140,' + a + ')');
+  }
+  poly(sil.outline, gl, opt.ghost ? 'rgba(165,243,252,' + (0.72 * a) + ')' : 'rgba(72,64,52,.52)', opt.ghost ? 1.1 : 1.1);
 
-        if (opt.lit) drawFlame(ptOn(frame, hC + WK + FL * 0.52), q, CR * 1.55, a, frame.ax);
-        return sil;
-      }
+  // 蜡身顶部熔蜡垂痕与点燃暖光（只画在蜡身轮廓内部）
+  ctx.save();
+  polyPath(sil.outline);
+  ctx.clip();
+  const topC = project(ptOn(frame, hC), q), botC = project(ptOn(frame, 0), q);
+  if (opt.ghost) {
+    line([project(ptOn(frame, hC * 0.98), q), project(ptOn(frame, hC * 0.62), q)],
+         'rgba(240,253,255,' + (0.34 * a) + ')', CR * 0.85);
+  } else {
+    // 右侧两条浅浅凝固蜡泪
+    const offE1 = CR * 0.52;
+    const wp1 = [frame.base[0] + frame.e1[0] * offE1 + frame.ax[0] * hC,
+                 frame.base[1] + frame.e1[1] * offE1 + frame.ax[1] * hC,
+                 frame.base[2] + frame.e1[2] * offE1 + frame.ax[2] * hC];
+    line([project(wp1, q), project([wp1[0] + frame.ax[0] * 0.22, wp1[1] + frame.ax[1] * 0.22, wp1[2] + frame.ax[2] * 0.22], q)],
+         'rgba(255,252,242,.48)', 3.2);
+    if (opt.lit) {
+      const gWarm = ctx.createRadialGradient(topC.x, topC.y, 0, topC.x, topC.y, (hC * 0.35) * Math.max(1, topC.s * 0.4) + 18);
+      gWarm.addColorStop(0, 'rgba(255,182,72,' + (0.34 * a) + ')');
+      gWarm.addColorStop(1, 'rgba(255,182,72,0)');
+      ctx.fillStyle = gWarm;
+      ctx.fillRect(Math.min(topC.x, botC.x) - 80, Math.min(topC.y, botC.y) - 40, Math.abs(xR - xL) + 200, Math.abs(botC.y - topC.y) + 120);
+    }
+  }
+  ctx.restore();
+
+  // 顶盖与熔蜡小凹槽
+  poly(sil.top, opt.ghost ? 'rgba(206,242,248,' + (0.34 * a) + ')' : 'rgba(248,243,230,' + a + ')',
+       opt.ghost ? 'rgba(165,243,252,' + (0.6 * a) + ')' : 'rgba(130,118,98,.45)', 1);
+  const tc0 = project(ptOn(frame, hC), q);
+  const innerTop = sil.top.map(v => ({ x: v.x + (tc0.x - v.x) * 0.42, y: v.y + (tc0.y - v.y) * 0.42 }));
+  poly(innerTop, opt.ghost ? 'rgba(150,222,238,' + (0.24 * a) + ')'
+       : (opt.lit ? 'rgba(236,198,124,' + (0.85 * a) + ')' : 'rgba(222,212,190,' + (0.9 * a) + ')'), null, 0);
+
+  // 烛芯（沿轴线，保持原端点）
+  line([project(ptOn(frame, hC), q), project(ptOn(frame, hC + WK), q)],
+       opt.ghost ? 'rgba(186,230,253,' + (0.6 * a) + ')' : 'rgba(52,30,14,' + (0.95 * a) + ')', 1.8);
+
+  // 烛台底座画在蜡身之后：把蜡身最底下一段套进底座托槽里（遮挡关系真实）
+  drawCandlePedestal(frame, q, opt, 1);
+
+  if (opt.ghost) line(sil.outline.concat([sil.outline[0]]), 'rgba(165,243,252,' + (0.90 * a) + ')',
+                      opt.solid ? 1.9 : 1.4, opt.solid ? [] : [6, 5]);
+  if (opt.lit) drawFlame(ptOn(frame, hC + WK + FL * 0.52), q, CR * 1.55, a, frame.ax);
+  return sil;
+}
 
       // F 形轮廓（世界坐标，躺在 x-y 平面里，z 由调用方给）。
       // 逆时针一圈 10 个点，画出来就是字母 F：一根竖笔 + 上面两根横笔。
@@ -1901,73 +2263,128 @@
 
       // F 光源：一块薄板上抠出发光的 F。ghost=true 时画成半透明的「像」。
       function drawF(frame, q, opt) {
-        const a = opt.alpha == null ? 1 : opt.alpha;
-        // 没点亮的 F 就是一块灰板——和「没点着的蜡烛」是同一个意思。
-        // 亮起来才发光，否则一进页面就是亮的，「点亮」这一步等于白做。
-        const on = opt.ghost || opt.lit !== false;
-        // 薄板的两个面：哪一面朝着相机，由眼睛在板面【法线】的哪一侧决定
-        // （竖直摆法时法线就是 +z，退化成「眼睛的 z 与面板的 z 谁大」）。
-        const nrm = frame.e2;
-        const sgn = ((q.eye[0] - frame.base[0]) * nrm[0] +
-                     (q.eye[1] - frame.base[1]) * nrm[1] +
-                     (q.eye[2] - frame.base[2]) * nrm[2]) >= 0 ? 1 : -1;
-        const F1 = fOutline(frame), F2 = fOutline({
-          base: [frame.base[0] + nrm[0] * sgn * F_Z, frame.base[1] + nrm[1] * sgn * F_Z,
-                 frame.base[2] + nrm[2] * sgn * F_Z],
-          e1: frame.e1, e2: frame.e2, ax: frame.ax
-        });
-        const front = F1.map(p => project(p, q));
-        const back = F2.map(p => project(p, q));
+  const a = opt.alpha == null ? 1 : opt.alpha;
+  const on = opt.ghost || opt.lit !== false;
+  const nrm = frame.e2;
+  const sgn = ((q.eye[0] - frame.base[0]) * nrm[0] +
+               (q.eye[1] - frame.base[1]) * nrm[1] +
+               (q.eye[2] - frame.base[2]) * nrm[2]) >= 0 ? 1 : -1;
+  const F1 = fOutline(frame), F2 = fOutline({
+    base: [frame.base[0] + nrm[0] * sgn * F_Z, frame.base[1] + nrm[1] * sgn * F_Z,
+           frame.base[2] + nrm[2] * sgn * F_Z],
+    e1: frame.e1, e2: frame.e2, ax: frame.ax
+  });
+  const front = F1.map(p => project(p, q));
+  const back = F2.map(p => project(p, q));
 
-        // 只勾轮廓（叠在不透明的 B 上做「对齐了没有」的判据，见 render 里的调用）。
-        // 这一路【不能】画背面那一圈厚度，否则虚线里会多出一层灰边，
-        // 看上去像 B 和像没对齐。
-        if (opt.outlineOnly) {
-          // 里面留一点点极淡的填充，不然叠在浅色 B 上只剩虚线、看不出形状
-          poly(front, 'rgba(125,211,252,' + (0.10 * a) + ')', null, 0);
-          line(front.concat([front[0]]), 'rgba(165,243,252,' + (0.95 * a) + ')', 1.6, [6, 5]);
-          return { front: front, back: back };
-        }
+  if (opt.outlineOnly) {
+    poly(front, 'rgba(125,211,252,' + (0.10 * a) + ')', null, 0);
+    line(front.concat([front[0]]), 'rgba(165,243,252,' + (0.95 * a) + ')', 1.6, [6, 5]);
+    return { front: front, back: back };
+  }
 
-        // 背面先画：错开一点点，透出来的那一圈就是「薄板有厚度」
-        poly(back, opt.ghost ? 'rgba(56,189,248,' + (0.34 * a) + ')'
-             : (on ? 'rgba(41,52,68,' + (0.95 * a) + ')' : 'rgba(100,116,139,' + (0.9 * a) + ')'),
-             opt.ghost ? 'rgba(125,211,252,' + (0.5 * a) + ')' : 'rgba(71,85,105,.8)', 1);
+  // 深灰阳极氧化金属灯箱背板（略大于 F 外接矩形）：让 F 像真正实验仪器，同时让空档处暗下来
+  const k = fScale(), H = F_H * k, W = F_W * k;
+  const bx0 = -W / 2 - 0.062, bx1 = W / 2 + 0.062, by0 = -0.032, by1 = H + 0.032;
+  const zF = sgn * (F_Z - 0.004), zB = -sgn * F_Z;
+  const LP = (px, py, pz) => [
+    frame.base[0] + frame.e1[0] * px + frame.ax[0] * py + frame.e2[0] * pz,
+    frame.base[1] + frame.e1[1] * px + frame.ax[1] * py + frame.e2[1] * pz,
+    frame.base[2] + frame.e1[2] * px + frame.ax[2] * py + frame.e2[2] * pz
+  ];
+  const quad3 = (ax0, ay0, bx1_, by1_) => [
+    LP(ax0, ay0, zF), LP(bx1_, ay0, zF), LP(bx1_, by1_, zF), LP(ax0, by1_, zF)
+  ];
+  const pAl = opt.ghost ? (0.90 * a) : a;
+  const alStr = v => Math.max(0, Math.min(1, v)).toFixed(3);
+  const faces = [];
+  // 灯箱前后板与四周边框厚度面
+  const mkBox = (za, zb, fillF, fillB, fillSide) => {
+    const L = (px, py, pz) => project(LP(px, py, pz), q);
+    const ptsZ = z => [[bx0, by0, z], [bx1, by0, z], [bx1, by1, z], [bx0, by1, z]].map(v => LP(v[0], v[1], v[2]));
+    return [
+      { p: ptsZ(za), fill: fillF, stroke: null, lw: 0 },
+      { p: ptsZ(zb), fill: fillB, stroke: null, lw: 0 },
+      { p: [LP(bx0, by1, za), LP(bx1, by1, za), LP(bx1, by1, zb), LP(bx0, by1, zb)], fill: fillSide, stroke: null, lw: 0 },
+      { p: [LP(bx0, by0, zb), LP(bx1, by0, zb), LP(bx1, by0, za), LP(bx0, by0, za)], fill: fillSide, stroke: null, lw: 0 },
+      { p: [LP(bx0, by0, zb), LP(bx0, by0, za), LP(bx0, by1, za), LP(bx0, by1, zb)], fill: fillSide, stroke: null, lw: 0 },
+      { p: [LP(bx1, by0, za), LP(bx1, by0, zb), LP(bx1, by1, zb), LP(bx1, by1, za)], fill: fillSide, stroke: null, lw: 0 }
+    ];
+  };
+  const frontDark = opt.ghost
+    ? 'rgba(26,38,48,' + alStr(0.90 * a) + ')'
+    : (on ? 'rgba(38,45,54,.98)' : 'rgba(52,60,70,.98)');
+  const sideDark = opt.ghost ? 'rgba(32,56,72,' + alStr(0.72 * a) + ')' : 'rgba(24,29,35,.98)';
+  for (const f of mkBox(zF, zB, frontDark, frontDark, sideDark)) faces.push(f);
+  drawSolidFaces(faces, q);
+  // 灯箱面板边框线（金属倒角细亮边）
+  const pBox = quad3(bx0, by0, bx1, by1).map(p => project(p, q));
+  line(pBox.concat([pBox[0]]), opt.ghost ? 'rgba(125,211,252,' + (0.55 * a) + ')' : 'rgba(168,182,194,.55)', 1.2);
 
-        const xs = front.map(p => p.x), ys = front.map(p => p.y);
-        const xL = Math.min.apply(null, xs), xR = Math.max.apply(null, xs);
-        const yT = Math.min.apply(null, ys), yB = Math.max.apply(null, ys);
-        const g = ctx.createLinearGradient(xL, yT, xR, yB);
-        if (opt.ghost) {
-          g.addColorStop(0, 'rgba(186,230,253,' + (0.52 * a) + ')');
-          g.addColorStop(0.5, 'rgba(125,211,252,' + (0.30 * a) + ')');
-          g.addColorStop(1, 'rgba(56,189,248,' + (0.52 * a) + ')');
-        } else if (!on) {
-          g.addColorStop(0, 'rgba(226,232,240,' + a + ')');
-          g.addColorStop(0.5, 'rgba(203,213,225,' + a + ')');
-          g.addColorStop(1, 'rgba(148,163,184,' + a + ')');
-        } else {
-          // 发光体：外缘亮、中间稍暗，才不会像一块塑料片
-          g.addColorStop(0, 'rgba(255,247,214,' + (0.98 * a) + ')');
-          g.addColorStop(0.42, 'rgba(253,224,71,' + (0.95 * a) + ')');
-          g.addColorStop(1, 'rgba(251,191,36,' + (0.92 * a) + ')');
-        }
-        // 外光晕：不发光的一块板不会「照亮周围」，这一圈光晕是「它在发光」的唯一线索
-        if (on && !opt.ghost) {
-          ctx.save();
-          ctx.shadowColor = 'rgba(251,191,36,' + (0.9 * a) + ')';
-          ctx.shadowBlur = 16;
-          poly(front, g, null, 0);
-          ctx.restore();
-        }
-        poly(front, g, opt.ghost ? 'rgba(165,243,252,' + (0.85 * a) + ')'
-             : (on ? 'rgba(255,236,150,.95)' : 'rgba(100,116,139,.85)'), 1.4);
-        // 像的轮廓再勾一遍，和实心的 B 区分开（和蜡烛的像同一套语言）。
-        // 平面镜的像非常清晰 ⇒ 用实线（opt.solid），见 drawCandle 里的同一处说明。
-        if (opt.ghost) line(front.concat([front[0]]), 'rgba(165,243,252,' + (0.85 * a) + ')',
-                            opt.solid ? 1.8 : 1.3, opt.solid ? [] : [6, 5]);
-        return { front: front, back: back };
-      }
+  // F 字形厚度侧面（在 F 与灯箱之间做窄偏移，像嵌在面板上的发光字）
+  const Fp = fOutline({
+    base: [frame.base[0] + nrm[0] * sgn * (F_Z + 0.004), frame.base[1] + nrm[1] * sgn * (F_Z + 0.004),
+           frame.base[2] + nrm[2] * sgn * (F_Z + 0.004)],
+    e1: frame.e1, e2: frame.e2, ax: frame.ax
+  }).map(p => project(p, q));
+  // 侧面连接：背 F 到前 F
+  const sideFaces = [];
+  for (let i = 0; i < back.length; i++) {
+    const j = (i + 1) % back.length;
+    sideFaces.push({
+      p: [F1[i], F1[j], [F1[j][0] + nrm[0] * sgn * 0.012, F1[j][1] + nrm[1] * sgn * 0.012, F1[j][2] + nrm[2] * sgn * 0.012], [F1[i][0] + nrm[0] * sgn * 0.012, F1[i][1] + nrm[1] * sgn * 0.012, F1[i][2] + nrm[2] * sgn * 0.012]],
+      fill: opt.ghost ? 'rgba(56,189,248,' + (0.34 * a) + ')'
+            : (on ? 'rgba(180,132,24,' + a + ')' : 'rgba(120,132,146,' + a + ')'), stroke: null, lw: 0
+    });
+  }
+  drawSolidFaces(sideFaces, q);
+
+  const fF = fOutline({
+    base: [frame.base[0] + nrm[0] * sgn * (F_Z + 0.010), frame.base[1] + nrm[1] * sgn * (F_Z + 0.010),
+           frame.base[2] + nrm[2] * sgn * (F_Z + 0.010)],
+    e1: frame.e1, e2: frame.e2, ax: frame.ax
+  });
+  const ff2 = fF.map(p => project(p, q));
+  const xs = ff2.map(p => p.x), ys = ff2.map(p => p.y);
+  const xL = Math.min.apply(null, xs), xR = Math.max.apply(null, xs);
+  const yT = Math.min.apply(null, ys), yB = Math.max.apply(null, ys);
+  const g = ctx.createLinearGradient(xL, yT, xR, yB);
+  if (opt.ghost) {
+    g.addColorStop(0, 'rgba(255,247,214,' + (0.88 * a) + ')');
+    g.addColorStop(0.5, 'rgba(253,224,71,' + (0.80 * a) + ')');
+    g.addColorStop(1, 'rgba(251,191,36,' + (0.88 * a) + ')');
+  } else if (!on) {
+    g.addColorStop(0, 'rgba(226,232,240,' + a + ')');
+    g.addColorStop(0.5, 'rgba(203,213,225,' + a + ')');
+    g.addColorStop(1, 'rgba(148,163,184,' + a + ')');
+  } else {
+    g.addColorStop(0, 'rgba(255,248,220,' + (0.99 * a) + ')');
+    g.addColorStop(0.45, 'rgba(253,224,71,' + (0.98 * a) + ')');
+    g.addColorStop(1, 'rgba(251,191,36,' + (0.96 * a) + ')');
+  }
+  if (on && !opt.ghost) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(251,191,36,' + (0.85 * a) + ')';
+    ctx.shadowBlur = 9;
+    poly(ff2, g, null, 0);
+    ctx.restore();
+  }
+  poly(ff2, g, opt.ghost ? 'rgba(165,243,252,' + (0.85 * a) + ')'
+       : (on ? 'rgba(255,240,176,.96)' : 'rgba(100,116,139,.85)'), 1.2);
+  if (opt.ghost) line(ff2.concat([ff2[0]]), 'rgba(165,243,252,' + (0.85 * a) + ')',
+                      opt.solid ? 1.8 : 1.3, opt.solid ? [] : [6, 5]);
+
+  // 灯箱四角小螺钉与右下角电源指示灯（远离像素探针点）
+  const scP = [[bx0 + 0.026, by0 + 0.026], [bx1 - 0.026, by0 + 0.026], [bx0 + 0.026, by1 - 0.026], [bx1 - 0.026, by1 - 0.026]];
+  for (const sp of scP) {
+    const pp = project(LP(sp[0], sp[1], zF + sgn * 0.003), q);
+    dot2(pp, 1.5, opt.ghost ? 'rgba(125,211,252,' + (0.5 * a) + ')' : 'rgba(140,150,160,.85)', 'rgba(20,24,28,.8)', 0.8);
+  }
+  const led = project(LP(bx1 - 0.07, by0 + 0.026, zF + sgn * 0.003), q);
+  dot2(led, 1.7, opt.ghost ? 'rgba(253,224,71,' + (0.5 * a) + ')' : (on ? 'rgba(52,211,153,.95)' : 'rgba(153,27,27,.85)'), null, 0);
+
+  return { front: ff2, back: back };
+}
 
       // 光源分发：物体 A、替代物 B、像 A′ 三处都走这里。
       // 【为什么要有这一层】三处如果各自 if 一下 state.src，加第三种光源时就要改三处，
@@ -1997,111 +2414,240 @@
        * mp 的第三个参数 nv 沿法线：nv = 0 是前表面（也就是决定像的那个面），
        * nv = −thk 是后表面。thk = 0 时两者重合，与「零厚度玻璃」逐字等价。
        * ============================================================ */
-      function drawPlate(q) {
-        const gw = state.gw, gh = state.gh, d = state.thk;
-        const isMirror = state.mat === 'mirror';
-        const P = (su, t, nv) => project(mp(su, t, nv), q);
-        // 前表面（nv = 0）/ 后表面（nv = −d）的四角
-        const F = [P(-gw, 0, 0), P(gw, 0, 0), P(gw, gh, 0), P(-gw, gh, 0)];
-        const B = [P(-gw, 0, -d), P(gw, 0, -d), P(gw, gh, -d), P(-gw, gh, -d)];
-        // 法线随倾角一起转（gt = 0 时就是 (0,0,1)）：|fwd·n| 就是它「正对相机」的程度。
-        // 快侧过来时投影只剩一条细带，那道深色背衬会把整条带涂黑——
-        // 俯视和侧视时玻璃板会变成一块莫名其妙的黑斑，就是这里来的。
-        const facing = Math.abs(dot(q.fwd, MIR().n));
+      // 鞍座流线截面曲线（由卡槽顶内角向外至外端立沿：离卡槽内壁水平距离 mm、高度 mm）
+const STAND_CURVE = [
+  [0, 59.8], [0.7, 59.6], [1.4, 59.4], [2.1, 59.1], [2.7, 58.7], [3.4, 58.2], [4.0, 57.7],
+  [4.7, 57.0], [5.3, 56.3], [5.8, 55.6], [6.3, 54.7], [6.8, 53.8], [7.2, 52.8], [7.6, 51.7],
+  [7.9, 50.5], [8.2, 49.3], [8.4, 48.0], [9.5, 42.8], [10.8, 38.0], [12.3, 33.6], [14.1, 29.7],
+  [16.1, 26.1], [18.2, 22.9], [20.6, 20.0], [23.1, 17.5], [25.9, 15.3], [28.7, 13.4], [31.7, 11.9],
+  [34.8, 10.6], [38.1, 9.6], [41.4, 8.8], [44.9, 8.3], [48.4, 8.0]
+];
 
-        // ① 后表面先画（玻璃时它透过前面看得见；平面镜时它是不透明的背漆）
-        if (isMirror) {
-          poly(B, 'rgba(24,34,50,.99)', 'rgba(71,85,105,.85)', 1.2);
-        } else {
-          poly(B, 'rgba(125,211,252,.10)', 'rgba(148,197,220,.5)', 1);
-        }
-        // ② 四个侧面把前后两个面连起来 —— 这是「这块板有厚度」的唯一线索。
-        //    正对时侧面看不见（厚度只能靠两个像分开来体现），斜着看才看得到板边。
-        //    d 太小（< 1.2 mm）时不画：四条几乎重合的线会糊成一道脏边。
-        if (d > 0.012) {
-          const sides = [
-            [F[0], F[1], B[1], B[0]],     // 底
-            [F[3], F[2], B[2], B[3]],     // 顶
-            [F[0], F[3], B[3], B[0]],     // 左
-            [F[1], F[2], B[2], B[1]]      // 右
-          ];
-          for (const s of sides) {
-            poly(s, isMirror ? 'rgba(51,65,85,.96)' : 'rgba(148,197,220,.22)',
-                 isMirror ? 'rgba(100,116,139,.75)' : 'rgba(186,230,253,.45)', 1);
-          }
-        }
-        // ③ 前表面
-        if (isMirror) {
-          // 【深色镜面，不是亮银】像就画在这块面上（不透明的板把板后的像全挡住了，
-          // 所以像必须压在镜面上才看得见）。镜面若画成亮银，青色的像叠上去几乎看不出对比；
-          // 深色镜面既像真镜子在暗室里的样子，又让「像非常清晰」这件事真的看得见。
-          const gm = ctx.createLinearGradient(F[0].x, F[0].y, F[2].x, F[2].y);
-          gm.addColorStop(0, 'rgba(32,52,78,.97)');
-          gm.addColorStop(0.46, 'rgba(8,16,28,.985)');
-          gm.addColorStop(1, 'rgba(24,40,60,.97)');
-          poly(F, gm, 'rgba(203,213,225,.85)', 2.2);
-          // 镜面反光：一条【宽而柔】的斜光带 + 一条细亮线。
-          // 【不要画成一根亮线】1~2 px 的白斜线在深色镜面上看着像一道划痕，
-          // 不像反光；真正的镜面反光是一条有宽度的柔光。
-          const gl1 = ctx.createLinearGradient(F[0].x, F[0].y, F[2].x, F[2].y);
-          gl1.addColorStop(0, 'rgba(226,240,255,.02)');
-          gl1.addColorStop(0.5, 'rgba(226,240,255,.16)');
-          gl1.addColorStop(1, 'rgba(226,240,255,.02)');
-          poly([P(-gw * 0.86, 0, 0), P(-gw * 0.66, 0, 0),
-                P(-gw * 0.08, gh, 0), P(-gw * 0.28, gh, 0)], gl1, null, 0);
-          line([P(-gw * 0.74, gh * 0.04, 0), P(-gw * 0.20, gh * 0.94, 0)],
-               'rgba(226,240,255,.20)', 1.2);
-        } else {
-          const g = ctx.createLinearGradient(F[0].x, F[0].y, F[2].x, F[2].y);
-          g.addColorStop(0, 'rgba(186,230,253,.36)');
-          g.addColorStop(0.42, 'rgba(125,211,252,.16)');
-          g.addColorStop(0.62, 'rgba(226,240,255,.30)');
-          g.addColorStop(1, 'rgba(56,189,248,.20)');
-          const backW = facing < 0.30 ? 0 : (facing < 0.55 ? 3 : 6);
-          poly(F, g, backW ? 'rgba(2,6,23,.68)' : null, backW);
-          poly(F, null, 'rgba(196,235,253,.95)', facing < 0.30 ? 3 : 2.4);
-          // 底边压一道亮线：玻璃板是「站」在纸上的，这条边把它和纸锚在一起
-          if (facing >= 0.30) line([F[0], F[1]], 'rgba(226,244,255,.9)', 2.6);
-          // 一道斜高光，让「这是一块玻璃」一眼可辨。高光按板宽板高成比例摆，
-          // 板调大调小、镜子转动时都还落在板面内。
-          line([P(-gw * 0.72, gh * 0.10, 0), P(-gw * 0.18, gh * 0.92, 0)],
-               'rgba(255,255,255,.42)', 2.2);
-          line([P(gw * 0.30, gh * 0.08, 0), P(gw * 0.72, gh * 0.66, 0)],
-               'rgba(255,255,255,.22)', 1.4);
-        }
-        // ④ 底座夹子：板是插在这个夹子里竖起来的，跟着板一起倾倒——
-        //    它跨坐在板面上（沿法线从板后到板前各留一点），不是钉死在某个 z 上。
-        //    【必须跟着厚度走】板变厚了夹子还按 ±0.10 跨，厚板的背漆就会从夹子里露出来。
-        const nvA = -(d + 0.06), nvB = 0.06;
-        const clamp1 = [
-          P(-gw * 0.34, 0, nvA), P(gw * 0.34, 0, nvA),
-          P(gw * 0.34, 0.10, nvB), P(-gw * 0.34, 0.10, nvB)
-        ];
-        poly(clamp1, 'rgba(51,65,85,.95)', 'rgba(148,163,184,.65)', 1.2);
-      }
+function drawStandWall(q, gw, gh, d, sideSign, nvSide) {
+  // 卡槽侧壁：内边贴玻璃表面留 0.8 mm 缝，向外伸 48.4 mm 流线斜坡，沿板横向厚 20 mm
+  const nvIn = nvSide > 0 ? 0.008 : -d - 0.008;
+  const hScale = Math.min(1, (gh * 0.30) / 0.598);
+  const curve = STAND_CURVE.map(pt => [nvIn + nvSide * (pt[0] * 0.01), pt[1] * 0.01 * hScale]);
+  const nvOut = curve[curve.length - 1][0];
+  const tTop = curve[0][1];
+  const suC = sideSign * gw;
+  const suO = suC + sideSign * 0.10, suI = suC - sideSign * 0.10;   // suO 外侧面，suI 靠板内侧面
+  const V = (su, nv, t) => mp(su, t, nv);
+  const faces = [];
+  const lum = [-0.35, 0.86, 0.34];
+  const Ln = Math.hypot(lum[0], lum[1], lum[2]);
+
+  // 内外两个大侧面（整条闭合多边形一次填充，内部零接缝）
+  const profPts = [[nvIn, 0]].concat(curve, [[nvOut, 0]]);
+  for (const sideInfo of [[suO, sideSign, 52, 12], [suI, -sideSign, 43, 10]]) {
+    const su = sideInfo[0], sgn = sideInfo[1], baseV = sideInfo[2], addV = sideInfo[3];
+    // 侧面法线 = ±u 方向
+    const m = MIR();
+    const nl = (sgn * m.u[0] * lum[0] + sgn * m.u[1] * lum[1] + sgn * m.u[2] * lum[2]) / Ln;
+    const v = Math.max(24, Math.min(80, Math.round(baseV + addV * nl)));
+    faces.push({
+      p: profPts.map(pt => V(su, pt[0], pt[1])),
+      fill: 'rgba(' + v + ',' + (v + 3) + ',' + (v + 2) + ',.99)',
+      stroke: 'rgba(14,16,17,.55)', lw: 0.8
+    });
+  }
+  // 顶部流线弧面：33 段四边形条带，按真实法线受光渐变，不描内缝
+  const m = MIR();
+  for (let k = 0; k < curve.length - 1; k++) {
+    const a = curve[k], b = curve[k + 1];
+    const dnv = b[0] - a[0], dt = b[1] - a[1], L = Math.hypot(dnv, dt) || 1e-6;
+    // 外法线在 (nv, t) 平面（指向外侧且朝上）：nv 分量符号跟 nvSide
+    const cnv = nvSide > 0 ? (-dt / L) : (dt / L);
+    const ct = Math.abs(dnv) / L;
+    const nx = cnv * m.n[0] + ct * m.up[0], ny = cnv * m.n[1] + ct * m.up[1], nz = cnv * m.n[2] + ct * m.up[2];
+    const nl = Math.max(0, (nx * lum[0] + ny * lum[1] + nz * lum[2]) / Ln);
+    const v = Math.round(36 + 34 * nl);
+    faces.push({
+      p: [V(suO, a[0], a[1]), V(suI, a[0], a[1]), V(suI, b[0], b[1]), V(suO, b[0], b[1])],
+      fill: 'rgba(' + v + ',' + (v + 2) + ',' + (v + 1) + ',.99)', stroke: null, lw: 0
+    });
+  }
+  // 卡槽内壁（暗色窄缝）与外端立沿面
+  faces.push({
+    p: [V(suO, nvIn, 0), V(suI, nvIn, 0), V(suI, nvIn, tTop), V(suO, nvIn, tTop)],
+    fill: 'rgba(22,24,26,.99)', stroke: null, lw: 0
+  });
+  faces.push({
+    p: [V(suO, nvOut, 0), V(suO, nvOut, 0.08 * hScale), V(suI, nvOut, 0.08 * hScale), V(suI, nvOut, 0)],
+    fill: 'rgba(34,37,39,.99)', stroke: null, lw: 0
+  });
+  drawSolidFaces(faces, q);
+  // 外轮廓一圈柔和倒角高光（ molded ABS 塑料边缘反光 ）
+  line(profPts.map(pt => project(V(suO, pt[0], pt[1]), q)).concat([project(V(suO, profPts[0][0], profPts[0][1]), q)]),
+       'rgba(205,214,218,.18)', 0.9);
+}
+
+function drawPlate(q) {
+  const gw = state.gw, gh = state.gh, d = state.thk;
+  const isMirror = state.mat === 'mirror';
+  const P = (su, t, nv) => project(mp(su, t, nv), q);
+  const F = [P(-gw, 0, 0), P(gw, 0, 0), P(gw, gh, 0), P(-gw, gh, 0)];
+  const B = [P(-gw, 0, -d), P(gw, 0, -d), P(gw, gh, -d), P(-gw, gh, -d)];
+  const facing = Math.abs(dot(q.fwd, MIR().n));
+  const m = MIR();
+  const eye0 = mp(0, 0, 0);
+  const nvEye = (q.eye[0] - eye0[0]) * m.n[0] + (q.eye[1] - eye0[1]) * m.n[1] + (q.eye[2] - eye0[2]) * m.n[2];
+  const nearSide = nvEye >= 0 ? 1 : -1, farSide = -nearSide;
+
+  // ① 远侧夹座侧壁（在玻璃之后，隔着玻璃微微罩一层玻璃色，透视关系真实）
+  for (const ss of [-1, 1]) drawStandWall(q, gw, gh, d, ss, farSide);
+
+  // ② 板厚度侧面（玻璃截面青白磨砂边；平面镜背板厚度边）
+  if (d > 0.012) {
+    const sides = [
+      [F[0], F[1], B[1], B[0]],
+      [F[3], F[2], B[2], B[3]],
+      [F[0], F[3], B[3], B[0]],
+      [F[1], F[2], B[2], B[1]]
+    ];
+    for (const sd of sides) {
+      poly(sd, isMirror ? 'rgba(70,78,84,.96)' : 'rgba(166,208,192,.32)',
+           isMirror ? 'rgba(170,180,186,.7)' : 'rgba(212,240,228,.62)', 1);
+    }
+  }
+  // ③ 后表面
+  if (isMirror) {
+    poly(B, 'rgba(34,38,43,.99)', 'rgba(120,130,138,.85)', 1.2);
+  } else {
+    poly(B, 'rgba(170,210,190,.025)', 'rgba(176,212,196,.26)', 0.9);
+  }
+
+  // ④ 前表面
+  if (isMirror) {
+    // 深石墨镜面（按板底到板顶方向平滑渐变，中央干净均匀）
+    const gm = ctx.createLinearGradient(F[0].x, F[0].y, F[3].x, F[3].y);
+    gm.addColorStop(0, 'rgba(34,42,52,.98)');
+    gm.addColorStop(0.5, 'rgba(22,28,36,.99)');
+    gm.addColorStop(1, 'rgba(40,50,60,.98)');
+    poly(F, gm, null, 0);
+    // 极淡的整板对称柔光（不改变中央与 bgPts 采样点的均匀性）
+    const glSoft = ctx.createLinearGradient(F[0].x, 0, F[1].x, 0);
+    glSoft.addColorStop(0, 'rgba(220,232,236,.07)');
+    glSoft.addColorStop(0.3, 'rgba(220,232,236,.015)');
+    glSoft.addColorStop(0.7, 'rgba(220,232,236,.015)');
+    glSoft.addColorStop(1, 'rgba(220,232,236,.06)');
+    poly(F, glSoft, null, 0);
+    // 细金属银灰包边（宽约 3.8 mm，贴外缘，不侵入板面中心）
+    const bw = Math.min(0.038, gw * 0.08, gh * 0.06);
+    const rims = [
+      [P(-gw, gh - bw, 0), P(gw, gh - bw, 0), P(gw, gh, 0), P(-gw, gh, 0)],
+      [P(-gw, 0, 0), P(gw, 0, 0), P(gw, bw, 0), P(-gw, bw, 0)],
+      [P(-gw, bw, 0), P(-gw + bw, bw, 0), P(-gw + bw, gh - bw, 0), P(-gw, gh - bw, 0)],
+      [P(gw - bw, bw, 0), P(gw, bw, 0), P(gw, gh - bw, 0), P(gw - bw, gh - bw, 0)]
+    ];
+    for (const rm of rims) poly(rm, 'rgba(168,180,188,.85)', null, 0);
+    poly(F, null, 'rgba(216,226,232,.82)', 1.2);
+  } else {
+    // 镀膜半反镜玻璃（物理正确的「部分反射 + 高透过」，不是墨绿吸收片）：
+    // ① 浅青白半反膜均匀薄罩：白纸透过几乎不掉亮度、方格线依然清楚；深色背景上浮起一层薄玻璃光泽
+    const fres = Math.pow(1 - Math.min(1, facing), 3);
+    const aTop = 0.105 + fres * 0.10, aMid = 0.075 + fres * 0.08, aBot = 0.095 + fres * 0.10;
+    const g = ctx.createLinearGradient(F[0].x, F[0].y, F[3].x, F[3].y);
+    g.addColorStop(0, 'rgba(186,222,206,' + aTop.toFixed(3) + ')');
+    g.addColorStop(0.5, 'rgba(196,228,214,' + aMid.toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(176,214,196,' + aBot.toFixed(3) + ')');
+    poly(F, g, null, 0);
+    // ② 两束宽大、无硬边的「摄影棚柔光箱」窗光反射带（玻璃之所以一眼像玻璃的关键）
+    ctx.save();
+    polyPath(F);
+    ctx.clip();
+    const fxL = Math.min(F[0].x, F[1].x, F[2].x, F[3].x) - 20;
+    const fxR = Math.max(F[0].x, F[1].x, F[2].x, F[3].x) + 20;
+    const fyT = Math.min(F[0].y, F[1].y, F[2].y, F[3].y) - 20;
+    const fyB = Math.max(F[0].y, F[1].y, F[2].y, F[3].y) + 20;
+    const w0 = P(-gw * 0.95, gh * 1.05, 0), w1 = P(gw * 0.85, gh * 0.10, 0);
+    const gs = ctx.createLinearGradient(w0.x, w0.y, w1.x, w1.y);
+    gs.addColorStop(0, 'rgba(232,248,240,0)');
+    gs.addColorStop(0.14, 'rgba(232,248,240,.10)');
+    gs.addColorStop(0.24, 'rgba(232,248,240,.03)');
+    gs.addColorStop(0.33, 'rgba(232,248,240,0)');
+    gs.addColorStop(0.52, 'rgba(232,248,240,0)');
+    gs.addColorStop(0.66, 'rgba(232,248,240,' + (0.065 + fres * 0.05).toFixed(3) + ')');
+    gs.addColorStop(0.78, 'rgba(232,248,240,.01)');
+    gs.addColorStop(1, 'rgba(232,248,240,0)');
+    ctx.fillStyle = gs;
+    ctx.fillRect(fxL, fyT, fxR - fxL, fyB - fyT);
+    ctx.restore();
+    // ③ 靠近左右切边的极窄柔反光（只限贴边 0.14 世界单位内，远离 bgPts 与中央）
+    for (const sgn of [-1, 1]) {
+      const uIn = sgn * (gw - 0.14), uOut = sgn * gw;
+      const gE = ctx.createLinearGradient(P(uIn, 0, 0).x, P(uIn, 0, 0).y, P(uOut, 0, 0).x, P(uOut, 0, 0).y);
+      gE.addColorStop(0, 'rgba(214,238,228,0)');
+      gE.addColorStop(1, 'rgba(214,238,228,.18)');
+      poly([P(uIn, 0.02, 0), P(uOut, 0.02, 0), P(uOut, gh - 0.02, 0), P(uIn, gh - 0.02, 0)], gE, null, 0);
+    }
+    // ④ 玻璃插入卡槽处的底边 3.8 mm 青灰压暗带
+    const hb = Math.min(0.038, gh * 0.06);
+    const gB = ctx.createLinearGradient(P(0, hb, 0).x, P(0, hb, 0).y, P(0, 0, 0).x, P(0, 0, 0).y);
+    gB.addColorStop(0, 'rgba(22,36,26,0)');
+    gB.addColorStop(1, 'rgba(22,36,26,.32)');
+    poly([P(-gw, 0, 0), P(gw, 0, 0), P(gw, hb, 0), P(-gw, hb, 0)], gB, null, 0);
+
+    // ⑤ 四边 1.6 mm 磨砂玻璃切边亮条（顶、左、右 + 底边细亮线）
+    const ew = Math.min(0.016, gw * 0.03);
+    poly([P(-gw, gh - ew, 0), P(gw, gh - ew, 0), P(gw, gh, 0), P(-gw, gh, 0)], 'rgba(204,232,220,.62)', null, 0);
+    poly([P(-gw, 0, 0), P(-gw + ew, 0, 0), P(-gw + ew, gh, 0), P(-gw, gh, 0)], 'rgba(198,228,216,.50)', null, 0);
+    poly([P(gw - ew, 0, 0), P(gw, 0, 0), P(gw, gh, 0), P(gw - ew, gh, 0)], 'rgba(198,228,216,.50)', null, 0);
+    poly(F, null, 'rgba(210,238,226,' + (0.76 + fres * 0.2).toFixed(2) + ')', facing < 0.3 ? 1.6 : 1.2);
+    line([F[0], F[1]], 'rgba(225,244,234,.85)', 1.5);
+  }
+
+  // ⑤ 近侧夹座侧壁（在玻璃前，自然压住玻璃两端边缘）
+  for (const ss of [-1, 1]) drawStandWall(q, gw, gh, d, ss, nearSide);
+}
 
       // 光屏：用来验证「像是虚像」。放在像的位置上，屏上什么也没有。
       // 高度读 state.sh（可调）——写死 SCR_H 会让滑块调高时屏还是原来那么矮。
       function drawScreen(q) {
-        const hS = state.sh;
-        const x0 = state.sx - SCR_W, x1 = state.sx + SCR_W;
-        const pts = [
-          project([x0, 0, state.sz], q), project([x1, 0, state.sz], q),
-          project([x1, hS, state.sz], q), project([x0, hS, state.sz], q)
-        ];
-        const hit = state.screenHit;
-        const g = ctx.createLinearGradient(pts[0].x, pts[0].y, pts[2].x, pts[2].y);
-        // 光屏是不透明的白卡纸：它必须挡得住后面的东西，否则「屏上什么都没有」这件事说不清
-        g.addColorStop(0, 'rgba(241,245,249,.97)');
-        g.addColorStop(1, 'rgba(170,183,197,.95)');
-        poly(pts, g, 'rgba(2,6,23,.5)', 5);
-        poly(pts, null, hit ? 'rgba(52,211,153,.95)' : 'rgba(203,213,225,.8)', hit ? 2.8 : 1.6);
-        const t = project([state.sx, hS * 0.55, state.sz], q);
+  const hS = state.sh;
+  const thB = 0.045;
+  const zPos = q.eye[2] >= state.sz ? 1 : -1;
+  const zf = state.sz + zPos * thB * 0.5, zb = state.sz - zPos * thB * 0.5;
+  const x0 = state.sx - SCR_W, x1 = state.sx + SCR_W;
+  // 一体式短底脚（比屏略窄、前后伸出托住屏板）
+  const fx = SCR_W * 0.82, fd = 0.24, fh = 0.045;
+  const faces = [];
+  const footCols = {
+    top: '#dcd9cf', front: '#bdb9ae', back: '#b0aca2', left: '#c8c4ba', right: '#b5b1a7', edge: 'rgba(95,91,82,.45)'
+  };
+  for (const f of boxFaces(state.sx, 0.002, state.sz, fx, fh * 0.5, fd, footCols)) faces.push(f);
+  // 屏板 5 个面（后表面不透明打底，保证遮挡背后物体）
+  const mainQuad = [[x0, 0, zb], [x1, 0, zb], [x1, hS, zb], [x0, hS, zb]];
+  faces.push({ p: mainQuad, fill: '#d7d4cb', stroke: 'rgba(110,106,98,.5)', lw: 1 });
+  faces.push({ p: [[x0, hS, zb], [x1, hS, zb], [x1, hS, zf], [x0, hS, zf]], fill: '#ebe8df', stroke: 'rgba(110,106,98,.45)', lw: 0.8 });
+  faces.push({ p: [[x0, 0, zf], [x0, 0, zb], [x0, hS, zb], [x0, hS, zf]], fill: '#c9c5bb', stroke: 'rgba(110,106,98,.4)', lw: 0.8 });
+  faces.push({ p: [[x1, 0, zb], [x1, 0, zf], [x1, hS, zf], [x1, hS, zb]], fill: '#b8b4aa', stroke: 'rgba(110,106,98,.4)', lw: 0.8 });
+  drawSolidFaces(faces, q);
+
+  // 主屏面：哑光暖白卡纸（前表面亮、背表面略灰），不透明
+  const pF = [[x0, 0, zf], [x1, 0, zf], [x1, hS, zf], [x0, hS, zf]].map(p => project(p, q));
+  const facingFront = zPos > 0;
+  const g = ctx.createLinearGradient(pF[3].x, pF[3].y, pF[0].x, pF[0].y);
+  if (facingFront) {
+    g.addColorStop(0, 'rgba(246,244,238,.99)');
+    g.addColorStop(0.55, 'rgba(236,233,225,.99)');
+    g.addColorStop(1, 'rgba(216,212,202,.98)');
+  } else {
+    g.addColorStop(0, 'rgba(226,223,215,.99)');
+    g.addColorStop(1, 'rgba(198,194,185,.99)');
+  }
+  poly(pF, g, null, 0);
+  poly(pF, null, 'rgba(110,106,96,.58)', 1.3);
+  // 板面四周轻微纸边压痕（精致卡纸感）
+  const inS = 0.035;
+  const pIn = [[x0 + inS, inS, zf], [x1 - inS, inS, zf], [x1 - inS, hS - inS, zf], [x0 + inS, hS - inS, zf]].map(p => project(p, q));
+  line(pIn.concat([pIn[0]]), 'rgba(150,144,132,.20)', 0.8);
+
+  const hit = state.screenHit;
+  if (hit) poly(pF, null, 'rgba(16,185,129,.95)', 2.8);
+  const t = project([state.sx, hS * 0.55, state.sz], q);
         label({ x: t.x, y: t.y }, '光屏', 'rgba(226,232,240,.92)', 11);
-        // 【用户要求去掉】原来屏正放在像位时这里还会再画一行「屏上无光斑 → 虚像」。
-        // 那行字正压在光屏（也就是像）身上，把最该看清的地方挡住了 —— 整行去掉。
-        // 「屏上没有光斑」这件事改由侧栏的「观察提示」文字说明，不占画面。
-      }
+}
 
       /* ============================================================
        * 光路的画法
