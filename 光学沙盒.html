@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>光学沙盒 · BIN物理虚拟实验平台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%230f1c2e%27/%3E%3Cpath d=%27M32 10 L54 50 L10 50 Z%27 fill=%27%2338bdf8%27 fill-opacity=%27.25%27 stroke=%27%237dd3fc%27 stroke-width=%273%27/%3E%3Cpath d=%27M4 32 L26 34%27 stroke=%27white%27 stroke-width=%273%27/%3E%3Cpath d=%27M38 36 L62 28%27 stroke=%27%23ef4444%27 stroke-width=%273%27/%3E%3Cpath d=%27M38 37 L62 38%27 stroke=%27%2322c55e%27 stroke-width=%273%27/%3E%3Cpath d=%27M38 38 L62 48%27 stroke=%27%23a855f7%27 stroke-width=%273%27/%3E%3C/svg%3E">
+  <title>光学沙盒 · BIN物理虚拟实验平台</title>
 <script src="auth-check.js"></script>
 <script>if(window.self!==window.top){document.documentElement.classList.add("bin-in-frame");document.documentElement.classList.add("bin-has-bar-page");}</script>
 <link rel="stylesheet" href="brand/topbar.css">
@@ -174,6 +175,23 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
   body.sb-fullscreen .tool-name{font-size:10.5px;margin-top:3px;}
   body.sb-fullscreen .tool-sub,body.sb-fullscreen .tool-badge,body.sb-fullscreen .lib-foot{display:none;}
 }
+/* 拓展版沙盒：53 器材目录与全屏纯净约束 */
+#catTabs{flex-wrap:nowrap!important;overflow-x:auto!important;scrollbar-width:none;padding-bottom:2px;}
+#catTabs::-webkit-scrollbar{display:none;}
+#catTabs .cat-tab{flex:0 0 auto!important;white-space:nowrap;}
+#presetsBar{overflow-x:auto!important;flex-wrap:nowrap!important;scrollbar-width:thin;max-width:100%;}
+#presetsBar .preset-btn{flex:0 0 auto!important;white-space:nowrap;}
+.preset-select-wrap{display:flex;align-items:center;gap:4px;flex:0 0 auto;}
+.preset-select{background:#1e293b;color:#e2e8f0;border:1px solid rgba(56,189,248,0.45);border-radius:8px;padding:5px 8px;font-size:12px;font-weight:600;max-width:210px;cursor:pointer;outline:none;}
+.tool-badge.badge-0{background:rgba(14,116,144,0.85);color:#e0f2fe;}
+.tool-badge{background:rgba(14,116,144,0.85);color:#e0f2fe;}
+.tool-thumb{height:64px!important;overflow:hidden;}
+.tool-thumb img{width:100%;height:100%;object-fit:contain;display:block;}
+body.sb-fullscreen #guideChip,
+body.sb-fullscreen #livePills,
+body.sb-fullscreen .stage-hud-top,
+body.sb-fullscreen .sel-bar,
+body.sb-fullscreen .stage-tip{display:none!important;}
 </style>
 </head>
 <body>
@@ -292,6 +310,9 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
 <script src="assets/optics-models.js"></script>
 <script src="assets/optics-sandbox-models.js"></script>
 <script src="assets/optics-sandbox-physics.js"></script>
+<script src="assets/optics-ext-kernels.js"></script>
+<script src="assets/optics-lab-special.js"></script>
+<script src="assets/optics-models-ext.js"></script>
 <script>
 (function () {
   'use strict';
@@ -424,6 +445,31 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
   spotPoints.renderOrder = 20;
   scene.add(spotPoints);
 
+  // 三维发光圆管池：专画带三维高度 y 的光路（折射演示仪/眼球模型/手电三维光锥/不可见光辅助虚影）
+  const TUBE_MAX = 2600;
+  const tubeGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
+  tubeGeo.translate(0, 0.5, 0);
+  tubeGeo.rotateZ(-Math.PI / 2);
+  const tubeMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.72, blending: THREE.NormalBlending, depthWrite: false, toneMapped: false });
+  const tubeMesh = new THREE.InstancedMesh(tubeGeo, tubeMat, TUBE_MAX);
+  tubeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  tubeMesh.frustumCulled = false;
+  tubeMesh.count = 0;
+  tubeMesh.renderOrder = 9;
+  scene.add(tubeMesh);
+  // 预初始化 instanceColor 缓冲，避免 setColorAt 首次分配问题
+  tubeMesh.setColorAt(0, new THREE.Color('#ffffff'));
+  tubeMesh.count = 0;
+
+  // 纯白共线光束补偿管（NormalBlending 半透明乳白芯线盖在紫光带上方，恢复白光本色）
+  const whiteTubeMat = new THREE.MeshBasicMaterial({ color: '#fffdf4', transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false });
+  const whiteTubeMesh = new THREE.InstancedMesh(tubeGeo, whiteTubeMat, 600);
+  whiteTubeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  whiteTubeMesh.frustumCulled = false;
+  whiteTubeMesh.count = 0;
+  whiteTubeMesh.renderOrder = 14;
+  scene.add(whiteTubeMesh);
+
   // 选中器材底环高亮（3D 世界固定贴合地面的光圈）
   const selRingGeo = new THREE.RingGeometry(0.86, 1.0, 72);
   selRingGeo.rotateX(-Math.PI / 2);
@@ -438,30 +484,32 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
   // ===========================================================================
   // 2. 器材模型分发器
   // ===========================================================================
+  const ME = window.OpticsModelsExt;
+  const FULL_CATALOG = ((ME && ME.CATALOG) ? ME.CATALOG.slice() : K.SANDBOX_CATALOG.map(c => Object.assign({ id: c.type }, c))).slice();
+  // 追加水透镜专属卡（青蓝滚花环+橡皮膜+刻度注射器外观，注/抽水实时改变焦距与凸凹形态）
+  if (!FULL_CATALOG.some(c => c.id === 'waterLensCard')) {
+    FULL_CATALOG.push({
+      id: 'waterLensCard', type: 'lens', cat: 'optics', title: '水透镜（注水变焦）',
+      sub: '橡皮膜水透镜 · 注/抽水变焦', badge: '水透镜',
+      defaults: { isWaterLens: true, waterMl: 25, aperture: 76, lensStyle: 'round15', lensKind: 'biconvex', f: 202, concave: false }
+    });
+  }
   function buildModelFor(item) {
-    switch (item.type) {
-      case 'bench': return K.models.buildBench(M);
-      case 'lens': return K.models.buildLens(M, item, BEAM_Y);
-      case 'screen': return K.models.buildScreen(M, item, BEAM_Y);
-      case 'deskScreen': return K.models.buildDeskScreen(M, item, BEAM_Y);
-      case 'fsource': return K.models.buildFSource(M, item, BEAM_Y);
-      case 'laser': return K.models.buildSandboxLaser(M, item, BEAM_Y);
-      case 'laser3': return K.models.buildLaser3(M, item, BEAM_Y);
-      case 'candle': return K.models.buildCandle(M, item, BEAM_Y);
-      case 'mirror': return K.models.buildPlaneMirror(M, item, BEAM_Y);
-      case 'halfGlass': return K.models.buildHalfGlass(M, item, BEAM_Y);
-      case 'reflDemo': return K.models.buildSandboxReflDemo(M, item, BEAM_Y);
-      case 'gridPaper': return K.models.buildGridPaper(M);
-      case 'ruler': return K.models.buildRuler(M);
-      case 'triangleRuler': return K.models.buildTriangleRuler(M);
-      case 'pencil': return K.models.buildPencil(M);
-      case 'protractor': return K.models.buildProtractor(M);
-      default: return { group: new THREE.Group(), update() {} };
-    }
+    if (ME && ME.buildModelFor) return ME.buildModelFor(M, item, BEAM_Y);
+    return { group: new THREE.Group(), update() {} };
   }
 
-  const CATALOG_MAP = {};
-  K.SANDBOX_CATALOG.forEach(c => { CATALOG_MAP[c.type] = c; });
+  const CATALOG_MAP = {};       // 底层 type -> 代表卡（向后兼容）
+  const CAT_BY_KEY = {};        // 目录卡唯一键 catId -> 目录卡
+  FULL_CATALOG.forEach(c => {
+    const key = c.id || c.type;
+    CAT_BY_KEY[key] = c;
+    if (!CATALOG_MAP[c.type]) CATALOG_MAP[c.type] = c;
+  });
+  function titleOf(it) {
+    const c = it && it.catId && CAT_BY_KEY[it.catId];
+    return (c && c.title) || (it && CATALOG_MAP[it.type] && CATALOG_MAP[it.type].title) || (it ? it.type : '');
+  }
 
   function disposeGroup(root) {
     if (!root) return;
@@ -481,10 +529,16 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     mats.forEach(m => m.dispose());
   }
 
-  function makeItem(type, x, z, angle, extra) {
-    const def = CATALOG_MAP[type] ? CATALOG_MAP[type].defaults : {};
-    const it = Object.assign({ id: uid(), type, x: x || 0, z: z || 0, angle: angle || 0 }, JSON.parse(JSON.stringify(def || {})));
+  function makeItem(typeOrId, x, z, angle, extra) {
+    const c = CAT_BY_KEY[typeOrId];
+    const realType = c ? c.type : typeOrId;
+    const def = c ? c.defaults : (CATALOG_MAP[realType] ? CATALOG_MAP[realType].defaults : {});
+    const it = Object.assign({ id: uid(), type: realType, catId: c ? (c.id || c.type) : realType }, JSON.parse(JSON.stringify(def || {})));
+    it.x = (x != null) ? x : (it.x || 0);
+    it.z = (z != null) ? z : (it.z || 0);
+    it.angle = (angle != null) ? angle : (it.angle != null ? it.angle : 0);
     if (extra) Object.keys(extra).forEach(k => { it[k] = extra[k]; });
+    it.type = realType;
     return it;
   }
 
@@ -505,7 +559,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     }
     // 光屏上的成像图层（3D 白卡正面画倒立 F 实像或烛焰实像）
     if (item.type === 'screen' || item.type === 'deskScreen') {
-      const W = item.type === 'screen' ? 100 : 80, H = item.type === 'screen' ? 112 : 90;
+      const W = item.type === 'screen' ? (item.wMm || (item.big ? 200 : 100)) : (item.wMm || 80), H = item.type === 'screen' ? (item.hMm || (item.big ? 132 : 112)) : 90;
       const cv = K.makeCanvas(512, 576);
       const tx = K.canvasTex(cv, true);
       const mat = new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false, opacity: 0.96 });
@@ -537,6 +591,8 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     screenViewMode: 'screen', // 'screen' 光屏承接 | 'eye' 透过透镜看虚像
     watchScreenId: null,      // 观察窗当前锁定的光屏 ID（null 自动选）
     activePreset: '空实验台',
+    showInvisible: false,
+    timeScale: 1,
     fullscreen: false,
     libCat: 'all',
     lastTrace: null,
@@ -574,8 +630,12 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
 
   function sigForModel(it) {
     // 哪些字段改变需要重跑模型 update（模型内部已有更细的几何缓存）
-    return [it.type, it.angle, it.onBench ? 1 : 0, it.concave ? 1 : 0, it.f, it.aperture, it.on, it.color,
-      it.spacing, it.mode, it.wMm, it.doubleSide, it.thk, it.wMm, it.reflRate, it.doubleCoat, it.angleDeg, it.foldDeg, it.builtinLaser, it.showAngle].join('|');
+    return [it.type, it.catId, it.angle, it.onBench ? 1 : 0, it.concave ? 1 : 0, it.f, it.aperture, it.on, it.color,
+      it.spacing, it.mode, it.wMm, it.doubleSide, it.thk, it.hMm, it.reflRate, it.doubleCoat, it.angleDeg, it.foldDeg, it.builtinLaser, it.showAngle,
+      it.lensKind, it.lensStyle, it.rough, it.Rmm, it.n, it.apexDeg, it.strength, it.face, it.ch0, it.ch1, it.ch2,
+      it.spreadDeg, it.beamKind, it.elevationDeg, it.tintTea, it.xray, it.glasses, it.glassPowerScale, it.uObjMm,
+      it.accommodate, it.nWater, it.holeMm, it.upright, it.aimOn, it.big, it.laserOn, it.beamOn,
+      it.drops ? JSON.stringify(it.drops) : ''].join('|');
   }
 
   function syncModelsFromState() {
@@ -584,7 +644,8 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     for (const it of state.items) {
       seen.add(it.id);
       let entry = instances.get(it.id);
-      if (!entry || entry.type !== it.type) {
+      const catKey = it.catId || it.type;
+      if (!entry || entry.type !== it.type || entry.catKey !== catKey || entry.lensStyle !== it.lensStyle || entry.lensKind !== it.lensKind) {
         if (entry) {
           scene.remove(entry.api.group);
           disposeGroup(entry.api.group);
@@ -593,7 +654,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
         const api = buildModelFor(it);
         addInstanceExtras(it, api);
         scene.add(api.group);
-        entry = { api, type: it.type, sig: null };
+        entry = { api, type: it.type, catKey, lensStyle: it.lensStyle, lensKind: it.lensKind, sig: null };
         instances.set(it.id, entry);
       }
       const sg = sigForModel(it);
@@ -623,7 +684,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     }
   }
 
-  function loadItemsData(arr, preserveIds) {
+  function loadItemsData(arr, preserveIds, exactProps) {
     // 清掉旧的
     for (const [, entry] of instances) {
       scene.remove(entry.api.group);
@@ -631,8 +692,15 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     }
     instances.clear();
     state.items = (arr || []).map(raw => {
-      const it = makeItem(raw.type, raw.x, raw.z, raw.angle, raw);
-      if (raw.id) it.id = raw.id; // 保持预设里引用 id（如屏对准）一致
+      let it;
+      if (exactProps) {
+        it = JSON.parse(JSON.stringify(raw));
+        it.id = raw.id || uid();
+        if (!it.catId) it.catId = raw.type;
+      } else {
+        it = makeItem(raw.type, raw.x, raw.z, raw.angle, raw);
+        if (raw.id) it.id = raw.id; // 保持预设里引用 id（如屏对准）一致
+      }
       return it;
     });
     state.selectedId = null;
@@ -851,13 +919,376 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     }
   };
 
+  const NEW_EXT_PRESETS = {
+    // ===================== A. 光源与色光 =====================
+    '三原色色光混合': {
+      group: '色光与色散', guideTitle: '色光的混合（三原色手电 + 大屏）',
+      guide: '红、绿、蓝三束手电光斜射向同一块大光屏：单独一区呈红/绿/蓝，两两重叠分别呈黄、品红、青，三光交汇处变成纯白！点「正对首个光屏看现象」可满屏欣赏七色加色区，或拖动任意手电的「竖直俯仰角」「发散半角」自己调出黄、品红、青色。',
+      view: { tx: 95, ty: 72, tz: 0, r: 600, phi: 1.12, theta: -1.25 },
+      watchType: 'screen',
+      build: () => [
+        makeItem('torchR', -80, 0, 0, { color: 'red', on: true, beamKind: 'spot', spreadDeg: 6.28, elevationDeg: 2.88 }),
+        makeItem('torchG', -80, -95, -13.13, { color: 'green', on: true, beamKind: 'spot', spreadDeg: 6.28, elevationDeg: -2.06 }),
+        makeItem('torchB', -80, 95, 13.13, { color: 'blue', on: true, beamKind: 'spot', spreadDeg: 6.28, elevationDeg: -2.06 }),
+        makeItem('bigScreen', 220, 0, 180, { big: true, wMm: 200, hMm: 132 })
+      ]
+    },
+    '七色光斑标准正三角形': {
+      group: '色光与色散', guideTitle: '七区分离：红顶绿左蓝右的正三角形七色区',
+      guide: '经典物理课件里的七区加色图！三圆心呈正三角形排布：上方单红、左下单绿、右下单蓝；红+绿=黄（下中偏左）、红+蓝=品红、绿+蓝=青，正中心三圆重叠是纯白色！试试把任意一支手电开关关掉（选中后点「手电已开」），看剩余两色加出什么颜色。',
+      view: { tx: 95, ty: 72, tz: 0, r: 610, phi: 1.13, theta: -1.3 },
+      watchType: 'screen',
+      build: () => [
+        makeItem('torchR', -80, 0, 0, { color: 'red', on: true, beamKind: 'spot', spreadDeg: 5.5, elevationDeg: 3.05 }),
+        makeItem('torchG', -80, -90, -12.91, { color: 'green', on: true, beamKind: 'spot', spreadDeg: 5.5, elevationDeg: -2.05 }),
+        makeItem('torchB', -80, 90, 12.91, { color: 'blue', on: true, beamKind: 'spot', spreadDeg: 5.5, elevationDeg: -2.05 }),
+        makeItem('bigScreen', 220, 0, 180, { big: true, wMm: 200, hMm: 132 })
+      ]
+    },
+    '色光与色素混合对比': {
+      group: '色光与色散', guideTitle: '加色混合（光）vs 减色混合（色素）同台对比',
+      guide: '左半台：红+绿+蓝三原色光相加得到白光（加色混合，光越加越亮）。右半台三行白激光穿色素水杯后选择性吸收（减色混合）：第 1 行蓝杯透纯蓝光、第 2 行「黄杯+蓝杯串联」先后滤掉红光蓝光透出纯绿光、第 3 行红杯透纯红光！点选任意水杯点「+1 滴」或拖滴瓶点「滴入最近的水杯」，透射光色实时变化。',
+      view: { tx: 0, ty: 60, tz: 60, r: 1280, phi: 1.05, theta: -1.48 },
+      build: () => [
+        // 左半台：三原色手电加色（整体平移 dx=-330, dz=-100）
+        makeItem('torchR', -410, -100, 0, { color: 'red', on: true, beamKind: 'spot', spreadDeg: 6.28, elevationDeg: 2.88 }),
+        makeItem('torchG', -410, -195, -13.13, { color: 'green', on: true, beamKind: 'spot', spreadDeg: 6.28, elevationDeg: -2.06 }),
+        makeItem('torchB', -410, -5, 13.13, { color: 'blue', on: true, beamKind: 'spot', spreadDeg: 6.28, elevationDeg: -2.06 }),
+        makeItem('bigScreen', -110, -100, 180, { big: true, wMm: 170, hMm: 120 }),
+        // 右半台三条平行白光分别穿 蓝杯 / 黄杯+蓝杯串杯 / 红杯 落在右侧三块小光屏上（三行 z = 60 / 200 / 340 互不串光）
+        makeItem('whiteLaser', 20, 60, 0, { color: 'white', on: true }),
+        makeItem('waterCup', 160, 60, 0, { drops: { red: 0, yellow: 0, blue: 10 }, waterMl: 150 }),
+        makeItem('deskScreen', 300, 60, 180, {}),
+        makeItem('whiteLaser', 20, 210, 0, { color: 'white', on: true }),
+        makeItem('waterCup', 120, 210, 0, { drops: { red: 0, yellow: 10, blue: 0 }, waterMl: 150 }),
+        makeItem('waterCup', 260, 210, 0, { drops: { red: 0, yellow: 0, blue: 10 }, waterMl: 150 }),
+        makeItem('deskScreen', 400, 210, 180, {}),
+        makeItem('whiteLaser', 20, 360, 0, { color: 'white', on: true }),
+        makeItem('waterCup', 160, 360, 0, { drops: { red: 10, yellow: 0, blue: 0 }, waterMl: 150 }),
+        makeItem('deskScreen', 300, 360, 180, {}),
+        makeItem('dropBlue', 120, 445, -35, {}),
+        makeItem('dropYellow', 120, 295, 35, {})
+      ]
+    },
+
+    // ===================== B. 直线传播与平面镜 =====================
+    '小孔成像': {
+      group: '直线传播与反射', guideTitle: '小孔成像：光沿直线传播成倒立实像',
+      guide: '左侧 F 光源发出的光穿过中央小孔板，在右侧大光屏上形成上下颠倒、左右也颠倒的 F 实像！观察光路图里交叉的金色光线：为什么顶端的光跑到了屏下方？拖动小孔板的「孔径 d」滑块或点 2mm / 6mm / 18mm 快捷档，验证「孔越小像越清晰、孔越大像越亮越模糊」！拖动光屏改变像距，看像随之放大缩小。',
+      view: { tx: 0, ty: 60, tz: 30, r: 660, phi: 0.95, theta: -1.1 },
+      watchType: 'screen',
+      build: () => [
+        makeItem('fsource', -220, 0, 0, { on: true }),
+        makeItem('pinhole', 0, 0, 180, { holeMm: 2.5, wMm: 100 }),
+        makeItem('bigScreen', 200, 0, 180, { big: true, wMm: 170, hMm: 150 })
+      ]
+    },
+    '茶色玻璃平面镜成像': {
+      group: '直线传播与反射', guideTitle: '茶色玻璃探究平面镜成像：两支对称蜡烛',
+      guide: '透明半反茶色玻璃既能反射烛光成像，又能透光看到玻璃后的蜡烛 B！左侧点燃蜡烛 A，右侧火焰片蜡烛 B 放在对称位置，从玻璃前斜看可见烛焰像恰好落在蜡烛 B 上（大小相等、到镜面距离相等）。打开「对称虚像线」可直观读出等距关系；也可将右侧蜡烛 B 拖偏一点，看还能否与 A 的像重合。',
+      view: { tx: 0, ty: 30, tz: 0, r: 690, phi: 0.78, theta: -0.85 },
+      showImageHelper: true,
+      build: () => [
+        makeItem('teaGlass', 0, 0, 0, { thk: 4, wMm: 240, reflRate: 0.45, tintTea: true }),
+        makeItem('candle', -130, 0, 0, { mode: 'lit' }),
+        makeItem('candleFlameCard', 130, 0, 0, { mode: 'card' }),
+        makeItem('gridPaper', 0, 0, 90, {})
+      ]
+    },
+    '两次反射与潜望镜': {
+      group: '直线传播与反射', guideTitle: '两次反射：平行光平移与潜望镜原理',
+      guide: '三线光源的绿色平行光束射向第一面 45° 平面镜，被向下反射；再射入下方 45° 第二面平面镜，被折回水平向右射出！比较入射光束与最终出射光束：方向严格平行、横向平移了一段距离——这就是潜望镜（以及双平面镜转角棱镜）的核心光学原理。旋转任一面镜子几度，看出射方向如何偏离平行。',
+      view: { tx: -30, ty: 40, tz: -115, r: 820, phi: 1.05, theta: -1.35 },
+      build: () => [
+        makeItem('laser3', -240, 0, 0, { color: 'green', on: true, spacing: 16 }),
+        makeItem('mirror', 0, 0, 135, { wMm: 170 }),
+        makeItem('mirror', 0, -230, 315, { wMm: 170 }),
+        makeItem('gridPaper', -20, -115, 90, {})
+      ]
+    },
+    '镜面反射与漫反射': {
+      group: '直线传播与反射', guideTitle: '镜面反射 vs 漫反射：平行入射的不同命运',
+      guide: '上排：6 束平行红光射到光滑平面镜上，反射光依然整整齐齐保持平行（方向一致地斜向左上方射出）！下排：同样 6 束平行蓝光射到粗糙漫反射板上，反射光立刻向四面八方散开！关键结论：漫反射并不是不遵守反射定律——而是粗糙表面各点法线方向不同，每条光线在自己那一小块微面上依然严格满足「反射角 = 入射角」。选中下方粗糙板把「表面粗糙度」拉到 0，看它立刻变回整齐镜面反射！',
+      view: { tx: -90, ty: 40, tz: 0, r: 1020, phi: 0.92, theta: -1.42 },
+      build: () => [
+        // 上排镜面组：两组三线红光并排错位铺满镜面
+        makeItem('key3Source', -270, -190, 0, { ch0: true, ch1: true, ch2: true, color: 'red', on: true, spacing: 13 }),
+        makeItem('key3Source', -270, -142, 0, { ch0: true, ch1: true, ch2: true, color: 'red', on: true, spacing: 13 }),
+        makeItem('mirror', 0, -166, 162, { wMm: 150 }),
+        // 下排漫反射组：同样的平行入射几何
+        makeItem('key3Source', -270, 142, 0, { ch0: true, ch1: true, ch2: true, color: 'blue', on: true, spacing: 13 }),
+        makeItem('key3Source', -270, 190, 0, { ch0: true, ch1: true, ch2: true, color: 'blue', on: true, spacing: 13 }),
+        makeItem('roughBoard', 0, 166, 162, { rough: 0.65, wMm: 150 })
+      ]
+    },
+
+    // ===================== C. 球面镜与透镜家族 =====================
+    '凹面镜与凸面镜': {
+      group: '透镜与曲面镜', guideTitle: '凹面镜会聚 vs 凸面镜发散（双面曲面镜）',
+      guide: '上排：三线平行红光射向凹面镜，反射光线在镜前精确会聚于焦点（F = R/2 = 120mm）后继续交叉散开！下排：同样的三线平行红光射向凸面镜，反射光线发散射向四面，反向延长线在镜后交于一点（虚焦点）。点选球面镜用右侧「凹面镜/凸面镜」切换或旋转 180°，同一块双面镜两面性质立刻互换对比！',
+      view: { tx: -60, ty: 40, tz: 0, r: 980, phi: 0.95, theta: -1.42 },
+      build: () => [
+        makeItem('key3Source', -250, -175, 0, { ch0: true, ch1: true, ch2: true, color: 'red', on: true, spacing: 24 }),
+        makeItem('sphericalMirror', 0, -175, 180, { face: 'concave', Rmm: 240, wMm: 150 }),
+        makeItem('key3Source', -250, 175, 0, { ch0: true, ch1: true, ch2: true, color: 'red', on: true, spacing: 24 }),
+        makeItem('sphericalMirror', 0, 175, 180, { face: 'convex', Rmm: 240, wMm: 150 })
+      ]
+    },
+    '认识凸透镜和凹透镜': {
+      group: '透镜与曲面镜', guideTitle: '认识凸透镜和凹透镜：六种截面厚薄与对光作用',
+      guide: '左中右三行分别用三线光源照射：上排双凸透镜（中间厚边缘薄→会聚）、中排正弯月透镜「凹凸透镜」（一面凹一面凸，但中间仍然厚→照样会聚！）、下排双凹透镜（中间薄边缘厚→发散）。右侧静态陈列其余三种截面透镜（平凸、平凹、负弯月），点选任意透镜可在右侧「透镜截面形状」一键切换 6 种截面并观察对光线的实时偏折！',
+      view: { tx: 10, ty: 40, tz: 0, r: 1380, phi: 0.96, theta: -1.5 },
+      build: () => [
+        // 三行实时光路（z = -260, 0, +260）
+        makeItem('key3Source', -360, -260, 0, { color: 'red', spacing: 14, on: true }),
+        makeItem('lensBiconvex15', -80, -260, 0, { f: 150, aperture: 60, concave: false, lensKind: 'biconvex', lensStyle: 'round15' }),
+        makeItem('key3Source', -360, 0, 0, { color: 'green', spacing: 14, on: true }),
+        makeItem('lensMenPos', -80, 0, 0, { f: 210, concave: false, lensKind: 'meniscusPos', lensStyle: 'round15' }),
+        makeItem('key3Source', -360, 260, 0, { color: 'blue', spacing: 14, on: true }),
+        makeItem('lensBiConcave15', -80, 260, 0, { f: 110, concave: true, lensKind: 'biconcave', lensStyle: 'round15' }),
+        // 右侧静态陈列 3 种（不带光，供观察外观厚薄与替换）
+        makeItem('lensPlanoCx', 330, -260, -32, { f: 170, concave: false, lensKind: 'planoConvex', lensStyle: 'round15' }),
+        makeItem('lensPlanoCc', 330, 0, -32, { f: 170, concave: true, lensKind: 'planoConcave', lensStyle: 'round15' }),
+        makeItem('lensMenNeg', 330, 260, -32, { f: 210, concave: true, lensKind: 'meniscusNeg', lensStyle: 'round15' })
+      ]
+    },
+    '观察凹透镜': {
+      group: '透镜与曲面镜', guideTitle: '观察凹透镜：平行光发散与屏上放大的光斑',
+      guide: '三线平行红激光正入射凹透镜（中间薄边缘厚），经过透镜后向外侧发散射出，照到后方光屏上形成比入射光束宽得多的光斑！把光屏往远处拉，发散光斑越来越大；在右侧切换不同凹透镜截面（双凹/平凹/负弯月）或调整焦距绝对值，看发散程度如何随焦距变化。',
+      view: { tx: 20, ty: 50, tz: 0, r: 920, phi: 1.05, theta: -1.2 },
+      watchType: 'screen',
+      build: () => [
+        makeItem('laser3', -250, 0, 0, { color: 'red', spacing: 14, on: true }),
+        makeItem('lensConcave', -10, 0, 0, { f: 110, aperture: 40, concave: true, lensKind: 'biconcave', lensStyle: 'bench' }),
+        makeItem('screen', 270, 0, 180, { wMm: 140, hMm: 130 })
+      ]
+    },
+    '三条特殊光线': {
+      group: '透镜与曲面镜', guideTitle: '凸透镜三条特殊光线：红过焦点、绿过光心、蓝变平行',
+      guide: '红激光：平行主光轴射入，折射后精确穿过右侧焦点 F（f=150mm）；绿激光：穿过光心 O 方向不偏折；蓝激光：从左侧物方焦点 F 发出射向透镜，折射后平行主光轴射出！这三条光线是作透镜成像光路图的基石。点选透镜拖动「焦距 f」滑块——三条激光会自动跟着焦距移动并保持上述三条性质永远成立！',
+      view: { tx: 10, ty: 40, tz: 0, r: 820, phi: 1.15, theta: -1.45 },
+      build: () => {
+        const L = makeItem('lens', 0, 0, 0, { f: 150, aperture: 44, concave: false, lensKind: 'biconvex', lensStyle: 'bench' });
+        const list = [L];
+        // 与 layoutSpecialRaysFor 相同的精确初始几何（预设加载即可见三光线，无需额外点击）
+        const ox = L.x, oz = L.z, f = 150, u = { x: 1, z: 0 }, lat = { x: 0, z: 1 };
+        const mkR = (tag, color, px, pz, dx, dz) => makeItem('laser', px, pz, Math.atan2(-dz, dx) * 180 / Math.PI, { color, on: true, specialRayFor: L.id, specialRayTag: tag });
+        const d2l = Math.hypot(240, 28);
+        list.push(mkR('parallel', 'red', ox - 240 * u.x - 14 * lat.x - 1.2 * u.x, oz - 240 * u.z - 14 * lat.z - 1.2 * u.z, u.x, u.z));
+        list.push(mkR('center', 'green', ox - 240 * u.x - 28 * lat.x - 1.2 * (240 / d2l), oz - 240 * u.z - 28 * lat.z - 1.2 * (28 / d2l), 240 / d2l, 28 / d2l));
+        const f1x = ox - f, f1z = oz, t3x = ox, t3z = oz + 16, dl3 = Math.hypot(150, 16);
+        list.push(mkR('focus', 'blue', f1x - 91.2 * (150 / dl3), f1z - 91.2 * (16 / dl3), 150 / dl3, 16 / dl3));
+        return list;
+      }
+    },
+
+    // ===================== D. 折射、全反射与棱镜 =====================
+    '探究光的折射规律': {
+      group: '折射与全反射', guideTitle: '探究光的折射规律：刻度盘上的定量关系',
+      guide: '圆盘上方是空气、下方是水（n=1.33），竖直直径为法线（0° 刻度）。红光以 51.8° 从空气斜射入水中，在水平界面上同时发生折射与微弱反射：折射光线向法线偏折（折射角约 36.1°），且入射光线、法线、折射光线在同一平面内！拖动「刻度盘光束极角」滑块从 10° 拉到 80°，观察折射角如何随之单调增大但始终小于入射角；改成垂直入射（极角 0°）看传播方向不变！',
+      view: { tx: 0, ty: 130, tz: 0, r: 560, phi: 1.42, theta: 0 },
+      build: () => [
+        makeItem('refractDemo', 0, 0, 0, { angleDeg: 51.8, color: 'red', nWater: 1.333, on: true })
+      ]
+    },
+    '全反射现象演示': {
+      group: '折射与全反射', guideTitle: '全反射现象：光从水射向空气不再折射出去',
+      guide: '折射演示仪切换到光从下方水（n=1.333）射向空气：入射角 i = 60°，大于水对空气的临界角 C = arcsin(1/1.333) ≈ 48.6°！下方不再有折射光透入空气，全部光能按反射定律 i=r=60° 对称反射回水中（亮红对称光束）！点击右侧「临界角前 47.1°」按钮，对比略小于临界角时「强折射弱反射」，再点「全反射」看折射光突然完全消失的瞬间！',
+      view: { tx: 0, ty: 130, tz: 0, r: 560, phi: 1.42, theta: 0 },
+      build: () => [
+        makeItem('refractDemo', 0, 0, 0, { angleDeg: 120, color: 'red', nWater: 1.333, on: true })
+      ]
+    },
+    '平行玻璃砖侧移': {
+      group: '折射与全反射', guideTitle: '平行玻璃砖：侧移量与平行出射验证',
+      guide: '红光以约 40° 斜射入 100mm 厚的平行玻璃砖：在第一个界面（空气→玻璃）向法线偏折，在第二个界面（玻璃→空气）偏离法线射出。量一量：出射红光与入射红光严格平行，但向一侧平移了约 36.5mm（方格纸 10mm 一大格，可清楚数出侧移格数）！把玻璃砖「厚度 thk」从 100 拉到 40 或 140，侧移量随之减小或增大；也可以拖一只激光旋转 angle 改入射角对比。',
+      view: { tx: 0, ty: 30, tz: 0, r: 880, phi: 0.92, theta: -1.4 },
+      build: () => [
+        makeItem('gridPaper', 0, 0, 90, {}),
+        makeItem('rectGlass', 0, 0, 180, { thk: 100, wMm: 180, n: 1.5 }),
+        makeItem('laser', -170.3, -142.5, -40, { color: 'red', on: true })
+      ]
+    },
+    '半圆透镜全反射': {
+      group: '折射与全反射', guideTitle: '半圆透镜：临界角与全反射最佳演示器',
+      guide: '半圆玻璃砖的绝妙之处在于：只要让激光沿半径方向射向圆心 O，光线到达圆弧面时入射角就是 0°，绝不发生偏折，笔直穿过玻璃射到圆心 O！所有现象都发生在圆心的平直界面上。点右侧「25° / 38° / 42° / 50°」四个角度按钮（已自动排好左侧激光过圆心），亲眼见证：25°、38° 正常折射出去且折射角 > 入射角；42°（超过临界角 41.8°）和 50° 时界面折射光完全消失，只剩明亮对称的全反射光！',
+      view: { tx: -20, ty: 40, tz: 0, r: 820, phi: 0.98, theta: -1.42 },
+      build: () => {
+        const semi = makeItem('semiGlass', 0, 0, 180, { wMm: 100, n: 1.5, angle: 180 });
+        const th = -35 * Math.PI / 180, wx = Math.cos(th), wz = Math.sin(th);
+        const las = makeItem('laser', -241.2 * wx, -241.2 * wz, Math.atan2(-wz, wx) * 180 / Math.PI, { color: 'red', on: true, semiLaserFor: semi.id });
+        return [semi, las, makeItem('protractor', 0, 0, 0, {})];
+      }
+    },
+    '三棱镜光路偏折': {
+      group: '折射与全反射', guideTitle: '三棱镜光路偏折：向底边偏折且保持平行',
+      guide: '三线光源的三束平行红光射入 60° 三棱镜：在左侧面进入棱镜时折向法线，在右侧面射出时偏离法线，两次折射的共同效果是光线整体向三棱镜的底边（下方厚边）偏折！关键细节：三束出射光彼此依然严格平行，只是整体偏转了约 47.7°！旋转三棱镜观察不同入射方向的偏折角变化（最小偏向角现象）。',
+      view: { tx: 20, ty: 40, tz: -30, r: 1020, phi: 1.0, theta: -1.38 },
+      build: () => [
+        makeItem('laser3', -260, 10, 0, { color: 'red', on: true, spacing: 20 }),
+        makeItem('triPrism', 0, 0, 92, { wMm: 110, apexDeg: 60, hMm: 60, n: 1.52, strength: 0, dispersion: false })
+      ]
+    },
+    '光的色散彩虹': {
+      group: '色光与色散', guideTitle: '光的色散：一束白光变成七色彩虹',
+      guide: '一束平行白光射入玻璃三棱镜，由于玻璃对不同波长光的折射率不同（紫光折射率大偏折最厉害，红光折射率小偏折最小），原本重合的白光在两次折射后散开成红橙黄绿蓝靛紫七色彩带，精准投射在斜前方的大光屏上！为什么红光在最外侧、紫光在最内侧？因为红光偏折角最小、紫光偏折角最大。点右侧「正对首个光屏看现象」看屏上完整彩虹光带。',
+      view: { tx: 10, ty: 40, tz: 90, r: 980, phi: 1.0, theta: -2.05 },
+      watchType: 'screen',
+      build: () => [
+        makeItem('whiteLaser', -260, 10, 0, { color: 'white', on: true }),
+        makeItem('triPrism', 0, 0, 144, { wMm: 110, apexDeg: 60, hMm: 60, n: 1.52, strength: 7, dispersion: true }),
+        makeItem('bigScreen', 236.2, 266.2, 132, { big: true, wMm: 200, hMm: 132 })
+      ]
+    },
+    '色散演示器圆台分光': {
+      group: '色光与色散', guideTitle: '白光色散演示器：白光灯筒 + 圆台三棱镜实拍构型',
+      guide: '左侧白光灯筒射出的平行白光束穿过圆台中央的三棱镜后分解为扇形展开的七色光束，投射到大号光屏上汇成彩虹光带。点选灯筒可一键「在圆台上放置/摆正小棱镜」或「自动摆放彩虹承接屏」，也可以拖一枚小三棱镜移开圆台——彩虹立刻消失变回普通白光（棱镜才是分光的核心元件！）。',
+      view: { tx: -10, ty: 40, tz: 120, r: 1060, phi: 1.0, theta: -2.05 },
+      build: () => [
+        makeItem('dispUnit', -220, 0, 0, { on: true }),
+        makeItem('prismDispSm', -134, 0, 13, { wMm: 72, angle: 13, apexDeg: 60, hMm: 52, n: 1.52, strength: 7, dispersion: true }),
+        makeItem('bigScreen', 157, 261, 137.5, { big: true, wMm: 200, hMm: 132 })
+      ]
+    },
+    '平行玻璃砖与三棱镜对比': {
+      group: '折射与全反射', guideTitle: '平行玻璃砖 vs 三棱镜：侧移还是分色？',
+      guide: '两束平行白光从左向右以相同入射角射入透明玻璃器件：上排平行玻璃砖出射后仍是一束平行白光，只发生侧移、绝不分开颜色（两界面平行，色散在出射时被抵消方向差，只剩横向偏移色边极窄）！下排三棱镜两个侧面不平行，不同波长偏折角不同，白光散开成彩色扇形！让学生一眼明白：色散的根本原因是「棱镜两折射面不平行 + 折射率随波长变化」。',
+      view: { tx: 20, ty: 40, tz: 0, r: 1180, phi: 0.95, theta: -1.42 },
+      build: () => [
+        makeItem('whiteLaser', -280, -190, 0, { color: 'white', on: true }),
+        makeItem('rectGlass', -10, -190, 140, { thk: 70, wMm: 160, n: 1.52 }),
+        makeItem('whiteLaser', -280, 180, 0, { color: 'white', on: true }),
+        makeItem('triPrism', -10, 180, 138, { wMm: 110, apexDeg: 60, hMm: 60, n: 1.52, strength: 7, dispersion: true })
+      ]
+    },
+
+    // ===================== E. 眼睛与视觉矫正 =====================
+    '眼睛与眼镜透视模型': {
+      group: '眼睛与矫正', guideTitle: '眼睛与眼镜：眼球透视结构与晶状体调焦',
+      guide: '六倍放大的眼球教学模型：白色球壳为巩膜、前方凸起为透明角膜与蓝色虹膜、内部青蓝色透镜为晶状体、后方黄色内壁为视网膜，前方细银框可装矫正镜片。开启「透视模式」可看到晶状体与睫状环内部结构。拖动「视物距离 u」滑块把树/花移近：睫状肌调焦开启时晶状体自动变凸、像仍落在视网膜上；把「睫状肌调焦」关掉再看像点偏离视网膜（这就是看近久了眼睛疲劳、老花眼看近不清的原理）！点「正对眼球剖面看光路」获得最佳侧视构图。',
+      view: { tx: -20, ty: 104, tz: 0, r: 560, phi: 1.45, theta: 0.15 },
+      build: () => [
+        makeItem('eyeModel', 0, 0, 0, { mode: 'normal', glasses: 'none', xray: true, accommodate: true, beamOn: true, uObjMm: 480 })
+      ]
+    },
+    '近视与远视光学矫正': {
+      group: '眼睛与矫正', guideTitle: '近视眼戴凹透镜、远视眼戴凸透镜矫正对照',
+      guide: '上排为近视眼（眼球前后径偏长），下排为远视眼（晶状体折光偏弱），均已佩戴对应的标准度数矫正镜片（上银圈凹透镜、下银圈凸透镜）并开启透视模式：看！两组模型前方的平行光线穿过矫正镜片和晶状体后，焦点都精准地落在后壁视网膜上！点选任一球在右侧把「佩戴矫正镜片」改为「不戴镜」，立刻看到焦点跑偏到视网膜前方（近视）或后方（远视）；再改变「镜片度数倍率」探索矫正不足和过度矫正！',
+      view: { tx: -20, ty: 104, tz: 0, r: 980, phi: 1.08, theta: 0.05 },
+      build: () => [
+        makeItem('eyeModel', 0, -185, 0, { mode: 'myopia', glasses: 'concave', xray: true, accommodate: true, glassPowerScale: 1, beamOn: true, uObjMm: 600 }),
+        makeItem('eyeModel', 0, 185, 0, { mode: 'hyperopia', glasses: 'convex', xray: true, accommodate: true, glassPowerScale: 1, beamOn: true, uObjMm: 600 })
+      ]
+    },
+    '近视眼与远视眼成因对比': {
+      group: '眼睛与矫正', guideTitle: '近视与远视成因对比：不戴眼镜时像落在哪里？',
+      guide: '上排是正常眼，下排是近视眼（均未戴眼镜）。同样看远处的物体（平行光射入）：上排正常眼金光聚焦于后壁视网膜中心，光斑小而锐利；下排近视眼由于晶状体折光力过强或眼球过长，光线还没到达视网膜就已经交叉会聚（焦点在视网膜前方），到了视网膜上重新散开成一片弥散光斑，所以看远处模糊！选中下方眼球，把「mode」切到「远视眼」或戴「凸透镜」，亲身体验矫正是怎样把焦点拉回视网膜的。',
+      view: { tx: -20, ty: 104, tz: 0, r: 980, phi: 1.08, theta: 0.05 },
+      build: () => [
+        makeItem('eyeModel', 0, -185, 0, { mode: 'normal', glasses: 'none', xray: true, accommodate: true, beamOn: true, uObjMm: 600 }),
+        makeItem('eyeModel', 0, 185, 0, { mode: 'myopia', glasses: 'none', xray: true, accommodate: true, beamOn: true, uObjMm: 600 })
+      ]
+    },
+
+    // ===================== F. 红外线与综合 =====================
+    '红外线热效应探究': {
+      viewFn: (items) => {
+        const ths = items.filter(o => o.irRole);
+        if (!ths.length) return null;
+        const cx = ths.reduce((a, o) => a + o.x, 0) / ths.length;
+        const cz = ths.reduce((a, o) => a + o.z, 0) / ths.length;
+        return { tx: cx, ty: 112, tz: cz, r: 430, phi: 1.22, theta: Math.atan2(-0.946, -0.326) };
+      },
+      group: '红外线与综合', guideTitle: '红外线热效应：看不见的光却在发热！',
+      guide: '色散演示器把白光分解为七色扇形光带向右下方展开。三支温度计初始均为 22.0℃（已默认开启 10× 加速模拟时间流逝）：一支电子温度计放在红光外侧肉眼看不见光斑的红外线区（约920nm波段），另一支电子温度计放在红色可见光区，还有一支红水温度计放在远离光带的完全暗处作环境对照。静置十几秒：红外区温度计示数迅速攀升且明显高于红光区温度计！移到暗处又会慢慢冷却回 22℃。可开启左侧/右侧「红外/紫外辅助线」亲眼看看红外线的真实去向。',
+      view: { tx: 20, ty: 40, tz: 140, r: 940, phi: 1.0, theta: -1.9 },
+      timeScale: 10,
+      fitAfter: true,
+      afterPreset: (items) => {
+        // 按色散实际波长轨迹精确放置感温泡（复用 P.traceScene 实算波长落点，严格不串光）
+        const core = items.filter(o => o.type === 'dispUnit' || o.type === 'triPrism');
+        const trace = P.traceScene(core, { beamY: 72, boundX: 1500, boundZ: 1500, maxSegments: 4000, maxPaths: 1500 });
+        const posOnLam = (targetNm) => {
+          const cand = trace.paths.filter(p => p.lambdaNm && Math.abs(p.lambdaNm - targetNm) < 2 && !(p.kindTag || '').includes('refl'));
+          cand.sort((a, b) => b.pts.length - a.pts.length);
+          const p = cand[0];
+          if (!p) return { x: 200, z: 200 };
+          const pts = p.pts, n = pts.length;
+          // 从最后一段起点沿末段方向前进固定弧长 L=500mm（避开终点边界截断）
+          const a = pts[n - 2], b = pts[n - 1];
+          let dx = b.x - a.x, dz = b.z - a.z;
+          const L0 = Math.hypot(dx, dz) || 1; dx /= L0; dz /= L0;
+          const L = 900;
+          return { x: +(a.x + dx * L).toFixed(1), z: +(a.z + dz * L).toFixed(1) };
+        };
+        const pIR = posOnLam(920), pRed = posOnLam(656);
+        const thIR = makeItem('thermoDigital', pIR.x, pIR.z, 161, { bulbR: 10, tempC: 22.0, _temp: 22.0, irRole: 'infrared' });
+        const thRed = makeItem('thermoDigital', pRed.x, pRed.z, 161, { bulbR: 10, tempC: 22.0, _temp: 22.0, irRole: 'red' });
+        let dxOut = pIR.x - pRed.x, dzOut = pIR.z - pRed.z;
+        const dOut = Math.hypot(dxOut, dzOut) || 1; dxOut /= dOut; dzOut /= dOut;
+        const ambX = +(pIR.x + dxOut * 46).toFixed(1), ambZ = +(pIR.z + dzOut * 46).toFixed(1);
+        const thAmb = makeItem('thermoRed', ambX, ambZ, 161, { bulbR: 10, tempC: 22.0, _temp: 22.0, irRole: 'ambient' });
+        return items.concat([thAmb, thIR, thRed]);
+      },
+      build: () => [
+        makeItem('dispUnit', -220, 0, 0, { on: true }),
+        makeItem('prismDispSm', -134, 0, 13, { wMm: 72, angle: 13, apexDeg: 60, hMm: 52, n: 1.52, strength: 7, dispersion: true })
+      ]
+    },
+    '色散与不可见光全景': {
+      group: '红外线与综合', guideTitle: '白光色散与红外线/紫外线不可见光带',
+      guide: '白激光射入三棱镜分解出可见七色光谱；开启「红外/紫外辅助线」后，画面同时用暗红细管画出红光外侧的不可见红外线、用暗紫细管画出紫光外侧的不可见紫外线！可见光屏只会显示红橙黄绿蓝靛紫七个可见光斑，绝不会把红外线紫外线画成假光斑——但它们真实存在，且红外线携带着很强的热效应！',
+      view: { tx: 0, ty: 40, tz: 100, r: 1080, phi: 1.0, theta: -2.0 },
+      showInvisible: true,
+      build: () => [
+        makeItem('whiteLaser', -260, 10, 0, { color: 'white', on: true }),
+        makeItem('triPrism', 0, 0, 144, { wMm: 110, apexDeg: 60, hMm: 60, n: 1.52, strength: 7, dispersion: true }),
+        makeItem('bigScreen', 236.2, 266.2, 132, { big: true, wMm: 200, hMm: 132 })
+      ]
+    },
+    '玻璃水槽光的折射': {
+      group: '折射与全反射', guideTitle: '玻璃水槽中的光的折射与水、玻璃界面',
+      guide: '红光斜射入盛水的玻璃水槽：先在玻璃槽壁、再在水面发生连续折射，光路在水体中明显向法线偏折，射出水槽另一侧后又折回原方向平行传播（和玻璃砖原理一致）！把左侧灰色实验杆斜插进水里，或打开水位滑块改变水位，观察不同介质界面处的弯折现象。',
+      view: { tx: 0, ty: 40, tz: 0, r: 980, phi: 0.92, theta: -1.42 },
+      build: () => [
+        makeItem('waterTank', 0, 0, 0, { wMm: 260, dMm: 150, waterLevel: 0.64, n: 1.333 }),
+        makeItem('laser', -230, -45, -24, { color: 'red', on: true }),
+        makeItem('expRod', 10, 10, 28, { upright: false })
+      ]
+    },
+    '光学综合大舞台': {
+      group: '红外线与综合', guideTitle: '多器材相互作用综合演示台（自由混搭探索）',
+      guide: '把光具座成像与棱镜色散、球面镜、激光放在同一张实验台上！下方光具座上：F 光源 → 凸透镜 → 光屏成倒立实像（可拖 F 光源改变物距看像变大变小）；上方独立台面：绿激光射向平面镜再反射到光屏，紫色光与平行玻璃砖相互作用。全场器材均可自由拖动、旋转、叠加——这就是属于你的光学沙盒！点顶部「空实验台」即可随时清空重来。',
+      view: { tx: 0, ty: 40, tz: 0, r: 1500, phi: 0.95, theta: -1.48 },
+      build: () => [
+        makeItem('bench', -60, 180, 0, { lengthMm: 820 }),
+        makeItem('fsource', -380, 180, 0, { onBench: true, on: true }),
+        makeItem('lens', -140, 180, 0, { onBench: true, f: 130, concave: false, lensKind: 'biconvex', lensStyle: 'bench' }),
+        makeItem('screen', 40, 180, 180, { onBench: true, wMm: 100, hMm: 112 }),
+        makeItem('whiteLaser', -360, -160, 0, { color: 'white', on: true }),
+        makeItem('triPrism', -100, -160, 142, { wMm: 100, apexDeg: 60, n: 1.52, strength: 7, dispersion: true }),
+        makeItem('sphericalMirror', 260, -220, 150, { face: 'concave', Rmm: 240, wMm: 150 })
+      ]
+    }
+  };
+
+  Object.keys(NEW_EXT_PRESETS).forEach(k => { PRESETS[k] = NEW_EXT_PRESETS[k]; });
+
   function applyPreset(name, pushHistory) {
     const p = PRESETS[name];
     if (!p) return;
     if (pushHistory !== false) pushUndo();
     loadItemsData(p.build(), false);
+    if (typeof p.afterPreset === 'function') {
+      const after = p.afterPreset(state.items);
+      if (Array.isArray(after) && after.length) loadItemsData(after, true);
+    }
+    state.timeScale = p.timeScale || 1;
+    state.showInvisible = p.showInvisible != null ? !!p.showInvisible : false;
     state.activePreset = name;
     document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.preset === name));
+    const __pSel = document.getElementById('presetSelect');
+    if (__pSel) __pSel.value = name;
     document.getElementById('guideTitle').textContent = p.guideTitle;
     document.getElementById('guideText').textContent = p.guide;
     document.getElementById('guideChip').style.display = '';
@@ -865,12 +1296,17 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     state.watchScreenId = p.watchType ? ((state.items.find(it => it.type === p.watchType) || {}).id || null) : null;
     document.getElementById('svModeScreen').classList.add('active');
     document.getElementById('svModeEye').classList.remove('active');
-    state.showImageHelper = (name === '平面镜成像');
+    state.showImageHelper = p.showImageHelper != null ? !!p.showImageHelper : (name === '平面镜成像');
     state.dirtyLight = state.dirtyOverlay = state.dirtyProps = true;
     state.renderDirty = true;
     syncModelsFromState();
     renderPropsPanel();
-    if (p.view) {
+    if (typeof p.viewFn === 'function') {
+      const vv = p.viewFn(state.items);
+      if (vv) { rig.minR = 120; rig.setView(vv, true); }
+    } else if (p.fitAfter || !p.view) {
+      fitViewToItems('iso');
+    } else if (p.view) {
       document.getElementById('viewTopBtn').classList.remove('on');
       document.getElementById('viewIsoBtn').classList.add('on');
       document.getElementById('viewFrontBtn').classList.remove('on');
@@ -896,16 +1332,18 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
 
   function renderCatalogList() {
     libList.innerHTML = '';
-    K.SANDBOX_CATALOG.filter(c => state.libCat === 'all' || c.cat === state.libCat).forEach(c => {
+    FULL_CATALOG.filter(c => state.libCat === 'all' || c.cat === state.libCat).forEach(c => {
+      const key = c.id || c.type;
       const card = document.createElement('div');
       card.className = 'tool-card';
-      card.dataset.type = c.type;
-      card.title = c.title + '：拖到实验台任意位置放置，或单击直接添加到中央';
+      card.dataset.type = key;
+      card.dataset.catid = key;
+      card.title = c.title + '（' + (c.badge || '') + '）：拖到实验台任意位置放置，或单击直接添加到中央';
       card.innerHTML = `
-        <div class="tool-thumb">${thumbUrls[c.type] ? `<img src="${thumbUrls[c.type]}" alt="${c.title}">` : ''}</div>
+        <div class="tool-thumb">${thumbUrls[key] ? `<img src="${thumbUrls[key]}" alt="${c.title}">` : ''}</div>
         <div class="tool-name">${c.title}</div>
         <div class="tool-sub">${c.sub}</div>
-        <span class="tool-badge badge-${c.fromExp || 0}">${c.badge}</span>
+        <span class="tool-badge badge-0">${c.badge || '光学'}</span>
       `;
       attachCardPointerHandlers(card, c);
       libList.appendChild(card);
@@ -940,23 +1378,12 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     thumbScene.add(disc);
 
     const cam = new THREE.PerspectiveCamera(34, 390 / 240, 5, 5000);
-    const sample = {
-      laser: makeItem('laser', 0, 0, -20, { color: 'red', on: true }),
-      laser3: makeItem('laser3', 0, 0, -20, { color: 'blue', on: true }),
-      fsource: makeItem('fsource', 0, 0, -32, { on: true }),
-      candle: makeItem('candle', 0, 0, 0, { mode: 'lit' }),
-      lens: makeItem('lens', 0, 0, -35, { f: 150, aperture: 40 }),
-      mirror: makeItem('mirror', 0, 0, -32, { wMm: 130 }),
-      halfGlass: makeItem('halfGlass', 0, 0, 42, { thk: 6, wMm: 200 }),
-      reflDemo: makeItem('reflDemo', 0, 0, 0, { angleDeg: 40, foldDeg: 25, on: true, builtinLaser: true }),
-      bench: makeItem('bench', 0, 0, 24),
-      screen: makeItem('screen', 0, 0, -32),
-      deskScreen: makeItem('deskScreen', 0, 0, -30),
-      gridPaper: makeItem('gridPaper', 0, 0, 12),
-      protractor: makeItem('protractor', 0, 0, 12),
-      ruler: makeItem('ruler', 0, 0, 22),
-      triangleRuler: makeItem('triangleRuler', 0, 0, -18),
-      pencil: makeItem('pencil', 0, 0, 28)
+    const sampleAngleFor = (c) => {
+      const base = (c.defaults && c.defaults.angle != null) ? c.defaults.angle : -25;
+      if (['gridPaper', 'protractor', 'ruler', 'triangleRuler', 'pencil', 'bench'].includes(c.type)) return 14;
+      if (c.type === 'lens' || c.type === 'torch' || c.type === 'laser' || c.type === 'key3Source') return (c.defaults && c.defaults.angle != null) ? c.defaults.angle : -32;
+      if (['screen', 'mirror', 'halfGlass', 'roughBoard', 'sphericalMirror', 'rectGlass', 'semiGlass'].includes(c.type)) return (c.defaults && c.defaults.angle != null) ? c.defaults.angle : -34;
+      return base;
     };
     // 主 renderer 临时清屏渲染到离屏目标再读像素，避免闪烁主画面：用独立离屏 WebGLRenderTarget 读取像素再画到 2D canvas
     const rtW = 390, rtH = 240;
@@ -986,10 +1413,11 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     const FLAT_OR_LONG = ['gridPaper', 'ruler', 'triangleRuler', 'pencil', 'protractor', 'bench'];
     const tmpV = new THREE.Vector3(), xAx = new THREE.Vector3(), yAx = new THREE.Vector3(), zAx = new THREE.Vector3(), upY = new THREE.Vector3(0, 1, 0);
 
-    for (const c of K.SANDBOX_CATALOG) {
+    for (const c of FULL_CATALOG) {
+      const cKey = c.id || c.type;
       // 每张之间主动让出主线程，保证拖拽与 3D 帧率完全不受影响
-      await new Promise(r => setTimeout(r, 12));
-      const it = sample[c.type];
+      await new Promise(r => setTimeout(r, 10));
+      const it = makeItem(cKey, 0, 0, sampleAngleFor(c));
       const api = buildModelFor(it);
       if (typeof api.update === 'function') api.update(it, 1.0);
       // 不添加阴影面片，保持缩略图干净
@@ -1060,11 +1488,11 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       octxT.fillStyle = thumbBgGrad;
       octxT.fillRect(0, 0, rtW, rtH);
       octxT.drawImage(putC, 0, 0);
-      thumbUrls[c.type] = outC.toDataURL('image/png');
+      thumbUrls[cKey] = outC.toDataURL('image/png');
 
       // 增量更新对应器材卡缩略图（不重建 DOM，不打断用户正在进行的拖拽）
-      const cardThumb = libList.querySelector(`.tool-card[data-type="${c.type}"] .tool-thumb`);
-      if (cardThumb) cardThumb.innerHTML = `<img src="${thumbUrls[c.type]}" alt="${c.title}">`;
+      const cardThumb = libList.querySelector(`.tool-card[data-type="${cKey}"] .tool-thumb`);
+      if (cardThumb) cardThumb.innerHTML = `<img src="${thumbUrls[cKey]}" alt="${c.title}">`;
 
       thumbScene.remove(api.group);
       disposeGroup(api.group);
@@ -1080,11 +1508,11 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
-      libDrag = { type: c.type, title: c.title, startX: e.clientX, startY: e.clientY, moved: false, overStage: false, wx: 0, wz: 0 };
+      libDrag = { type: (c.id || c.type), catId: (c.id || c.type), title: c.title, startX: e.clientX, startY: e.clientY, moved: false, overStage: false, wx: 0, wz: 0 };
       try { card.setPointerCapture(e.pointerId); } catch (_) {}
     });
     card.addEventListener('pointermove', e => {
-      if (!libDrag || libDrag.type !== c.type) return;
+      if (!libDrag || libDrag.type !== (c.id || c.type)) return;
       const dist = Math.hypot(e.clientX - libDrag.startX, e.clientY - libDrag.startY);
       if (!libDrag.moved && dist > 6) {
         libDrag.moved = true;
@@ -1113,16 +1541,16 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       }
     });
     const finish = e => {
-      if (!libDrag || libDrag.type !== c.type) return;
+      if (!libDrag || libDrag.type !== (c.id || c.type)) return;
       const d = libDrag;
       libDrag = null;
       document.getElementById('dragGhost').style.display = 'none';
       state.dirtyOverlay = true;
       if (!d.moved) {
-        addItemFromCatalog(c.type);
+        addItemFromCatalog(c.id || c.type);
       } else if (d.overStage) {
         pushUndo();
-        const created = placeNewItemAt(c.type, d.wx, d.wz, d.snapBench);
+        const created = placeNewItemAt(c.id || c.type, d.wx, d.wz, d.snapBench);
         selectItem(created.id);
         showToast(d.snapBench ? `已放置「${c.title}」并吸附到光具座` : `已放置「${c.title}」`);
       }
@@ -1140,10 +1568,13 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     return benchAngle;                              // 透镜光轴沿轨；F光源沿轨向右发光
   }
 
-  function placeNewItemAt(type, wx, wz, snap) {
+  function placeNewItemAt(typeOrId, wx, wz, snap) {
+    const cInfo = CAT_BY_KEY[typeOrId];
+    const type = cInfo ? cInfo.type : typeOrId;
+    const displayTitle = (cInfo && cInfo.title) || (CATALOG_MAP[type] && CATALOG_MAP[type].title) || type;
     let x = wx, z = wz, angle = 0, extra = {};
     const benches = state.items.filter(it => it.type === 'bench');
-    const canBench = ['lens', 'fsource', 'screen'].includes(type);
+    const canBench = ['lens', 'fsource', 'screen'].includes(type) && !(cInfo && cInfo.defaults && cInfo.defaults.lensStyle === 'round15');
     if (!snap && canBench && benches.length) {
       snap = P.findBenchSnap(benches, wx, wz, 58);
     }
@@ -1160,7 +1591,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       if (type === 'mirror') angle = 35;
       if (type === 'lens') angle = 0;
     }
-    const it = makeItem(type, x, z, angle, extra);
+    const it = makeItem(typeOrId, x, z, angle, extra);
     // 避免和已有器材完全叠在一起（平铺工具除外）
     if (type !== 'gridPaper' && type !== 'bench') {
       const collide = state.items.some(o => o.id !== it.id && !['gridPaper', 'protractor', 'ruler', 'triangleRuler', 'pencil'].includes(o.type) && Math.hypot(o.x - it.x, o.z - it.z) < 24);
@@ -1172,12 +1603,15 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     return it;
   }
 
-  function addItemFromCatalog(type) {
+  function addItemFromCatalog(typeOrId) {
     pushUndo();
+    const cInfo = CAT_BY_KEY[typeOrId];
+    const type = cInfo ? cInfo.type : typeOrId;
+    const displayTitle = (cInfo && cInfo.title) || (CATALOG_MAP[type] && CATALOG_MAP[type].title) || type;
     // 在视野中心附近找空位
     const t = rig.target;
     const benches = state.items.filter(it => it.type === 'bench');
-    if (['lens', 'fsource', 'screen'].includes(type) && benches.length) {
+    if (['lens', 'fsource', 'screen'].includes(type) && benches.length && !(cInfo && cInfo.defaults && cInfo.defaults.lensStyle === 'round15')) {
       const b = benches[0];
       // 上轨器材自动排到轨道上空闲刻度位置
       const used = state.items.filter(it => it.onBench).map(it => P.worldToLocal(b, it.x, it.z).lx);
@@ -1187,19 +1621,19 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
         tryLx = K.clamp(tryLx + 70, -455, 455);
       }
       const pos = placeOnBench(b, tryLx, defaultBenchAngle(type, b.angle || 0));
-      const it = makeItem(type, pos.x, pos.z, pos.angle, { onBench: true });
+      const it = makeItem(typeOrId, pos.x, pos.z, pos.angle, { onBench: true });
       state.items.push(it);
       syncModelsFromState();
       selectItem(it.id);
       state.dirtyLight = state.dirtyOverlay = state.dirtyProps = true;
-      showToast(`已添加「${CATALOG_MAP[type].title}」并自动吸附到光具座`);
+      showToast(`已添加「${displayTitle}」并自动吸附到光具座`);
       return it;
     }
     const x = K.clamp(t.x + ((state.items.length % 5) - 2) * 48, -BOUND.x + 30, BOUND.x - 30);
     const z = K.clamp(t.z + 60 + ((state.items.length % 3) - 1) * 45, -BOUND.z + 30, BOUND.z - 30);
-    const it = placeNewItemAt(type, x, z, null);
+    const it = placeNewItemAt(typeOrId, x, z, null);
     selectItem(it.id);
-    showToast(`已添加「${CATALOG_MAP[type].title}」`);
+    showToast(`已添加「${displayTitle}」`);
     return it;
   }
 
@@ -1408,12 +1842,77 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     }
   }
 
+  const _tubeDummy = new THREE.Object3D();
+  const _tubeXAxis = new THREE.Vector3(1, 0, 0);
+  const _tubeDir = new THREE.Vector3();
+  const _tubeCol = new THREE.Color();
+  let _spot3DState = null;
+
+  function writeTubeSeg(pool, idx, ax, ay, az, bx, by, bz, rad, hex, gain) {
+    const cap = pool === whiteTubeMesh ? 600 : TUBE_MAX;
+    if (idx >= cap) return idx;
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.2) return idx;
+    _tubeDir.set(dx / len, dy / len, dz / len);
+    _tubeDummy.position.set(ax, ay, az);
+    _tubeDummy.quaternion.setFromUnitVectors(_tubeXAxis, _tubeDir);
+    _tubeDummy.scale.set(len, rad, rad);
+    _tubeDummy.updateMatrix();
+    pool.setMatrixAt(idx, _tubeDummy.matrix);
+    if (pool !== whiteTubeMesh) {
+      _tubeCol.set(hex || '#ff3020');
+      const g = gain != null ? gain : 1.0;
+      _tubeCol.r *= g; _tubeCol.g *= g; _tubeCol.b *= g;
+      pool.setColorAt(idx, _tubeCol);
+    }
+    return idx + 1;
+  }
+
   function rebuildBeamsAndSpots(trace) {
     let segCount = 0;
     _coreLineCount = 0;
+    let tubeN = 0, wTubeN = 0;
+    // 1) 三维非水平光路、手电细光锥、不可见光辅助虚影统一由 InstancedMesh 三维发光管绘制
     for (const p of trace.paths) {
-      const rgb = hexRgb(p.colorHex);
       const tag = p.kindTag || '';
+      const isTorch = tag === 'torchSpot' || tag === 'flashBeam' || tag.indexOf('torch') === 0;
+      if (!p.is3D && !isTorch && !p.invisible) continue;
+      if (p.invisible && !state.showInvisible) continue;
+      let rad = 1.05, gain = 1.0;
+      if (p.is3D && tag.indexOf('eye') >= 0) { rad = (p.radiusMm || 0.58); gain = 0.95; }
+      else if (p.is3D) { rad = 1.15; gain = 1.0; }
+      else if (tag === 'torchSpot') { rad = 0.32; gain = 0.62; }
+      else if (tag === 'flashBeam' || isTorch) { rad = 0.65; gain = 0.3; }
+      else if (p.invisible) { rad = 0.9; gain = 0.5; }
+      for (let i = 0; i < p.pts.length - 1; i++) {
+        const a = p.pts[i], b = p.pts[i + 1];
+        const ay = a.y != null ? a.y : BEAM_Y, by = b.y != null ? b.y : BEAM_Y;
+        const inten = p.segIntens && p.segIntens[i] != null ? p.segIntens[i] : (p.intensity != null ? p.intensity : 1);
+        const g = gain * K.clamp(0.35 + Math.sqrt(Math.max(0, inten)) * 0.85, 0.25, 1.35);
+        tubeN = writeTubeSeg(tubeMesh, tubeN, a.x, ay, a.z, b.x, by, b.z, rad, p.colorHex || '#ff2a1a', g);
+      }
+    }
+    // 2) 共线多波长合并段补纯白芯线（避免 NormalBlending ribbon 叠画成最后一色紫光）
+    if (ME && ME.groupBeamSegments) {
+      const grouped = ME.groupBeamSegments(trace.paths, { beamY: BEAM_Y, showInvisible: false });
+      for (const s of grouped) {
+        if (!s.mergedWhite) continue;
+        wTubeN = writeTubeSeg(whiteTubeMesh, wTubeN, s.ax, s.ay, s.az, s.bx, s.by, s.bz, 1.15, '#fffdf4', 1);
+      }
+    }
+    tubeMesh.count = tubeN;
+    tubeMesh.instanceMatrix.needsUpdate = true;
+    if (tubeMesh.instanceColor) tubeMesh.instanceColor.needsUpdate = true;
+    whiteTubeMesh.count = wTubeN;
+    whiteTubeMesh.instanceMatrix.needsUpdate = true;
+
+    // 3) 常规水平可见光带沿用旗舰 ribbon（跳过三维与手电和不可见光，已由上面管池绘制）
+    for (const p of trace.paths) {
+      const tag0 = p.kindTag || '';
+      if (p.is3D || p.invisible || tag0 === 'torchSpot' || tag0 === 'flashBeam' || tag0.indexOf('torch') === 0) continue;
+      const rgb = hexRgb(p.colorHex);
+      const tag = tag0;
       const isFCone = tag.indexOf('fCone') === 0;
       const isFFan = tag.indexOf('fFan') === 0;
       const isCOmni = tag.indexOf('candleOmni') === 0;
@@ -1468,7 +1967,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     let sc = 0;
     for (const s of trace.spotHits) {
       if (sc >= SPOT_MAX) break;
-      spotPositions[sc * 3] = s.x; spotPositions[sc * 3 + 1] = BEAM_Y; spotPositions[sc * 3 + 2] = s.z;
+      spotPositions[sc * 3] = s.x; spotPositions[sc * 3 + 1] = (s.y != null ? s.y : BEAM_Y); spotPositions[sc * 3 + 2] = s.z;
       const rgb = hexRgb(s.colorHex);
       const k = K.clamp(Math.sqrt(s.intensity) * 1.4, 0.12, 1.5);
       spotColors[sc * 3] = rgb.r * k; spotColors[sc * 3 + 1] = rgb.g * k; spotColors[sc * 3 + 2] = rgb.b * k;
@@ -1486,6 +1985,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       const hits = (trace.screenHits[it.id] || []).slice().sort((a, b) => b.intensity - a.intensity);
       entry.api.renderHits(hits, true);
     }
+    if (ME && ME.drawSpotHits) _spot3DState = ME.drawSpotHits(scene, trace.spotHits || [], _spot3DState);
   }
 
   // ===========================================================================
@@ -1656,17 +2156,28 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       const Wmm = api._imgW, Hmm = api._imgH;
       const pxPerMmX = cv.width / Wmm, pxPerMmY = cv.height / Hmm;
 
-      // 先画所有落在卡面上的柔光亮斑背景（让杂散光照亮屏面）
-      for (const h of hits) {
-        if (h.intensity < 0.012) continue;
-        const px = cv.width / 2 - (h.localZ / Wmm) * cv.width;
-        const py = cv.height / 2;
-        const rad = 12 + Math.min(22, h.intensity * 16);
-        const g = ctx.createRadialGradient(px, py, 0, px, py, rad);
-        g.addColorStop(0, `rgba(255,235,170,${K.clamp(h.intensity * 0.55, 0.05, 0.55)})`);
-        g.addColorStop(1, 'rgba(255,220,140,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.fill();
+      const hasSpectralOrMix = hits.some(h => (h.lambdaNm != null) || (h.kindTag === 'torchSpot') || (h.kindTag === 'flashBeam'));
+      const hasRealLensImg = !!(cand && cand.info.real && cand.f > 0 && !cand.sameSide);
+      if (it.type === 'screen') {
+        // 立式光屏自身 faceMat 贴图已用像素级合成画好激光点/色散彩虹/三原色七区；只有成清晰 F/烛焰实像时才叠加字母层
+        if (api._imgMesh) api._imgMesh.visible = hasRealLensImg && !hasSpectralOrMix;
+        if (!hasRealLensImg || hasSpectralOrMix) { api._imgTex.needsUpdate = true; continue; }
+      } else if (!hasRealLensImg) {
+        if (api._imgMesh) api._imgMesh.visible = true;
+      }
+      // 先画落在卡面上的柔光亮斑背景（仅桌面光屏 deskScreen 或纯暖色光源，避免污染彩虹/三原色）
+      if (it.type !== 'screen') {
+        for (const h of hits) {
+          if (h.intensity < 0.012) continue;
+          const px = cv.width / 2 - (h.localZ / Wmm) * cv.width;
+          const py = cv.height / 2 - ((h.localY || 0) / Hmm) * cv.height;
+          const rad = 12 + Math.min(22, h.intensity * 16);
+          const g = ctx.createRadialGradient(px, py, 0, px, py, rad);
+          g.addColorStop(0, `rgba(255,235,170,${K.clamp(h.intensity * 0.55, 0.05, 0.55)})`);
+          g.addColorStop(1, 'rgba(255,220,140,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.fill();
+        }
       }
 
       if (cand && cand.info.real && cand.f > 0 && !cand.sameSide) {
@@ -1995,7 +2506,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       for (const it of state.items) {
         if (it.type === 'gridPaper') continue;
         const p = worldToScreen(it.x, 155, it.z);
-        const title = (CATALOG_MAP[it.type] && CATALOG_MAP[it.type].title) || it.type;
+        const title = titleOf(it);
         const tw = octx.measureText(title).width + 14;
         octx.fillStyle = 'rgba(10,18,30,0.78)';
         octx.beginPath(); octx.roundRect(p.x - tw / 2, p.y - 11, tw, 22, 6); octx.fill();
@@ -2136,7 +2647,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
 
     // ===== 光屏承接视图：绘制白卡正面 =====
     const isBig = scr.type === 'screen';
-    const cardWmm = isBig ? 100 : 80, cardHmm = isBig ? 112 : 90;
+    const cardWmm = isBig ? (scr.wMm || (scr.big ? 200 : 100)) : 80, cardHmm = isBig ? (scr.hMm || (scr.big ? 132 : 112)) : 90;
     const margin = 34;
     const scale = Math.min((W - margin * 2) / cardWmm, (H - margin * 2) / cardHmm);
     const cw = cardWmm * scale, ch = cardHmm * scale;
@@ -2164,32 +2675,103 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       const s = v => { const u = K.clamp(v, 0, 1); const lin = u <= 0.0031308 ? u * 12.92 : 1.055 * Math.pow(u, 1 / 2.4) - 0.055; return Math.round(lin * 255); };
       return `${s(c.r)},${s(c.g)},${s(c.b)}`;
     };
-    for (const h of hits) {
-      if (h.intensity < 0.01) continue;
-      const px = cx - (h.localZ / cardWmm) * cw;
-      const py = cy;
-      const tag = h.kindTag || '';
-      const isLaserSpot = tag.indexOf('laser') === 0;
-      const rgbStr = toRgb(h.colorHex || (isLaserSpot ? '#ff2a1a' : '#ffae34'));
-      if (isLaserSpot) {
-        const coreR = 4.2 + Math.min(8, h.intensity * 7);
-        const haloR = coreR * 3.0;
-        const g = ctx.createRadialGradient(px, py, 0, px, py, haloR);
-        g.addColorStop(0, `rgba(${rgbStr},0.98)`);
-        g.addColorStop(0.3, `rgba(${rgbStr},${K.clamp(0.45 + h.intensity * 0.5, 0, 0.95)})`);
-        g.addColorStop(1, `rgba(${rgbStr},0)`);
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(px, py, haloR, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = `rgba(${rgbStr},0.95)`;
-        ctx.beginPath(); ctx.arc(px, py, coreR * 0.48, 0, Math.PI * 2); ctx.fill();
-      } else {
-        const rad = 7 + Math.min(26, h.intensity * 20);
-        const g = ctx.createRadialGradient(px, py, 0, px, py, rad);
-        g.addColorStop(0, `rgba(${rgbStr},${K.clamp(h.intensity * 0.7, 0.06, 0.85)})`);
-        g.addColorStop(0.5, `rgba(${rgbStr},${K.clamp(h.intensity * 0.32, 0.03, 0.4)})`);
-        g.addColorStop(1, `rgba(${rgbStr},0)`);
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.fill();
+    const visHits2d = hits.filter(h => h.intensity >= 0.01 && !h.invisible && (h.lambdaNm == null || (h.lambdaNm >= 380 && h.lambdaNm <= 760)));
+    const hasTorchHits = visHits2d.some(h => (h.kindTag || '') === 'torchSpot');
+    const lamGroups2d = {};
+    visHits2d.forEach(h => {
+      if (h.lambdaNm != null) {
+        const k = Math.round(h.lambdaNm);
+        if (!lamGroups2d[k] || lamGroups2d[k].intensity < h.intensity) lamGroups2d[k] = h;
+      }
+    });
+    const lamArr2d = Object.values(lamGroups2d);
+    let bottomLabel = '光屏实际承接的激光光斑（按真实光色与强度绘制）';
+    if (hasTorchHits) {
+      // 三原色手电：按 sourceId 合成圆盘做像素级加色，2D 观察窗同样红绿蓝→黄品青→纯白七区
+      const bySrc = {};
+      visHits2d.filter(h => h.kindTag === 'torchSpot').forEach(h => {
+        const k = h.sourceId || ('s' + h.localZ.toFixed(0));
+        if (!bySrc[k]) bySrc[k] = [];
+        bySrc[k].push(h);
+      });
+      const off = document.createElement('canvas'); off.width = 256; off.height = 256;
+      const oc = off.getContext('2d');
+      oc.fillStyle = '#000'; oc.fillRect(0, 0, 256, 256);
+      oc.globalCompositeOperation = 'lighter';
+      Object.values(bySrc).forEach(list => {
+        const ax = list.reduce((s, h) => s + h.localZ, 0) / list.length;
+        const ay = list.reduce((s, h) => s + (h.localY || 0), 0) / list.length;
+        let maxR = 10;
+        list.forEach(h => { const d = Math.hypot(h.localZ - ax, (h.localY || 0) - ay); if (d > maxR) maxR = d; });
+        const col = list[0].colorHex || '#ff0000';
+        const c = new THREE.Color(col);
+        const hexInt = (Math.round(K.clamp(c.r,0,1)*255) << 16) | (Math.round(K.clamp(c.g,0,1)*255) << 8) | Math.round(K.clamp(c.b,0,1)*255);
+        oc.fillStyle = '#' + hexInt.toString(16).padStart(6, '0');
+        oc.beginPath();
+        oc.arc(128 - (ax / cardWmm) * 256, 128 - (ay / cardHmm) * 256, Math.max(8, (maxR + 2) / cardWmm * 256), 0, Math.PI * 2);
+        oc.fill();
+      });
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(x0, y0, cw, ch, 3); ctx.clip();
+      ctx.drawImage(off, x0, y0, cw, ch);
+      ctx.restore();
+    } else if (lamArr2d.length >= 3) {
+      // 色散彩虹带：在 2D 白卡上画连续的彩色椭圆光带，波长间平滑过渡
+      const arr = lamArr2d.slice().sort((a, b) => b.lambdaNm - a.lambdaNm);
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(x0, y0, cw, ch, 3); ctx.clip();
+      const pts = arr.map(h => ({ px: cx - (h.localZ / cardWmm) * cw, py: cy - ((h.localY || 0) / cardHmm) * ch, rgb: toRgb(h.colorHex || '#ff4020') }));
+      let total = 0; const cum = [0];
+      for (let i = 1; i < pts.length; i++) { total += Math.hypot(pts[i].px - pts[i - 1].px, pts[i].py - pts[i - 1].py); cum.push(total); }
+      const g = ctx.createLinearGradient(pts[0].px, pts[0].py, pts[pts.length - 1].px, pts[pts.length - 1].py);
+      arr.forEach((h, i) => {
+        const t = total > 0.01 ? cum[i] / total : i / (arr.length - 1);
+        g.addColorStop(K.clamp(t, 0, 1), `rgb(${pts[i].rgb})`);
+      });
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = g; ctx.globalAlpha = 0.28; ctx.lineWidth = Math.max(28, ch * 0.14);
+      ctx.beginPath(); ctx.moveTo(pts[0].px, pts[0].py);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].px, pts[i].py);
+      ctx.stroke();
+      ctx.globalAlpha = 0.96; ctx.lineWidth = Math.max(14, ch * 0.068);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.restore();
+      bottomLabel = `光的色散：红端偏折角最小 → 紫端偏折角最大（${arr.length} 色连续可见光谱，按真实落点排布）`;
+    } else {
+      for (const h of visHits2d) {
+        const px = cx - (h.localZ / cardWmm) * cw;
+        const py = cy - ((h.localY || 0) / cardHmm) * ch;
+        const tag = h.kindTag || '';
+        const isLaserSpot = tag.indexOf('laser') === 0;
+        const rgbStr = toRgb(h.colorHex || (isLaserSpot ? '#ff2a1a' : '#ffae34'));
+        if (tag === 'pinholeSpot') {
+          const rr = Math.max(1.2, (h.rMm || 2) * (cw / cardWmm));
+          const gPin = ctx.createRadialGradient(px, py, rr * 0.15, px, py, rr * 1.2);
+          gPin.addColorStop(0, 'rgba(244,168,42,0.28)'); gPin.addColorStop(0.65, 'rgba(240,156,30,0.16)'); gPin.addColorStop(1, 'rgba(240,156,30,0)');
+          ctx.fillStyle = gPin;
+          ctx.beginPath(); ctx.arc(px, py, rr * 1.2, 0, Math.PI * 2); ctx.fill();
+          bottomLabel = '小孔成像：倒立的实像（上下、左右均颠倒）· 孔小清晰、孔大模糊';
+        } else if (isLaserSpot) {
+          const coreR = 4.2 + Math.min(8, h.intensity * 7);
+          const haloR = coreR * 3.0;
+          const g = ctx.createRadialGradient(px, py, 0, px, py, haloR);
+          g.addColorStop(0, `rgba(${rgbStr},0.98)`);
+          g.addColorStop(0.3, `rgba(${rgbStr},${K.clamp(0.45 + h.intensity * 0.5, 0, 0.95)})`);
+          g.addColorStop(1, `rgba(${rgbStr},0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(px, py, haloR, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = `rgba(${rgbStr},0.95)`;
+          ctx.beginPath(); ctx.arc(px, py, coreR * 0.48, 0, Math.PI * 2); ctx.fill();
+        } else {
+          const rad = 7 + Math.min(26, h.intensity * 20);
+          const g = ctx.createRadialGradient(px, py, 0, px, py, rad);
+          g.addColorStop(0, `rgba(${rgbStr},${K.clamp(h.intensity * 0.7, 0.06, 0.85)})`);
+          g.addColorStop(0.5, `rgba(${rgbStr},${K.clamp(h.intensity * 0.32, 0.03, 0.4)})`);
+          g.addColorStop(1, `rgba(${rgbStr},0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.fill();
+        }
       }
     }
     // 若屏上有真实激光落点但没有 F/蜡烛成像，在左下角标注接收到的激光信息
@@ -2197,7 +2779,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       ctx.fillStyle = 'rgba(15,23,42,0.72)';
       ctx.font = '600 11.5px "PingFang SC", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('光屏实际承接的激光光斑（按真实光色与强度绘制）', x0 + 8, y0 + ch - 10);
+      
     }
 
     // 画倒立实像（F 或烛焰）
@@ -2213,15 +2795,16 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       ctx.fillStyle = 'rgba(15,23,42,0.72)';
       ctx.font = '600 11.5px "PingFang SC", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('倒立的实像（上下、左右均颠倒）', x0 + 8, y0 + ch - 10);
+      ctx.bottomLabel = '凸透镜成实像：倒立的实像（上下、左右均颠倒）';
       if (drawScale < 0.99) {
         ctx.fillStyle = '#b45309';
         ctx.textAlign = 'right';
         ctx.fillText(`（实际放大 ${mTrue.toFixed(2)} 倍，已缩放显示）`, x0 + cw - 8, y0 + 20);
       }
-    } else if (!hits.length) {
+    } else if (!visHits2d.length) {
       ctx.fillStyle = '#8a8476'; ctx.font = '600 13px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
+      bottomLabel = '';
       ctx.fillText('光屏上暂无光线落到白卡正面', cx, cy - 6);
       ctx.font = '12px "PingFang SC", sans-serif';
       ctx.fillText('试着移动光屏位置、旋转朝向，或把光源对准它', cx, cy + 16);
@@ -2237,7 +2820,19 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       ctx.fillStyle = '#334155'; ctx.font = '11.5px "PingFang SC", sans-serif';
       ctx.fillText('切到「透过透镜看虚像」观察正立放大的虚像', cx, cy + ch * 0.26 + 34);
     }
-  }
+  
+    if (bottomLabel) {
+      ctx.save();
+      ctx.font = (H > 400 ? '600 15px' : '600 11.5px') + ' "PingFang SC", sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      const tw = ctx.measureText(bottomLabel).width;
+      ctx.fillStyle = 'rgba(250,247,238,0.88)';
+      ctx.beginPath(); ctx.roundRect(x0 + 6, y0 + ch - (H > 400 ? 27 : 22), tw + 14, H > 400 ? 24 : 19, 5); ctx.fill();
+      ctx.fillStyle = 'rgba(15,23,42,0.85)';
+      ctx.fillText(bottomLabel, x0 + 13, y0 + ch - (H > 400 ? 10 : 9));
+      ctx.restore();
+    }
+}
 
   function updateScreenReadouts() {
     const scr = pickWatchScreen();
@@ -2369,6 +2964,163 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     return `<div class="p-row"><label>${label}</label><div style="display:flex;gap:5px;">${opts.map(([k, t]) => `<button class="pbtn ${cur === k ? 'active' : ''}" data-action="setColor" data-val="${k}" style="padding:4px 7px;font-size:11px;">${t}</button>`).join('')}</div></div>`;
   }
 
+  function setOptRow(label, field, cur, options) {
+    return `<div class="p-row" style="flex-wrap:wrap;"><label style="width:100%;margin-bottom:3px;">${label}</label><div style="display:flex;flex-wrap:wrap;gap:4px;width:100%;">${options.map(([v, t]) => {
+      const sv = String(v);
+      return `<button class="pbtn ${String(cur) === sv ? 'active' : ''}" data-action="setOpt" data-field="${field}" data-val="${sv}" style="padding:4px 7px;font-size:11px;flex:1 1 auto;">${t}</button>`;
+    }).join('')}</div></div>`;
+  }
+
+  function buildExtPropsHtml(it) {
+    let h = '';
+    if (it.type === 'lens') {
+      const lk = it.lensKind || (it.concave ? 'biconcave' : 'biconvex');
+      h += `<div class="tip-note" style="margin-top:6px;">🔬 透镜截面家族（凹凸由中间厚度决定，弯月形也会聚！）：</div>`;
+      h += setOptRow('透镜截面形状 lensKind', 'lensKind', lk, [
+        ['biconvex', '双凸'], ['biconcave', '双凹'], ['planoConvex', '平凸'],
+        ['planoConcave', '平凹'], ['meniscusPos', '正弯月(会聚)'], ['meniscusNeg', '负弯月(发散)']
+      ]);
+      h += setOptRow('镜框外观样式', 'lensStyle', it.lensStyle || 'bench', [['bench', '光具座镜圈 Ø40'], ['round15', '大圆片黑框 Ø88']]);
+      h += `<div class="btn-grid"><button class="pbtn" data-action="threeSpecialRays">排布三条特殊光线</button></div>`;
+    } else if (it.type === 'torch') {
+      h += `<div class="btn-grid"><button class="pbtn ${it.on !== false ? 'active' : ''}" data-action="toggleOn">${it.on !== false ? '✅ 手电已开' : '⭕ 手电已关'}</button><button class="pbtn" data-action="aimNearest">对准最近元件</button></div>`;
+      h += colorRow('手电光色', it.color || 'white');
+      h += `<div class="btn-grid" style="margin-top:4px;"><button class="pbtn ${it.color === 'white' ? 'active' : ''}" data-action="setColor" data-val="white">白光</button><button class="pbtn ${it.color === 'yellow' ? 'active' : ''}" data-action="setColor" data-val="yellow">黄光</button></div>`;
+      h += setOptRow('出光模式', 'beamKind', it.beamKind || 'spot', [['spot', '圆光斑（色光混合）'], ['beam', '平行光束（穿介质）']]);
+      h += sliderRow('发散半角', 'spreadDeg', it.spreadDeg || 8, 1, 22, 0.2, '°');
+      h += sliderRow('竖直俯仰角', 'elevationDeg', it.elevationDeg || 0, -25, 25, 0.1, '°');
+    } else if (it.type === 'key3Source') {
+      h += `<div class="btn-grid"><button class="pbtn ${it.on !== false ? 'active' : ''}" data-action="toggleOn">${it.on !== false ? '✅ 光源总开关：开' : '⭕ 光源总开关：关'}</button><button class="pbtn" data-action="aimNearest">转向最近器材</button></div>`;
+      h += `<div class="btn-grid"><button class="pbtn ${it.ch0 !== false ? 'active' : ''}" data-action="toggleCh" data-ch="ch0">上路 ${it.ch0 !== false ? '开' : '关'}</button><button class="pbtn ${it.ch1 !== false ? 'active' : ''}" data-action="toggleCh" data-ch="ch1">中路 ${it.ch1 !== false ? '开' : '关'}</button><button class="pbtn ${it.ch2 !== false ? 'active' : ''}" data-action="toggleCh" data-ch="ch2">下路 ${it.ch2 !== false ? '开' : '关'}</button></div>`;
+      h += colorRow('光源颜色', it.color || 'red');
+      h += sliderRow('光束间距', 'spacing', it.spacing || 16, 8, 26, 1, 'mm');
+    } else if (it.type === 'roughBoard') {
+      h += sliderRow('表面粗糙度 rough', 'rough', it.rough != null ? it.rough : 0.65, 0, 1, 0.02, '');
+      h += sliderRow('板宽', 'wMm', it.wMm || 150, 60, 240, 5, 'mm');
+      h += `<div class="tip-note good">粗糙度 = 0 时退化为理想平面镜（平行光反射后仍平行）；调大粗糙度后微面法线发散，平行光被反射向四面八方，但<b>每一根微面上的光线都严格遵循反射定律 i=r</b>！</div>`;
+    } else if (it.type === 'sphericalMirror') {
+      h += setOptRow('镜面类型', 'face', it.face || 'concave', [['concave', '凹面镜（会聚）'], ['convex', '凸面镜（发散）']]);
+      h += sliderRow('球面曲率半径 R', 'Rmm', it.Rmm || 240, 100, 480, 5, 'mm');
+      h += `<div class="tip-note">球面镜焦距 f = R / 2 = <b style="color:#7dd3fc;">${((it.Rmm || 240) / 2).toFixed(0)} mm</b>。凹面镜对平行光有实焦点（正入射平行光会聚于 f 处）；凸面镜发散，虚焦点在镜后。翻面按钮一键切换凹/凸面迎光！</div>`;
+      h += `<div class="btn-grid"><button class="pbtn" data-action="flipMirror180">水平旋转180°迎光</button></div>`;
+    } else if (it.type === 'rectGlass') {
+      h += sliderRow('玻璃砖厚度 thk', 'thk', it.thk || 45, 12, 150, 2, 'mm');
+      h += sliderRow('折射率 n', 'n', it.n || 1.5, 1.2, 1.9, 0.01, '');
+      h += sliderRow('砖宽度', 'wMm', it.wMm || 150, 60, 260, 5, 'mm');
+      h += `<div class="tip-note">平行玻璃砖两表面平行 → 出射光与入射光<b>严格平行</b>，只发生横向侧移！厚度越大、入射角越大、折射率越大，侧移越明显。</div>`;
+    } else if (it.type === 'triPrism') {
+      h += sliderRow('棱镜顶角 A', 'apexDeg', it.apexDeg || 60, 25, 85, 1, '°');
+      h += sliderRow('折射率 n', 'n', it.n || 1.52, 1.3, 1.85, 0.01, '');
+      h += sliderRow('色散强度', 'strength', it.strength != null ? it.strength : 7, 0, 14, 0.5, '');
+      h += `<div class="btn-grid"><button class="pbtn ${it.dispersion !== false ? 'active' : ''}" data-action="toggleDisp">色散开/关（当前 ${it.dispersion !== false ? '开' : '关'}）</button><button class="pbtn" data-action="dispSlopeTest">平行偏折检验</button></div>`;
+      h += `<div class="tip-note">光线通过三棱镜总是向<b>底边（厚的一侧）</b>偏折！关闭色散可看单色光偏折角；打开色散并换成白光可分解七色光谱。最小偏向角 δmin 只与顶角 A 和折射率 n 有关。</div>`;
+    } else if (it.type === 'semiGlass') {
+      h += sliderRow('折射率 n', 'n', it.n || 1.5, 1.2, 1.8, 0.01, '');
+      h += `<div class="tip-note">激光沿半径方向射向圆心时，在圆弧面上入射角为 0° 不发生偏折，只在圆心平直界面发生折射/全反射！临界角 C = arcsin(1/n) = <b style="color:#7dd3fc;">${(Math.asin(1 / (it.n || 1.5)) * 180 / Math.PI).toFixed(1)}°</b></div>`;
+      h += `<div style="font-size:11.5px;color:#94a3b8;margin-top:6px;">一键调整玻璃内入射角（自动移动左侧激光始终过圆心）：</div>`;
+      h += `<div class="btn-grid" style="grid-template-columns:repeat(4,1fr);"><button class="pbtn" data-action="semiAngle" data-val="-25">25°</button><button class="pbtn" data-action="semiAngle" data-val="-38">38°</button><button class="pbtn" data-action="semiAngle" data-val="-42">42°</button><button class="pbtn" data-action="semiAngle" data-val="-50">50°(全反)</button></div>`;
+    } else if (it.type === 'refractDemo') {
+      h += `<div class="btn-grid"><button class="pbtn ${it.on !== false ? 'active' : ''}" data-action="toggleOn">${it.on !== false ? '✅ 演示仪激光已开' : '⭕ 演示仪激光已关'}</button><button class="pbtn" data-action="refractFrontView">正对刻度盘看读数</button></div>`;
+      h += sliderRow('刻度盘光束极角', 'angleDeg', it.angleDeg != null ? it.angleDeg : 51.8, 0, 180, 0.5, '°');
+      h += sliderRow('下方介质折射率 n', 'nWater', it.nWater || 1.333, 1.0, 1.6, 0.005, '');
+      h += colorRow('激光颜色', it.color || 'red');
+      const Ccrit = Math.asin(1 / (it.nWater || 1.333)) * 180 / Math.PI;
+      h += `<div class="tip-note">刻度盘顶部竖直线为法线（0°）。极角 &lt; 90° 为<b>空气 → 介质</b>（向法线偏折，折射角 r &lt; i）；极角 &gt; 90° 为<b>介质 → 空气</b>（偏离法线），当入射角 i = 180° − 极角 &gt; 临界角 <b style="color:#7dd3fc;">${Ccrit.toFixed(1)}°</b> 时发生全反射！</div>`;
+      h += `<div class="btn-grid"><button class="pbtn" data-action="setOpt" data-field="angleDeg" data-val="0">垂直入射</button><button class="pbtn" data-action="setOpt" data-field="angleDeg" data-val="51.8">空气→水 51.8°</button></div>`;
+      h += `<div class="btn-grid"><button class="pbtn" data-action="setOpt" data-field="angleDeg" data-val="${(90 + Ccrit - 1.5).toFixed(1)}">临界角前 (${(Ccrit - 1.5).toFixed(1)}°)</button><button class="pbtn" data-action="setOpt" data-field="angleDeg" data-val="${(90 + Ccrit + 5).toFixed(1)}">全反射 (i=${(Ccrit + 5).toFixed(0)}°)</button></div>`;
+    } else if (it.type === 'eyeModel') {
+      h += `<div class="btn-grid"><button class="pbtn" data-action="eyeSideView">🔍 正对眼球剖面看光路</button></div>`;
+      h += setOptRow('眼睛屈光状态', 'mode', it.mode || 'normal', [['normal', '正常眼'], ['myopia', '近视眼'], ['hyperopia', '远视眼']]);
+      h += setOptRow('佩戴矫正镜片', 'glasses', it.glasses || 'none', [['none', '不戴镜'], ['concave', '凹透镜(近视镜)'], ['convex', '凸透镜(远视镜)']]);
+      h += `<div class="btn-grid"><button class="pbtn ${it.xray ? 'active' : ''}" data-action="toggleXray">${it.xray ? '透视模式：开（看晶状体内部）' : '透视模式：关（看外观与镜片）'}</button><button class="pbtn ${it.accommodate !== false ? 'active' : ''}" data-action="toggleAccom">睫状肌调焦：${it.accommodate !== false ? '开' : '关'}</button></div>`;
+      h += `<div class="btn-grid"><button class="pbtn ${it.beamOn !== false ? 'active' : ''}" data-action="toggleBeamOn">眼球光路光束 ${it.beamOn !== false ? '开' : '关'}</button><button class="pbtn" data-action="resetGlassesScale">度数恢复标准 1.0×</button></div>`;
+      h += sliderRow('镜片度数倍率', 'glassPowerScale', it.glassPowerScale || 1, 0.3, 2.0, 0.05, '×');
+      h += sliderRow('视物距离 u', 'uObjMm', it.uObjMm || 450, 140, 1200, 10, 'mm');
+      h += `<div class="tip-note">近视：晶状体折光过强或眼球前后径过长，远处平行光聚焦在视网膜<b>前方</b>，需戴<b>凹透镜</b>先发散；远视相反，需戴<b>凸透镜</b>先会聚。试试把度数倍率调到 0.6× 或 1.5×，观察矫正不足/过度时焦点偏离视网膜！</div>`;
+    } else if (it.type === 'thermoDigital' || it.type === 'thermoRed') {
+      if (it._temp == null) it._temp = 22.0;
+      const trace = state.lastTrace || {};
+      const hh = (trace.heatHits || []).filter(h => h.itemId === it.id);
+      const lamText = hh.length ? hh.map(x => (x.lambdaNm >= 780 ? x.lambdaNm + 'nm 红外线' : (x.lambdaNm < 400 ? x.lambdaNm + 'nm 紫外线' : x.lambdaNm.toFixed(0) + 'nm 可见光'))).join('、') : '无（处于暗处，自然冷却回环境温度）';
+      h += `<div class="thermo-card" style="background:linear-gradient(135deg,rgba(220,38,38,0.18),rgba(15,23,42,0.6));border:1px solid rgba(248,113,113,0.4);border-radius:10px;padding:10px;margin:8px 0;text-align:center;">
+        <div style="font-size:11.5px;color:#fca5a5;">感温泡实时示数（${it.type === 'thermoRed' ? '红水玻璃温度计' : '电子数显温度计'}）</div>
+        <div class="p-val" data-valfor="_temp" style="font-size:32px;font-weight:800;color:#fff;margin:2px 0;">${it._temp.toFixed(1)}℃</div>
+        <div style="font-size:11px;color:#cbd5e1;">当前吸热光波：${lamText}</div>
+      </div>`;
+      h += `<div class="btn-grid"><button class="pbtn ${(state.timeScale || 1) === 1 ? 'active' : ''}" data-action="setTimeScale" data-val="1">1× 真实时间</button><button class="pbtn ${(state.timeScale || 1) === 10 ? 'active' : ''}" data-action="setTimeScale" data-val="10">10× 加速升温</button></div>`;
+      h += `<div class="btn-grid"><button class="pbtn" data-action="resetThisThermo">本支降温复位 22℃</button><button class="pbtn" data-action="resetAllThermo">全部复位</button></div>`;
+      h += `<div class="tip-note">在色散光路中，把感温泡（圆球头部）拖到<b>红光外侧看不见的暗区</b>，示数照样明显上升——证明红外线热效应显著！红外线在可见光屏上不留亮斑，可开启全局「红外/紫外辅助线」观察其真实光路位置。若示数不动，请点一下「10× 加速升温」或确认光束中心 y 穿过感温泡（感温泡中心 y 默认在 72mm 高度附近，近地平行光可直接命中；色散光束带有高度差时也可把温度计移近棱镜落点）。</div>`;
+    } else if (it.type === 'waterCup') {
+      const dr = it.drops || { red: 0, yellow: 0, blue: 0 };
+      h += sliderRow('水量', 'waterMl', it.waterMl || 150, 50, 220, 5, 'ml');
+      h += `<div class="tip-note">已滴色素：红 <b>${dr.red || 0}</b> 滴 · 黄 <b>${dr.yellow || 0}</b> 滴 · 蓝 <b>${dr.blue || 0}</b> 滴。白激光穿过水杯后发生比尔–朗伯选择性吸收（减色）：透射光波长由色素决定！</div>`;
+      const addRow = (label, key) => `<div class="btn-grid"><button class="pbtn" data-action="addDrop" data-pig="${key}">${label} +1 滴</button><button class="pbtn" data-action="clearPig" data-pig="${key}">清空${label}</button></div>`;
+      h += addRow('🔴 红色素', 'red') + addRow('🟡 黄色素', 'yellow') + addRow('🔵 蓝色素', 'blue');
+      h += `<div class="btn-grid"><button class="pbtn primary" data-action="clearWaterCup">🚰 换成清水</button></div>`;
+    } else if (it.type === 'dropBottle') {
+      h += setOptRow('滴瓶内色素种类', 'pigment', it.pigment || 'blue', [['red', '🔴 红色素'], ['yellow', '🟡 黄色素'], ['blue', '🔵 蓝色素']]);
+      h += `<div class="btn-grid"><button class="pbtn primary" data-action="dropIntoNearestCup">💧 滴入最近的水杯（+1滴）</button></div>`;
+      h += `<div class="tip-note">跨器材互动：把滴瓶拖到任意色素水杯附近（距离 600mm 内），点击按钮即往最近的水杯里滴一滴色素，杯中水色与透射激光颜色同步改变！</div>`;
+    } else if (it.type === 'waterTank') {
+      h += sliderRow('水位比例', 'waterLevel', it.waterLevel != null ? it.waterLevel : 0.64, 0.2, 0.9, 0.02, '');
+      h += sliderRow('水的折射率', 'n', it.n || 1.333, 1.0, 1.6, 0.005, '');
+      h += `<div class="tip-note">光从空气斜射入玻璃水槽的水中时向法线偏折；水中光线射出水面时向远离法线方向偏折。可配合左侧「灰色实验杆」斜插水中观察弯折错位！</div>`;
+    } else if (it.type === 'expRod') {
+      h += setOptRow('实验杆姿态', 'upright', it.upright ? '1' : '0', [['0', '水平横放'], ['1', '竖直立放']]);
+      h += `<div class="tip-note">把它平移到玻璃水槽内或跨越水面边界，对比水上/水下部分的视位置偏移！</div>`;
+    } else if (it.type === 'pinhole') {
+      h += sliderRow('小孔孔径 d', 'holeMm', it.holeMm || 5, 1, 28, 0.5, 'mm');
+      h += `<div class="btn-grid" style="grid-template-columns:repeat(3,1fr);"><button class="pbtn" data-action="setOpt" data-field="holeMm" data-val="2">d=2mm 清晰</button><button class="pbtn" data-action="setOpt" data-field="holeMm" data-val="6">d=6mm 适中</button><button class="pbtn" data-action="setOpt" data-field="holeMm" data-val="18">d=18mm 模糊亮</button></div>`;
+      const fsArr = state.items.filter(o => o.type === 'fsource' && o.on !== false);
+      const scrArr = state.items.find(o => o.type === 'screen' || o.type === 'deskScreen');
+      let infoTxt = '提示：前方放点燃的「F 光源」、后方放光屏，自动成倒立实像！';
+      if (fsArr.length && scrArr) {
+        const fs = fsArr[0];
+        const u = Math.hypot(it.x - fs.x, it.z - fs.z);
+        const v = Math.hypot(scrArr.x - it.x, scrArr.z - it.z);
+        infoTxt = `物距 u ≈ <b>${u.toFixed(0)}mm</b>，像距 v ≈ <b>${v.toFixed(0)}mm</b>，放大率 m = v/u ≈ <b style="color:#7dd3fc;">${(v / u).toFixed(2)}</b>（${(v / u) > 1 ? '放大' : (v / u < 1 ? '缩小' : '等大')}实像，上下左右均倒立）`;
+      }
+      h += `<div class="tip-note good">${infoTxt}<br>物理内核：理想针孔几何投影确定倒像中心，圆孔几何弥散圆半径 r<sub>h</sub>(L1+L2)/L1 精确决定模糊程度，孔面积 ∝ d² 决定亮度！</div>`;
+    } else if (it.type === 'dispUnit') {
+      h += `<div class="btn-grid"><button class="pbtn ${it.on !== false ? 'active' : ''}" data-action="toggleOn">${it.on !== false ? '✅ 白光灯筒开启' : '⭕ 白光灯筒关闭'}</button></div>`;
+      h += `<div class="btn-grid"><button class="pbtn primary" data-action="placePrismOnDisp">在圆台上放置/摆正小棱镜</button><button class="pbtn" data-action="addScreenForDisp">自动摆放彩虹承接屏</button></div>`;
+      h += `<div class="tip-note">白光色散演示器由白光灯筒 + 圆台棱镜座组成。圆台中央放置一枚<b>三棱镜（色散小棱镜）</b>即可把白光分解为红橙黄绿蓝靛紫七色彩光射向斜前方！</div>`;
+    } else if (it.type === 'halfGlass') {
+      if (it.tintTea) {
+        h += `<div class="btn-grid"><button class="pbtn" data-action="toggleTeaTint">切换茶色/无色半反膜</button></div>`;
+        h += `<div class="tip-note">茶色镀膜半反玻璃既能反射成像又能透射看到后方蜡烛，方便用蜡烛 B 与蜡烛 A 的虚像精确重合比较大小！</div>`;
+      }
+    }
+    return h;
+  }
+
+  function faceScreenView(id) {
+    const it = state.items.find(o => o.id === id) || state.items.find(o => o.type === 'screen' || o.type === 'deskScreen');
+    if (!it) return;
+    const n = P.dirFromAngle(it.angle || 0);
+    const theta = Math.atan2(n.x, n.z);
+    // 自动净空避障：沿光屏正面法线反推，找出正前方光轴附近最近器材的距离，相机放在它前方 0.62 倍净空处（绝不退到小孔/手电背后）
+    let nearestD = 560;
+    for (const o of state.items) {
+      if (o.id === it.id) continue;
+      if (['gridPaper', 'protractor', 'ruler', 'triangleRuler', 'pencil'].includes(o.type)) continue;
+      const vx = o.x - it.x, vz = o.z - it.z;
+      const along = vx * n.x + vz * n.z;   // 沿法线朝向相机侧的距离（正值才在正面一侧）
+      const perp = Math.abs(vx * n.z - vz * n.x);
+      if (along > 35 && along < nearestD && perp < 115) nearestD = along;
+    }
+    const camR = nearestD >= 500 ? Math.max(380, 460) : Math.max(110, Math.min(380, nearestD * 0.78));
+    rig.minR = Math.min(80, camR);
+    rig.setView({ tx: it.x, ty: BEAM_Y + 4, tz: it.z, r: camR, phi: 1.26, theta }, true);
+    document.getElementById('viewTopBtn').classList.remove('on');
+    document.getElementById('viewIsoBtn').classList.remove('on');
+    document.getElementById('viewFrontBtn').classList.add('on');
+    if (rig.applyImmediate) rig.applyImmediate();
+    camera.updateMatrixWorld(true);
+    state.renderDirty = true;
+    renderer.render(scene, camera);
+  }
+
   function renderPropsPanel() {
     const box = document.getElementById('propsBox');
     const it = getSelected();
@@ -2382,6 +3134,14 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
           <button class="pbtn ${state.showNormal ? 'active' : ''}" data-action="toggleShow" data-key="showNormal">法线 ${state.showNormal ? '开' : '关'}</button>
           <button class="pbtn ${state.showImageHelper ? 'active' : ''}" data-action="toggleShow" data-key="showImageHelper">对称虚像线 ${state.showImageHelper ? '开' : '关'}</button>
           <button class="pbtn ${state.showLabels ? 'active' : ''}" data-action="toggleShow" data-key="showLabels">器材名牌 ${state.showLabels ? '开' : '关'}</button>
+        </div>
+        <div class="btn-grid">
+          <button class="pbtn ${state.showInvisible ? 'active' : ''}" data-action="toggleShow" data-key="showInvisible">红外/紫外辅助线 ${state.showInvisible ? '开' : '关'}</button>
+          <button class="pbtn" data-action="faceFirstScreen">正对首个光屏看现象</button>
+        </div>
+        <div class="btn-grid">
+          <button class="pbtn ${(state.timeScale || 1) === 1 ? 'active' : ''}" data-action="setTimeScale" data-val="1">升温 1× 实时</button>
+          <button class="pbtn ${(state.timeScale || 1) === 10 ? 'active' : ''}" data-action="setTimeScale" data-val="10">升温 10× 加速</button>
         </div>
         <div class="btn-grid">
           <button class="pbtn" data-action="undo">↩ 撤销上一步</button>
@@ -2398,7 +3158,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       return;
     }
 
-    const title = (CATALOG_MAP[it.type] && CATALOG_MAP[it.type].title) || it.type;
+    const title = titleOf(it);
     let html = `<h4>${esc(title)} <span class="sub-tag">${it.onBench ? '已上轨' : '独立摆放'}</span></h4>`;
 
     // 角度与位置
@@ -2418,7 +3178,12 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       html += lensDistButtonsHtml('一键设置物距 u（自动联动光屏对焦）：');
     } else if (it.type === 'lens') {
       html += `<div class="btn-grid"><button class="pbtn ${!it.concave ? 'active' : ''}" data-action="setConcave" data-val="0">凸透镜（会聚）</button><button class="pbtn ${it.concave ? 'active' : ''}" data-action="setConcave" data-val="1">凹透镜（发散）</button></div>`;
-      html += sliderRow('焦距 f', 'f', it.f || 150, 50, 300, 5, 'mm');
+      if (it.isWaterLens) {
+        const wml = it.waterMl != null ? it.waterMl : 25;
+        html += sliderRow('注水量（正凸/负凹/0平）', 'waterMl', wml, -25, 45, 1, 'mL');
+        html += `<div class="tip-note">💧 当前水透镜注水量 <b>${wml} mL</b>：正数橡皮膜外鼓成凸透镜（水量越多焦距越短），负数抽水内凹成凹透镜（发散虚焦点），0 mL 平膜近似平行光！焦距已按水量自动联动（当前 f≈${Math.round(it.f || 0)}mm）。</div>`;
+      }
+      html += sliderRow('焦距 f', 'f', it.f || 150, 50, it.isWaterLens ? 1000 : 300, 5, 'mm');
       html += `<div class="btn-grid three"><button class="pbtn" data-action="setFocal" data-val="100">f=10cm</button><button class="pbtn" data-action="setFocal" data-val="150">f=15cm</button><button class="pbtn" data-action="setFocal" data-val="200">f=20cm</button></div>`;
       html += lensDistButtonsHtml('一键摆物距并自动对焦光屏：');
       html += `<button class="pbtn" style="width:100%;margin-top:6px;" data-action="addCandleContrast">＋ 在透镜前加点燃蜡烛对比</button>`;
@@ -2455,6 +3220,10 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     } else if (it.type === 'gridPaper' || it.type === 'ruler' || it.type === 'triangleRuler' || it.type === 'pencil') {
       html += `<div class="tip-note good">平铺工具：高度低于 5mm，水平主光束从上方通过，完全不会遮挡光路！可放心放在任何器材底下比对刻度。</div>`;
     }
+    html += buildExtPropsHtml(it);
+    if (it.type === 'screen' || it.type === 'deskScreen') {
+      html += `<div class="btn-grid"><button class="pbtn primary" data-action="faceFirstScreen">🔍 正对这块光屏看现象</button><button class="pbtn" data-action="openWatchForScr">打开右侧观察窗</button></div>`;
+    }
 
     // 上轨通用按钮
     if (['lens', 'fsource', 'screen'].includes(it.type) && it.type !== 'screen') {
@@ -2483,7 +3252,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     const it = getSelected();
     if (!it) { bar.classList.remove('show'); return; }
     bar.classList.add('show');
-    document.getElementById('sbName').textContent = (CATALOG_MAP[it.type] && CATALOG_MAP[it.type].title) || it.type;
+    document.getElementById('sbName').textContent = titleOf(it);
     document.getElementById('sbBench').style.display = ['lens', 'fsource', 'screen'].includes(it.type) ? '' : 'none';
   }
 
@@ -2502,6 +3271,17 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     if (typeof v === 'number' && isNaN(v)) return;
     if (key === 'reflRate') v = v / 100;
     it[key] = v;
+    if (key === 'waterMl' && it.type === 'lens') {
+      const wl = window.OpticsLabSpecial && window.OpticsLabSpecial.waterLensCalc ? window.OpticsLabSpecial.waterLensCalc(v) : null;
+      it.concave = v < 0;
+      it.lensKind = v > 0 ? 'biconvex' : (v < 0 ? 'biconcave' : 'planoConvex');
+      const fm = wl && Number.isFinite(wl.fMm) ? Math.abs(wl.fMm) : 100000;
+      it.f = Math.round(Math.max(20, Math.min(100000, fm)));
+      const flab = document.querySelector('[data-valfor="f"]');
+      if (flab) flab.textContent = it.f >= 10000 ? '≈∞（平膜）' : (it.f + 'mm');
+      state.dirtyLight = state.dirtyOverlay = state.renderDirty = true;
+      if (typeof retrace === 'function') retrace();
+    }
     if (key === 'x') it.x = K.clamp(it.x, -BOUND.x, BOUND.x);
     if (key === 'z') it.z = K.clamp(it.z, -BOUND.z, BOUND.z);
     // 更新数值标签与同键输入框
@@ -2511,6 +3291,9 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
       if (key === 'reflRate') lab.textContent = Math.round(v * 100) + '%';
       else if (key === 'angle') lab.textContent = Math.round(v) + '°';
       else lab.textContent = Number(v).toFixed(el.step && parseFloat(el.step) < 1 ? 1 : 0) + unit;
+    }
+    if (it.type === 'lens' && key === 'f' && state.items.some(o => o.specialRayFor === it.id)) {
+      layoutSpecialRaysFor(it, true);
     }
     state.dirtyLight = state.dirtyOverlay = true;
     syncModelsFromState();
@@ -2527,7 +3310,7 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     if (act === 'toggleShow') {
       const k = btn.dataset.key;
       state[k] = !state[k];
-      state.dirtyOverlay = true;
+      state.dirtyLight = state.dirtyOverlay = state.renderDirty = true;
       renderPropsPanel();
       return;
     }
@@ -2535,6 +3318,24 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     if (act === 'selectBenchGroup') {
       const b = state.items.find(x => x.type === 'bench');
       if (b) selectItem(b.id); else showToast('当前没有光具座，可从器材栏添加');
+      return;
+    }
+    if (act === 'setTimeScale') {
+      state.timeScale = parseFloat(btn.dataset.val) || 1;
+      renderPropsPanel();
+      return;
+    }
+    if (act === 'faceFirstScreen') {
+      const scr = (it && (it.type === 'screen' || it.type === 'deskScreen')) ? it : (state.items.find(x => x.type === 'screen' || x.type === 'deskScreen'));
+      if (scr) { faceScreenView(scr.id); if (window.__openScreenBig) window.__openScreenBig(scr.id); } else showToast('请先添加一块光屏');
+      return;
+    }
+    if (act === 'resetAllThermo') {
+      for (const t of state.items) if (t.type === 'thermoDigital' || t.type === 'thermoRed') t._temp = 22.0;
+      for (const t of state.items) { const en = instances.get(t.id); if (en && en.api.update) en.api.update(t, state.time); }
+      state.renderDirty = true;
+      renderPropsPanel();
+      showToast('所有温度计已复位至环境温度 22.0℃');
       return;
     }
     if (!it) return;
@@ -2564,6 +3365,145 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     else if (act === 'snapCandleImage') { snapCandleToImage(it); }
     else if (act === 'addCandleContrast') { addCandleContrast(it); return; }
     else if (act === 'thickerDemo') { it.thk = 20; }
+    else if (act === 'setOpt') {
+      const field = btn.dataset.field;
+      let raw = btn.dataset.val;
+      let val = raw;
+      if (raw === 'true') val = true;
+      else if (raw === 'false') val = false;
+      else if (raw !== '' && !isNaN(Number(raw)) && field !== 'lensKind' && field !== 'face' && field !== 'mode' && field !== 'glasses' && field !== 'pigment') val = Number(raw);
+      if (field === 'lensKind') {
+        it.lensKind = val;
+        it.concave = ['biconcave', 'planoConcave', 'meniscusNeg'].includes(val);
+        delete it.fSigned;
+        it.f = Math.abs(it.f || 150);
+      } else if (field === 'lensStyle') {
+        it.lensStyle = val;
+        if (val === 'round15') it.onBench = false;
+      } else if (field === 'face') {
+        it.face = val;
+        orientMirrorPlusXToSource(it);
+      } else if (field === 'upright') {
+        it.upright = (raw === '1');
+      } else if (field === 'mode') {
+        it.mode = val;
+        it.glasses = 'none'; // 先看不戴眼镜的原生成像，再让学生选镜片矫正
+        if (val !== 'normal') showToast(val === 'myopia' ? '已切换近视眼（未戴镜）：观察像落在视网膜前方！可再点凹透镜矫正' : '已切换远视眼（未戴镜）：观察像落在视网膜后方！可再点凸透镜矫正');
+      } else if (field === 'angleDeg') {
+        it.angleDeg = Number(raw);
+      } else {
+        it[field] = val;
+      }
+    }
+    else if (act === 'toggleCh') {
+      const ck = btn.dataset.ch;
+      it[ck] = it[ck] === false;
+    }
+    else if (act === 'toggleDisp') {
+      it.dispersion = it.dispersion === false;
+      if (it.dispersion && !(it.strength > 0)) it.strength = 7;
+    }
+    else if (act === 'toggleXray') { it.xray = !it.xray; }
+    else if (act === 'toggleAccom') { it.accommodate = !(it.accommodate !== false); }
+    else if (act === 'toggleBeamOn') { it.beamOn = !(it.beamOn !== false); }
+    else if (act === 'resetGlassesScale') { it.glassPowerScale = 1.0; }
+    else if (act === 'flipMirror180') { it.angle = ((it.angle || 0) + 180) % 360; }
+    else if (act === 'threeSpecialRays') {
+      if (it.concave) showToast('三条特殊光线最经典的会聚演示推荐在凸透镜上观察（当前凹透镜也会按发散规律排布）');
+      layoutSpecialRaysFor(it, false);
+      syncModelsFromState(); retrace();
+      showToast('已生成红/绿/蓝三条特殊光线；拖动焦距 f 滑块它们会实时自动跟随！');
+    }
+    else if (act === 'semiAngle') {
+      const iDeg = parseFloat(btn.dataset.val) || -35;
+      semiAngleReposition(it, iDeg);
+      syncModelsFromState(); retrace();
+      const C = Math.asin(1 / (it.n || 1.5)) * 180 / Math.PI;
+      const absI = Math.abs(iDeg);
+      showToast(absI > C ? `玻璃内入射角 ${absI}° > 临界角 ${C.toFixed(1)}° → 发生全反射！` : `玻璃内入射角 ${absI}° < 临界角 ${C.toFixed(1)}° → 部分折射射出，折射角 ${(Math.asin(Math.sin(absI * Math.PI / 180) * (it.n || 1.5)) * 180 / Math.PI).toFixed(1)}°`);
+    }
+    else if (act === 'resetThisThermo') {
+      it._temp = 22.0;
+      const en = instances.get(it.id);
+      if (en && en.api.update) en.api.update(it, state.time);
+      state.renderDirty = true;
+    }
+    else if (act === 'addDrop') {
+      const pig = btn.dataset.pig;
+      if (!it.drops) it.drops = { red: 0, yellow: 0, blue: 0 };
+      it.drops[pig] = (it.drops[pig] || 0) + 1;
+    }
+    else if (act === 'clearPig') {
+      const pig = btn.dataset.pig;
+      if (!it.drops) it.drops = { red: 0, yellow: 0, blue: 0 };
+      it.drops[pig] = 0;
+    }
+    else if (act === 'clearWaterCup') {
+      it.drops = { red: 0, yellow: 0, blue: 0 };
+      showToast('水杯已换为清澈透明的清水');
+    }
+    else if (act === 'dropIntoNearestCup') {
+      const cups = state.items.filter(o => o.type === 'waterCup');
+      if (!cups.length) { showToast('实验台上还没有水杯，请先从左侧器材栏添加「玻璃杯（清水）」'); return; }
+      let best = cups[0], bd = Infinity;
+      for (const c of cups) { const d = Math.hypot(c.x - it.x, c.z - it.z); if (d < bd) { bd = d; best = c; } }
+      if (!best.drops) best.drops = { red: 0, yellow: 0, blue: 0 };
+      const pig = it.pigment || 'blue';
+      best.drops[pig] = (best.drops[pig] || 0) + 1;
+      const cn = { red: '红色素', yellow: '黄色素', blue: '蓝色素' }[pig] || pig;
+      showToast(`已向 ${bd.toFixed(0)}mm 处水杯滴入 1 滴${cn}（累计 ${best.drops[pig]} 滴）`);
+      state.dirtyProps = true;
+    }
+    else if (act === 'placePrismOnDisp') {
+      placePrismOnDispenser(it);
+      selectItem(state.items.find(o => o.type === 'triPrism' && o.catId === 'prismDispSm') ? it.id : it.id);
+    }
+    else if (act === 'addScreenForDisp') {
+      addScreenForDispenser(it);
+    }
+    else if (act === 'refractFrontView') {
+      const A = (it.angle || 0) * Math.PI / 180;
+      const nx = Math.sin(A), nz = Math.cos(A);
+      const theta = Math.atan2(nx, nz);
+      rig.setView({ tx: it.x, ty: 132, tz: it.z, r: 540, phi: 1.42, theta }, true);
+      document.getElementById('viewTopBtn').classList.remove('on');
+      document.getElementById('viewIsoBtn').classList.remove('on');
+      document.getElementById('viewFrontBtn').classList.add('on');
+      if (rig.applyImmediate) rig.applyImmediate();
+      camera.updateMatrixWorld(true);
+      state.renderDirty = true;
+    }
+    else if (act === 'eyeSideView') {
+      const A = (it.angle || 0) * Math.PI / 180;
+      const nx = Math.sin(A), nz = Math.cos(A);
+      rig.setView({ tx: it.x - 20, ty: 104, tz: it.z, r: 540, phi: 1.46, theta: Math.atan2(nx, nz) }, true);
+      if (rig.applyImmediate) rig.applyImmediate();
+      camera.updateMatrixWorld(true);
+      state.renderDirty = true;
+    }
+    else if (act === 'openWatchForScr') {
+      state.screenViewMode = 'screen';
+      state.watchScreenId = it.id;
+      document.getElementById('svModeScreen').classList.add('active');
+      document.getElementById('svModeEye').classList.remove('active');
+      state.dirtyScreenView = true;
+      drawScreenView(); updateScreenReadouts();
+      showToast('右侧观察窗已切换为观察这块光屏');
+    }
+    else if (act === 'toggleTeaTint') {
+      it.tintTea = !it.tintTea;
+    }
+    else if (act === 'dispSlopeTest') {
+      it.angle = 92; it.dispersion = false; it.strength = 0; it.n = 1.52; it.wMm = 110;
+      const existing = state.items.find(o => o.type === 'laser3' && o.slopeTestFor === it.id);
+      if (existing) {
+        existing.x = it.x - 260; existing.z = it.z + 10; existing.angle = 0; existing.on = true; existing.color = 'red'; existing.spacing = 20;
+      } else {
+        const l3 = makeItem('laser3', it.x - 260, it.z + 10, 0, { color: 'red', on: true, spacing: 20, slopeTestFor: it.id });
+        state.items.push(l3);
+      }
+      showToast('已关闭色散并摆正三棱镜：三条入射平行光经两次折射后出射光依然严格平行（均向底边偏折同一角度）');
+    }
 
     syncModelsFromState();
     retrace();
@@ -2571,7 +3511,111 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     renderPropsPanel();
   });
 
-  // 快捷动作辅助函数
+  // 快捷动作辅助函数（含拓展器材专用几何联动）
+  function orientMirrorPlusXToSource(it) {
+    // 让镜面局部 +X（反光正面）对准最近的左侧光源
+    const srcs = state.items.filter(o => o.id !== it.id && ['laser', 'laser3', 'key3Source', 'torch', 'fsource'].includes(o.type) && o.on !== false);
+    if (!srcs.length) return;
+    let best = srcs[0], bd = Infinity;
+    for (const s of srcs) { const d = Math.hypot(s.x - it.x, s.z - it.z); if (d < bd) { bd = d; best = s; } }
+    const dx = best.x - it.x, dz = best.z - it.z;
+    it.angle = ((Math.atan2(-dz, dx) * 180 / Math.PI) % 360 + 360) % 360;
+  }
+
+  function laserAngleForDir(dx, dz) {
+    const l = Math.hypot(dx, dz) || 1;
+    return Math.atan2(-dz / l, dx / l) * 180 / Math.PI;
+  }
+
+  function layoutSpecialRaysFor(lensIt, silent) {
+    const A = (lensIt.angle || 0) * Math.PI / 180;
+    const u = { x: Math.cos(A), z: -Math.sin(A) };               // 局部 +X 单位向量
+    const lat = { x: Math.sin(A), z: Math.cos(A) };              // 局部 +Z 单位向量
+    const ox = lensIt.x, oz = lensIt.z;
+    const f = Math.abs(lensIt.f || 150);
+    // 光线1（红光）：平行主光轴从局部 lz = -14 入射 -> 折射后过像方焦点 (O + f*u)
+    const s1x = ox - 240 * u.x - 14 * lat.x, s1z = oz - 240 * u.z - 14 * lat.z;
+    // 光线2（绿光）：瞄准光心 O 入射 -> 方向不变过光心
+    const s2x = ox - 240 * u.x - 28 * lat.x, s2z = oz - 240 * u.z - 28 * lat.z;
+    let d2x = ox - s2x, d2z = oz - s2z; const l2 = Math.hypot(d2x, d2z) || 1; d2x /= l2; d2z /= l2;
+    // 光线3（蓝光）：从物方焦点 F1 = O - f*u 发出（或延长线过焦点方向）射向透镜 lz=+16 处 -> 出射平行主光轴
+    const f1x = ox - f * u.x, f1z = oz - f * u.z;
+    const t3x = ox + 16 * lat.x, t3z = oz + 16 * lat.z;
+    let d3x = t3x - f1x, d3z = t3z - f1z; const l3 = Math.hypot(d3x, d3z) || 1; d3x /= l3; d3z /= l3;
+    const s3x = f1x - 90 * d3x, s3z = f1z - 90 * d3z;
+
+    const specs = [
+      { tag: 'parallel', color: 'red', x: s1x - 1.2 * u.x, z: s1z - 1.2 * u.z, dirx: u.x, dirz: u.z },
+      { tag: 'center', color: 'green', x: s2x - 1.2 * d2x, z: s2z - 1.2 * d2z, dirx: d2x, dirz: d2z },
+      { tag: 'focus', color: 'blue', x: s3x - 1.2 * d3x, z: s3z - 1.2 * d3z, dirx: d3x, dirz: d3z }
+    ];
+    specs.forEach(sp => {
+      let ray = state.items.find(o => o.specialRayFor === lensIt.id && o.specialRayTag === sp.tag);
+      if (!ray) {
+        ray = makeItem('laser', sp.x, sp.z, laserAngleForDir(sp.dirx, sp.dirz), { color: sp.color, on: true, specialRayFor: lensIt.id, specialRayTag: sp.tag });
+        state.items.push(ray);
+      } else {
+        ray.x = sp.x; ray.z = sp.z; ray.angle = laserAngleForDir(sp.dirx, sp.dirz); ray.color = sp.color; ray.on = true;
+      }
+    });
+    state.dirtyLight = true;
+  }
+
+  function semiAngleReposition(semiIt, iGlassDeg) {
+    const A = (semiIt.angle || 0) * Math.PI / 180;
+    const th = iGlassDeg * Math.PI / 180;
+    // angle=180 时圆弧在世界 -X 侧、玻璃内方向 (cos th, sin th) 过圆心；推广至任意 angle 用局部向量旋转变换
+    const ldx = -Math.cos(th), ldz = -Math.sin(th);
+    const wx = ldx * Math.cos(A) + ldz * Math.sin(A);
+    const wz = -ldx * Math.sin(A) + ldz * Math.cos(A);
+    const lx = semiIt.x - 241.2 * wx, lz = semiIt.z - 241.2 * wz;
+    let las = state.items.find(o => o.semiLaserFor === semiIt.id);
+    if (!las) {
+      las = state.items.filter(o => o.type === 'laser' && Math.hypot(o.x - semiIt.x, o.z - semiIt.z) < 520).sort((a, b) => Math.hypot(a.x - semiIt.x, a.z - semiIt.z) - Math.hypot(b.x - semiIt.x, b.z - semiIt.z))[0];
+    }
+    if (las) {
+      las.x = lx; las.z = lz; las.angle = laserAngleForDir(wx, wz); las.on = true; las.semiLaserFor = semiIt.id;
+    } else {
+      las = makeItem('laser', lx, lz, laserAngleForDir(wx, wz), { color: 'red', on: true, semiLaserFor: semiIt.id });
+      state.items.push(las);
+    }
+  }
+
+  function placePrismOnDispenser(dispIt) {
+    const A = (dispIt.angle || 0) * Math.PI / 180;
+    // 圆台中心相对 dispUnit 局部偏移 (+86, 0)
+    const lx = dispIt.x + 86 * Math.cos(A), lz = dispIt.z - 86 * Math.sin(A);
+    let prism = state.items.filter(o => o.type === 'triPrism').find(o => Math.hypot(o.x - lx, o.z - lz) < 45);
+    if (!prism) {
+      prism = makeItem('prismDispSm', lx, lz, ((dispIt.angle || 0) + 13) % 360, {});
+      state.items.push(prism);
+      showToast('已在圆台中心自动架设一枚色散小三棱镜，白光即刻分解为七色光谱！');
+    } else {
+      prism.x = lx; prism.z = lz; prism.angle = ((dispIt.angle || 0) + 13) % 360;
+      prism.dispersion = true; if (!(prism.strength > 0)) prism.strength = 7;
+      showToast('已将三棱镜摆正吸附到圆台中央');
+    }
+    state.dirtyLight = true;
+  }
+
+  function addScreenForDispenser(dispIt) {
+    const A = (dispIt.angle || 0) * Math.PI / 180;
+    // 黄金机位下 dispUnit 在 (-220,0,angle=0)，彩虹承接大屏在 (157,261,angle=137.5)，相对偏移 (377, 261)
+    const ox = 377, oz = 261;
+    const wx = ox * Math.cos(A) + oz * Math.sin(A), wz = -ox * Math.sin(A) + oz * Math.cos(A);
+    const sx = dispIt.x + wx, sz = dispIt.z + wz;
+    let scr = state.items.find(o => o.type === 'screen' && o.big);
+    if (!scr) scr = state.items.find(o => o.type === 'screen');
+    if (!scr) {
+      scr = makeItem('bigScreen', sx, sz, ((137.5 + (dispIt.angle || 0)) % 360 + 360) % 360, {});
+      state.items.push(scr);
+    } else {
+      scr.x = sx; scr.z = sz; scr.angle = ((137.5 + (dispIt.angle || 0)) % 360 + 360) % 360; scr.big = true; scr.wMm = 200; scr.hMm = 132;
+    }
+    state.dirtyLight = true;
+    showToast('已按色散光路黄金几何自动摆正承接大屏！');
+  }
+
   function aimItemAtNearestElement(it) {
     const targets = state.items.filter(o => o.id !== it.id && ['mirror', 'lens', 'halfGlass', 'screen', 'deskScreen', 'reflDemo'].includes(o.type));
     if (!targets.length) { showToast('附近没有可照射的目标器材'); return; }
@@ -3130,6 +4174,40 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     lastNow = now;
     state.time += dt;
 
+    // 温度计感温泡吸热升温与牛顿冷却：有光束打到感温泡则吸热，移入暗处自然冷却回 22℃
+    const thermos = state.items.filter(it => (it.type === 'thermoDigital' || it.type === 'thermoRed') && it.lcdOn !== false);
+    if (thermos.length) {
+      const trace = state.lastTrace;
+      let thermoChanged = false;
+      for (const th of thermos) {
+        if (th._temp == null) th._temp = (th.tempC != null ? th.tempC : 22.0);
+        let powerRel = 0;
+        if (trace && trace.heatHits) {
+          for (const h of trace.heatHits) {
+            if (h.itemId !== th.id) continue;
+            powerRel += Math.max(0.15, h.intensity || 0.5) * P.thermoBandPowerRel(h.lambdaNm || 656, 3000);
+          }
+        }
+        const effDt = dt * (state.timeScale || 1) * (th.type === 'thermoRed' ? 0.8 : 1.3);
+        const nextT = P.stepThermoTemp(th._temp, powerRel, effDt, { kGain: 6.2, tauSec: 16 });
+        if (Math.abs(nextT - th._temp) > 0.004) thermoChanged = true;
+        th._temp = nextT;
+      }
+      state._thermoDrawAcc = (state._thermoDrawAcc || 0) + dt;
+      if (thermoChanged && state._thermoDrawAcc > 0.12) {
+        state._thermoDrawAcc = 0;
+        state.renderDirty = true;
+        for (const th of thermos) {
+          const entry = instances.get(th.id);
+          if (entry && entry.api.update) entry.api.update(th, state.time);
+        }
+        const sel = getSelected();
+        if (sel && (sel.type === 'thermoDigital' || sel.type === 'thermoRed')) {
+          document.querySelectorAll('[data-valfor="_temp"]').forEach(el => { el.textContent = Number(sel._temp).toFixed(1) + '℃'; });
+        }
+      }
+    }
+
     const camMoved = rig.update(dt);
     if (camMoved) state.renderDirty = true;
     if (state.dirtyLight) retrace();
@@ -3248,7 +4326,18 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
   // 自检与外部控制公开接口（便于自动化测试与二次开发）
   window.__sandbox = {
     enterFullscreen, exitFullscreen, toggleFullscreen, isFullscreen: () => !!state.fullscreen,
-    state, rig, camera, renderer, P, K, CATALOG_MAP,
+    state, rig, camera, renderer, P, K, ME, CATALOG_MAP, CAT_BY_KEY,
+    catalog: FULL_CATALOG,
+    presets: () => Object.keys(PRESETS),
+    screenTextureDataUrl: (id) => {
+      const entry = instances.get(id);
+      const img = entry && entry.api.faceMat && entry.api.faceMat.map && entry.api.faceMat.map.image;
+      if (!img) return null;
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      c.getContext('2d').drawImage(img, 0, 0);
+      return c.toDataURL('image/png');
+    },
+    faceScreenView: (id) => faceScreenView(id),
     preset: (name) => applyPreset(name, false),
     add: (type, x, z, angle, extra) => { const it = makeItem(type, x, z, angle, extra); state.items.push(it); syncModelsFromState(); state.dirtyLight = state.dirtyOverlay = true; retrace(); return it; },
     select: (id) => selectItem(id),
@@ -3276,10 +4365,275 @@ body.sb-fullscreen.lib-collapsed .lib-expand-strip{display:flex!important;flex-d
     setViewImmediate: (v) => { rig.setView(v, true); rig.applyImmediate(); state.renderDirty = true; renderer.render(scene, camera); drawOverlay(); }
   };
 
+  window.__sandbox.loadItemsExact = (arr) => { loadItemsData(arr, true, true); retrace(); };
+
+  // 独立实验页「在光学沙盒中打开」互通入口：在默认台面初始化完成后执行（防止默认空白预设覆盖导入结果）
+  function handleImportSceneFromLab() {
+    if (!/[?&]importScene=1/.test(location.search)) return;
+    let payload = null;
+    try {
+      const sRaw = sessionStorage.getItem('__sb_import_scene');
+      if (sRaw) {
+        payload = JSON.parse(sRaw);
+        sessionStorage.removeItem('__sb_import_scene');
+      }
+      const lsRaw = localStorage.getItem('__sb_import_scene_once');
+      if (lsRaw) {
+        localStorage.removeItem('__sb_import_scene_once');
+        if (!payload || !Array.isArray(payload.items)) {
+          const cand = JSON.parse(lsRaw);
+          if (cand && Array.isArray(cand.items) && (!cand.ts || Date.now() - cand.ts < 60000)) payload = cand;
+        }
+      }
+    } catch (e) {}
+    if (!payload || !Array.isArray(payload.items) || !payload.items.length) {
+      showToast('未检测到待导入的实验器材（请从实验页点击「在光学沙盒中打开」按钮进入）');
+      return;
+    }
+    pushUndo();
+    loadItemsData(payload.items, true, true);
+    // 状态清理，避免上一个预设的筛选条件干扰
+    state.waterMl = undefined;
+    retrace();
+    const xs = payload.items.map(i => Number(i.x) || 0), zs = payload.items.map(i => Number(i.z) || 0);
+    const minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+    const minZ = Math.min.apply(null, zs), maxZ = Math.max.apply(null, zs);
+    const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
+    const span = Math.max(maxX - minX, maxZ - minZ, 460);
+    try {
+      rig.setView({ tx: cx, ty: 60, tz: cz, r: Math.min(2400, Math.max(860, span * 1.38)), phi: 0.72, theta: 0 }, true);
+      rig.applyImmediate();
+    } catch (e) {}
+    const gt = document.getElementById('guideText');
+    if (gt) gt.textContent = '🔗 已从「' + (payload.title || '实验页') + '」完整导入 ' + payload.items.length + ' 件器材！你可以拖动任何器材改变位置与角度、从左侧器材栏继续添加新器材相互作用；点击「空白实验台」预设可一键清空重来。';
+    const pill = document.querySelector('.guide-title, #guideTitle');
+    if (pill) pill.textContent = '🔗 外部实验导入：' + (payload.title || '光学实验');
+    state.dirtyProps = state.dirtyOverlay = state.renderDirty = true;
+    renderPropsPanel();
+    drawScreenView();
+    renderer.render(scene, camera);
+    drawOverlay();
+    showToast('已导入「' + (payload.title || '实验页') + '」的 ' + payload.items.length + ' 件器材！');
+  }
+
+  // 追加合白与水透镜拓展演示预设（注册进 PRESETS 后由 initExtPresetUI 自动生成下拉框与按钮）
+  PRESETS['双棱镜色散与合白'] = {
+    group: '色光与色散', guideTitle: '牛顿双棱镜：白光分色再合白（自由加器材互动）',
+    guide: '第一块三棱镜把白光分解为七色平行光带，第二块反向三棱镜消除色散角，凸透镜将七束平行光合聚到同一个焦点（x≈310mm 处合白成白光）！拖动光屏离开焦点（如移到 x=245mm）七色又散开成彩虹。你可以继续从器材栏加入平面镜、水杯、凸透镜等器材，观察白光被拦、被滤或被偏折后的效果！',
+    view: { tx: 50, ty: 40, tz: 40, r: 920, phi: 0.32, theta: 0 },
+    build() {
+      return [
+        makeItem('whiteLaser', -260, 10, 0, { color: 'white', on: true }),
+        makeItem('triPrism', 0, 0, 144, { wMm: 110, apexDeg: 60, hMm: 60, n: 1.52, strength: 7, dispersion: true }),
+        makeItem('triPrism', 98.8, 61.8, 84, { wMm: 110, apexDeg: 60, hMm: 60, n: 1.52, strength: 7, dispersion: true }),
+        makeItem('lens', 220, 59.56, 0, { f: 90, concave: false, aperture: 80, lensKind: 'biconvex' }),
+        makeItem('screen', 310, 59.56, 180, { wMm: 80, hMm: 80, screenView: true })
+      ];
+    }
+  };
+  PRESETS['水透镜注水变焦互动'] = {
+    group: '透镜与曲面镜', guideTitle: '水透镜（橡皮膜+注射器）：注/抽水改变焦距与凸凹',
+    guide: '平行光（三线光源或激光）射向青蓝滚花环水透镜，橡皮膜因内部水量不同向外鼓成凸透镜、向内抽成平膜甚至凹透镜！点击水透镜在右侧属性面板拖动「注水量」滑块（-25~45mL），三维橡皮膜鼓包与光路焦距实时同步变化——光屏上光斑随之聚焦或散开！你还可以把平面镜、半圆玻璃砖等放进光路组合互动。',
+    view: { tx: -20, ty: 30, tz: 0, r: 980, phi: 0.48, theta: 0 },
+    build() {
+      const items = [makeItem('key3Source', -230, 0, 0, { on: true, spacing: 14, color: 'red' })];
+      items.push({ id: 'it_wl_demo', type: 'lens', catId: 'waterLensCard', isWaterLens: true, waterMl: 25, aperture: 76, lensStyle: 'round15', lensKind: 'biconvex', f: 202, concave: false, x: 0, z: 0, angle: 0 });
+      items.push(makeItem('screen', 202, 0, 180, { wMm: 120, hMm: 90, big: true, screenView: true }));
+      return items;
+    }
+  };
+
   // 启动顺序：先生成缩略图（短暂），再铺开场台，启动动画循环
+  // 动态生成新预设按钮 + 全部分组预设下拉框（一次绑定事件委托，不逐个堆积监听器）
+  (function initExtPresetUI() {
+    const bar = document.getElementById('presetsBar');
+    if (bar) {
+      // 顶部插分组下拉框容器
+      const wrap = document.createElement('span');
+      wrap.className = 'preset-select-wrap';
+      const sel = document.createElement('select');
+      sel.id = 'presetSelect';
+      sel.className = 'preset-select';
+      sel.title = '按教材主题快速选择全部一键演示预设（或直接点右侧预设标签）';
+      const groupsOrder = ['经典已上线组合', '色光与色散', '直线传播与反射', '透镜与曲面镜', '折射与全反射', '眼睛与矫正', '红外线与综合'];
+      const grouped = {};
+      groupsOrder.forEach(g => grouped[g] = []);
+      Object.keys(PRESETS).forEach(k => {
+        const g = (PRESETS[k] && PRESETS[k].group) || '经典已上线组合';
+        if (!grouped[g]) grouped[g] = [];
+        grouped[g].push(k);
+      });
+      let h = '<option value="">📚 一键演示实验库（' + Object.keys(PRESETS).length + '）</option>';
+      groupsOrder.forEach(g => {
+        const list = grouped[g] || [];
+        if (!list.length) return;
+        h += `<optgroup label="${g}">` + list.map(k => `<option value="${k.replace(/"/g, '&quot;')}">${k}</option>`).join('') + '</optgroup>';
+      });
+      sel.innerHTML = h;
+      sel.addEventListener('change', () => { if (sel.value && PRESETS[sel.value]) applyPreset(sel.value, true); });
+      wrap.appendChild(sel);
+      bar.insertBefore(wrap, bar.firstChild);
+
+      // 在原预设按钮末尾、「空实验台」之前插入新预设按钮（横向可滑，不撑高页面）
+      const emptyBtn = bar.querySelector('.preset-btn[data-preset="空实验台"]');
+      Object.keys(NEW_EXT_PRESETS).forEach(k => {
+        if (bar.querySelector(`.preset-btn[data-preset="${CSS.escape(k)}"]`)) return;
+        const b = document.createElement('button');
+        b.className = 'preset-btn';
+        b.dataset.preset = k;
+        b.textContent = k;
+        b.title = NEW_EXT_PRESETS[k].guideTitle || k;
+        b.addEventListener('click', () => applyPreset(k, true));
+        if (emptyBtn) bar.insertBefore(b, emptyBtn);
+        else bar.appendChild(b);
+      });
+    }
+    // 目录分类 tab 若含「拓展光学」等横排超出，已由 CSS 横向滚动兜底
+  })();
+
+  // ===========================================================================
+  // 光屏大屏直显浮窗：直接复用右侧 #screenViewCanvas 原画布（不另造绘制逻辑），
+  // 课堂投影/全屏教学时一键无遮挡查看七色加色区、彩虹光带、小孔倒像与透镜实像！
+  // ===========================================================================
+  (function initScreenBigModal() {
+    const style = document.createElement('style');
+    style.textContent = `
+      .sbm-backdrop { position: fixed; inset: 0; z-index: 9999; background: rgba(3,8,18,0.84); backdrop-filter: blur(4px);
+        display: none; align-items: center; justify-content: center; padding: 18px; }
+      .sbm-backdrop.open { display: flex; }
+      .sbm-box { width: min(940px, 95vw); background: #0f1c2e; border: 1px solid rgba(56,189,248,0.35); border-radius: 18px;
+        box-shadow: 0 24px 80px rgba(0,0,0,0.65); overflow: hidden; }
+      .sbm-head { display: flex; align-items: center; justify-content: space-between; padding: 13px 20px; border-bottom: 1px solid rgba(148,163,184,0.16); }
+      .sbm-head b { font-size: 16px; color: #e2f1ff; letter-spacing: 0.5px; }
+      .sbm-head span.sub { font-size: 12px; color: #94a3b8; margin-left: 12px; font-weight: 400; }
+      .sbm-actions { display: flex; gap: 8px; align-items: center; }
+      .sbm-btn { background: rgba(56,189,248,0.13); color: #bae6fd; border: 1px solid rgba(56,189,248,0.32); border-radius: 9px;
+        padding: 6px 13px; font-size: 13px; cursor: pointer; transition: all .15s; }
+      .sbm-btn:hover { background: rgba(56,189,248,0.26); }
+      .sbm-btn.close { background: rgba(148,163,184,0.1); color: #cbd5e1; border-color: rgba(148,163,184,0.25); }
+      .sbm-canvas-wrap { padding: 18px 20px 10px; display: flex; justify-content: center; background: #0a1422; }
+      #screenViewCanvas.sbm-large { width: 100% !important; max-width: 860px !important; height: auto !important; aspect-ratio: auto;
+        border-radius: 10px; box-shadow: 0 0 0 8px #cbd5e1, 0 0 0 11px #64748b, 0 12px 38px rgba(0,0,0,0.55); background: #f4f2ec; }
+      .sbm-foot { padding: 12px 20px 16px; font-size: 12.5px; color: #a5b8cc; line-height: 1.6; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    `;
+    document.head.appendChild(style);
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'sbm-backdrop';
+    backdrop.id = 'screenBigModal';
+    backdrop.innerHTML = `
+      <div class="sbm-box">
+        <div class="sbm-head">
+          <div><b id="sbmTitle">📺 光屏大屏直显</b><span class="sub">与光屏正面 1:1 等效的无遮挡高清视图 · 适合教室投影</span></div>
+          <div class="sbm-actions">
+            <button class="sbm-btn" id="sbmCamBtn" type="button">🎯 3D 正对机位</button>
+            <button class="sbm-btn close" id="sbmCloseBtn" type="button">✕ 关闭 (Esc)</button>
+          </div>
+        </div>
+        <div class="sbm-canvas-wrap" id="sbmCanvasWrap"></div>
+        <div class="sbm-foot">
+          <span id="sbmHint">拖动三维台上的光源、透镜或棱镜，本大屏实时同步刷新；按 Esc 或点空白处退出。</span>
+          <button class="sbm-btn" id="sbmNextScrBtn" type="button">切换下一块光屏</button>
+        </div>
+      </div>`;
+    document.body.appendChild(backdrop);
+
+    const cv = document.getElementById('screenViewCanvas');
+    const origParent = cv.parentElement;
+    const origNext = cv.nextSibling;
+    let savedRes = [cv.width, cv.height];
+    let isBigOpen = false;
+
+    function openBig(targetId) {
+      const screens = state.items.filter(o => o.type === 'screen' || o.type === 'deskScreen');
+      if (!screens.length) { showToast('实验台上还没有光屏，请先从左侧器材栏拖入「光屏」或「大光屏」'); return; }
+      if (targetId) state.watchScreenId = targetId;
+      state.screenViewMode = 'screen';
+      document.getElementById('svModeScreen').classList.add('active');
+      document.getElementById('svModeEye').classList.remove('active');
+      if (!isBigOpen) {
+        savedRes = [cv.width, cv.height];
+        cv.width = 1040; cv.height = 660;
+        cv.classList.add('sbm-large');
+        document.getElementById('sbmCanvasWrap').appendChild(cv);
+        isBigOpen = true;
+      }
+      backdrop.classList.add('open');
+      refreshScreenSelectOptions();
+      drawScreenView();
+      updateScreenReadouts();
+      const scr = pickWatchScreen();
+      document.getElementById('sbmTitle').textContent = '📺 光屏大屏直显' + (scr ? '（位置 x=' + Math.round(scr.x) + ', z=' + Math.round(scr.z) + '）' : '');
+    }
+    function closeBig() {
+      if (!isBigOpen) return;
+      cv.width = savedRes[0]; cv.height = savedRes[1];
+      cv.classList.remove('sbm-large');
+      if (origNext && origNext.parentNode === origParent) origParent.insertBefore(cv, origNext);
+      else origParent.appendChild(cv);
+      backdrop.classList.remove('open');
+      isBigOpen = false;
+      drawScreenView();
+      updateScreenReadouts();
+    }
+    window.__openScreenBig = openBig;
+    window.__closeScreenBig = closeBig;
+    window.__isScreenBigOpen = () => isBigOpen;
+
+    document.getElementById('sbmCloseBtn').addEventListener('click', closeBig);
+    backdrop.addEventListener('click', e => { if (e.target === backdrop) closeBig(); });
+    document.getElementById('sbmCamBtn').addEventListener('click', () => {
+      const scr = pickWatchScreen();
+      closeBig();
+      if (scr) faceScreenView(scr.id);
+    });
+    document.getElementById('sbmNextScrBtn').addEventListener('click', () => {
+      const screens = state.items.filter(o => o.type === 'screen' || o.type === 'deskScreen');
+      if (!screens.length) return;
+      const cur = pickWatchScreen();
+      const idx = screens.findIndex(s => cur && s.id === cur.id);
+      state.watchScreenId = screens[(idx + 1) % screens.length].id;
+      refreshScreenSelectOptions();
+      drawScreenView();
+      updateScreenReadouts();
+      const scr = pickWatchScreen();
+      document.getElementById('sbmTitle').textContent = '📺 光屏大屏直显（位置 x=' + Math.round(scr.x) + ', z=' + Math.round(scr.z) + '）';
+    });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && isBigOpen) closeBig(); });
+
+    // 右侧观察窗按钮区追加「🔍 大屏直显」与「🎯 正对机位」
+    const btnGrid = document.querySelector('#screenCard .btn-grid');
+    if (btnGrid && !document.getElementById('svBigBtn')) {
+      const b1 = document.createElement('button');
+      b1.className = 'pbtn'; b1.id = 'svBigBtn'; b1.type = 'button'; b1.textContent = '🔍 大屏直显';
+      b1.addEventListener('click', () => openBig());
+      const b2 = document.createElement('button');
+      b2.className = 'pbtn'; b2.id = 'svFaceBtn'; b2.type = 'button'; b2.textContent = '🎯 正对机位';
+      b2.addEventListener('click', () => { const s = pickWatchScreen(); if (s) faceScreenView(s.id); else showToast('请先放入一块光屏'); });
+      btnGrid.appendChild(b1); btnGrid.appendChild(b2);
+    }
+    // 浮窗打开时：只要观察窗刷新（如拖动器材），大屏内容同步重绘（hook retrace 完成后的 drawScreenView）
+    const origDrawScreenView = drawScreenView;
+    // 注意 drawScreenView 是函数声明，直接重赋值内部引用（本作用域内生效）
+    drawScreenView = function () {
+      origDrawScreenView();
+      // 确保浮窗 title 随当前观察屏更新
+      if (isBigOpen) {
+        const scr = pickWatchScreen();
+        if (scr) document.getElementById('sbmTitle').textContent = '📺 光屏大屏直显（位置 x=' + Math.round(scr.x) + ', z=' + Math.round(scr.z) + '）';
+      }
+    };
+  })();
+
   resizeAll();
   renderCatalogList();
-  applyPreset('空实验台', false);
+  let __initialPreset = '空实验台';
+  try {
+    const __qPreset = new URLSearchParams(location.search).get('preset');
+    if (__qPreset && PRESETS[__qPreset]) __initialPreset = __qPreset;
+  } catch (_) {}
+  applyPreset(__initialPreset, false);
+  handleImportSceneFromLab();
   state.paused = false;
   requestAnimationFrame(tick);
   // 延迟到首帧渲染完成后拍器材栏缩略图，避免与首屏争抢主线程

@@ -300,8 +300,8 @@ async function runBrowserAssertions(baseUrl) {
     assert.strictEqual(resp2.status(), 200, '光学沙盒 HTTP 200');
     await waitUntil(page, '!!(window.__sandbox && window.__sandbox.state.lastTrace)');
     assert(!page.url().includes('login.html'), '光学沙盒免费白名单放行未跳登录');
-    await waitUntil(page, 'window.__sandbox.thumbUrls && Object.keys(window.__sandbox.thumbUrls).length === 16', 60000);
-    console.log('PASS [沙盒] HTTP 访问 200、免费白名单放行、16 件器材缩略图全生成');
+    await waitUntil(page, 'window.__sandbox.thumbUrls && window.__sandbox.catalog && Object.keys(window.__sandbox.thumbUrls).length >= window.__sandbox.catalog.length', 60000);
+    console.log('PASS [沙盒] HTTP 访问 200、免费白名单放行、全部器材卡缩略图按目录卡数完整生成');
 
     // 真实鼠标从器材栏拖入平面镜 + 撤销
     await page.evaluate(() => document.querySelector('#presetsBar .preset-btn[data-preset="空实验台"]').click());

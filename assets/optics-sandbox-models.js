@@ -253,7 +253,7 @@
   K.models.buildScreen = function (M, item, beamY, opts) {
     opts = opts || {};
     const group = new THREE.Group();
-    const W = opts.w || 100, H = opts.h || 112; // 横向 Z 宽 100，竖向高 112
+    const W = opts.w || item.wMm || (item.big ? 200 : 100), H = opts.h || item.hMm || (item.big ? 136 : 112);
     const cxY = opts.fixedCenterY || beamY;      // 卡面中心高度（默认在光轴上，保证光斑居中）
     const frameG = new THREE.Group();
     group.add(frameG);
@@ -266,6 +266,26 @@
     facePlane.rotateY(Math.PI / 2);
     const faceMat = new THREE.MeshStandardMaterial({ color: '#f5f2ea', roughness: 0.85, metalness: 0 });
     faceMat.userData.ownMat = true;
+    // 自发光光斑贴图（黑底 + lighter 加色）：无光照处光屏仍是纯白漫反射卡，受光处呈现真实叠加光色/连续彩虹带
+    const cw0 = 512, ch0 = Math.max(256, Math.round(512 * H / W));
+    const mkC = () => { const c = document.createElement('canvas'); c.width = cw0; c.height = ch0; return c; };
+    const lightCanvas = mkC(), maskCanvas = mkC(), finalCanvas = mkC();
+    const lctx = lightCanvas.getContext('2d'), mctx = maskCanvas.getContext('2d'), fctx = finalCanvas.getContext('2d');
+    lctx.fillStyle = '#000000'; lctx.fillRect(0, 0, cw0, ch0);
+    mctx.clearRect(0, 0, cw0, ch0);
+    fctx.fillStyle = '#f4f2ec'; fctx.fillRect(0, 0, cw0, ch0);
+    const lightTex = new THREE.CanvasTexture(finalCanvas);
+    lightTex.colorSpace = THREE.SRGBColorSpace;
+    lightTex.anisotropy = 4;
+    faceMat.color.set('#dedad2');
+    faceMat.map = lightTex;
+    const emitTex = new THREE.CanvasTexture(lightCanvas);
+    emitTex.colorSpace = THREE.SRGBColorSpace;
+    emitTex.anisotropy = 4;
+    faceMat.emissive = new THREE.Color('#ffffff');
+    faceMat.emissiveMap = emitTex;
+    faceMat.emissiveIntensity = 1.05;
+    faceMat.needsUpdate = true;
     K.mesh(facePlane, faceMat, 0.02, cxY, 0, frameG);
 
     // 香槟银窄框四条（边框宽 4mm，厚 5.2mm）
@@ -287,7 +307,7 @@
     const spotPool = [];
     const spotGroup = new THREE.Group();
     group.add(spotGroup);
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 260; i++) {
       const sp = K.makeSpotOnPlane('#ff5533', 14);
       sp.rotation.y = Math.PI / 2; // 面向局部 +X（承接面外法线）
       sp.visible = false;
@@ -309,72 +329,167 @@
           if (it.onBench) buildSliderBody(api.mountG, M, '#e05252', beamY, collarTopY);
           else buildStandaloneFoot(api.mountG, M, beamY, collarTopY);
         }
-        // 光屏自身不开自发光，承接光由 spotGroup 呈现
+        // 漫反射白卡保持 paper 质感，受光颜色由 faceMat.emissiveMap（自发光贴图）呈现
       },
-      // hits: [{localZ, intensity, colorHex}]（localZ 沿局部 +Z 偏移 mm；高度固定在 beamY 对应 localY）
+      // 精确像素合成：lightCanvas 只画 alpha=1 纯色圆并用 lighter 加色（得纯正 RGB 叠加），alphaCanvas 只提供覆盖率，
+      // 逐像素 f = 纸色*(1-a) + 光色*a：绝无暗灰边，红黄蓝重叠精确出纯黄/纯品红/纯青/纯白，不可见红外/紫外不产生可见光斑！
       renderHits(hits, showAll) {
-        const baseY = (beamY - cxY);
-        for (let i = 0; i < spotPool.length; i++) {
-          const sp = spotPool[i];
-          const h = hits[i];
-          if (!h || (!showAll && h.intensity < 0.015)) { sp.visible = false; continue; }
-          const bright = K.clamp(h.intensity, 0.05, 1.4);
-          sp.visible = true;
-          sp.position.set(0.12 + i * 0.0006, baseY, h.localZ);
-          const sz = sp.userData.baseSize * (0.65 + Math.min(1.1, bright) * 0.8);
-          sp.children[0].scale.set(sz / sp.userData.baseSize, sz / sp.userData.baseSize, 1);
-          sp.children[1].scale.set(sz / sp.userData.baseSize, sz / sp.userData.baseSize, 1);
-          sp.children[0].material.color.set(h.colorHex || '#ff5533');
-          sp.children[0].material.opacity = K.clamp(0.28 + bright * 0.55, 0, 1);
-          sp.children[1].material.opacity = K.clamp(bright * 0.8, 0, 1);
+        for (let i = 0; i < spotPool.length; i++) spotPool[i].visible = false;
+        const cw = lightCanvas.width, ch = lightCanvas.height;
+        lctx.globalCompositeOperation = 'source-over'; lctx.globalAlpha = 1;
+        lctx.fillStyle = '#000000'; lctx.fillRect(0, 0, cw, ch);
+        mctx.globalCompositeOperation = 'source-over'; mctx.globalAlpha = 1;
+        mctx.clearRect(0, 0, cw, ch);
+
+        const visHits = (hits || []).filter(h => !h.invisible && (h.lambdaNm == null || (h.lambdaNm >= 380 && h.lambdaNm <= 760)));
+        if (!visHits.length) {
+          fctx.fillStyle = '#f4f2ec'; fctx.fillRect(0, 0, cw, ch);
+          lightTex.needsUpdate = true;
+          emitTex.needsUpdate = true;
+          return;
         }
-      },
-      setHighlightFrame(on) {
-        faceMat.emissive = faceMat.emissive || new THREE.Color(0);
+
+        const toPx = (lz, ly) => [cw / 2 - (lz / W) * cw, ch / 2 - ((ly || 0) / H) * ch];
+        const pxPerMmX = cw / W, pxPerMmY = ch / H;
+
+        // 把手电的 hex 归一为纯三原色/纯白，使加色重叠精确得到 (255,255,0)/(255,0,255)/(0,255,255)/(255,255,255)
+        const pureTorchHex = (hex) => {
+          const c = new THREE.Color(hex || '#ff0000');
+          const r = c.r, g = c.g, b = c.b;
+          if (r > 0.5 && g > 0.5 && b > 0.5) return '#ffffff';
+          if (b > r && b > g) return '#0000ff';
+          if (g > r && g > b) return '#00ff1a';
+          return '#ff0000';
+        };
+
+        // 纯色圆进光色层（不羽化，保证 lighter 纯加色），带羽化圆进遮罩层
+        const paint = (px, py, rx, ry, colHex, rot) => {
+          lctx.save(); lctx.translate(px, py); lctx.rotate(rot || 0); lctx.scale(1, Math.max(0.01, ry / rx));
+          lctx.fillStyle = colHex; lctx.beginPath(); lctx.arc(0, 0, rx, 0, Math.PI * 2); lctx.fill();
+          lctx.restore();
+          mctx.save(); mctx.translate(px, py); mctx.rotate(rot || 0);
+          const g = mctx.createRadialGradient(0, 0, rx * 0.7, 0, 0, rx);
+          g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+          mctx.fillStyle = g; mctx.beginPath(); mctx.arc(0, 0, rx, 0, Math.PI * 2); mctx.fill();
+          mctx.restore();
+          // 椭圆遮罩外层等比缩放也要作用在渐变上
+        };
+        const paintEllipse = (px, py, rx, ry, colHex, rot) => {
+          lctx.save(); lctx.translate(px, py); lctx.rotate(rot || 0); lctx.scale(1, Math.max(0.01, ry / rx));
+          lctx.fillStyle = colHex; lctx.beginPath(); lctx.arc(0, 0, rx, 0, Math.PI * 2); lctx.fill();
+          lctx.restore();
+          mctx.save(); mctx.translate(px, py); mctx.rotate(rot || 0); mctx.scale(1, Math.max(0.01, ry / rx));
+          const g = mctx.createRadialGradient(0, 0, rx * 0.72, 0, 0, rx);
+          g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+          mctx.fillStyle = g; mctx.beginPath(); mctx.arc(0, 0, rx, 0, Math.PI * 2); mctx.fill();
+          mctx.restore();
+        };
+
+        lctx.globalCompositeOperation = 'lighter';
+        // 1) 色散连续彩虹光带（>=3 种波长）
+        const byLam = new Map();
+        for (const h of visHits) {
+          if (h.lambdaNm == null) continue;
+          const k = Math.round(h.lambdaNm);
+          // 同一波长取离主光斑簇更近的高强度落点（直接取强度最大）
+          if (!byLam.has(k) || h.intensity > byLam.get(k).intensity) byLam.set(k, h);
+        }
+        if (byLam.size >= 3) {
+          const list = Array.from(byLam.values()).sort((a, b) => (b.lambdaNm || 0) - (a.lambdaNm || 0));
+          const ptsPx = list.map(h => ({ px: toPx(h.localZ, h.localY)[0], py: toPx(h.localZ, h.localY)[1], hex: h.colorHex || '#ffffff' }));
+          let totalLen = 0; const cum = [0];
+          for (let i = 1; i < ptsPx.length; i++) { totalLen += Math.hypot(ptsPx[i].px - ptsPx[i - 1].px, ptsPx[i].py - ptsPx[i - 1].py); cum.push(totalLen); }
+          const bandH = Math.max(22, (cw / W) * 12);
+          const drawBand = (ctx, isMask) => {
+            ctx.save();
+            ctx.globalCompositeOperation = 'source-over';
+            const x1 = ptsPx[0].px, y1 = ptsPx[0].py, x2 = ptsPx[ptsPx.length - 1].px, y2 = ptsPx[ptsPx.length - 1].py;
+            const g = ctx.createLinearGradient(x1, y1, x2, y2);
+            list.forEach((h, i) => {
+              const t = totalLen > 0.01 ? cum[i] / totalLen : i / (list.length - 1);
+              if (isMask) g.addColorStop(t, 'rgba(255,255,255,1)');
+              else {
+                // 用 sRGB 增强饱和度，紫端清晰呈紫
+                const cc = new THREE.Color(h.colorHex || '#ffffff');
+                const to255 = v => Math.round(K.clamp(v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055, 0, 1) * 255);
+                g.addColorStop(t, `rgb(${to255(cc.r)},${to255(cc.g)},${to255(cc.b)})`);
+              }
+            });
+            ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+            ctx.strokeStyle = g; ctx.lineWidth = bandH;
+            ctx.beginPath(); ctx.moveTo(x1, y1);
+            for (let i = 1; i < ptsPx.length; i++) ctx.lineTo(ptsPx[i].px, ptsPx[i].py);
+            ctx.stroke();
+            ctx.restore();
+          };
+          lctx.globalCompositeOperation = 'source-over';
+          drawBand(lctx, false);
+          mctx.globalAlpha = 0.92;
+          drawBand(mctx, true);
+          mctx.globalAlpha = 1;
+          finishComposite();
+          return;
+        }
+
+        // 2) 手电圆光斑按光源分组为完整圆盘
+        const groups = new Map(), others = [];
+        for (const h of visHits) {
+          if (h.kindTag === 'torchSpot') {
+            if (!groups.has(h.sourceId)) groups.set(h.sourceId, []);
+            groups.get(h.sourceId).push(h);
+          } else others.push(h);
+        }
+        groups.forEach(g => {
+          const mz = g.reduce((a, h) => a + h.localZ, 0) / g.length;
+          const my = g.reduce((a, h) => a + (h.localY || 0), 0) / g.length;
+          const R = g.reduce((m, h) => Math.max(m, Math.hypot(h.localZ - mz, (h.localY || 0) - my)), 8) + 2.5;
+          const [px, py] = toPx(mz, my);
+          paintEllipse(px, py, R * pxPerMmX, R * pxPerMmY, pureTorchHex(g[0].colorHex), 0);
+        });
+        // 3) 其他激光/像点
+        lctx.globalCompositeOperation = 'lighter';
+        for (const h of others) {
+          if (!showAll && h.intensity < 0.01) continue;
+          const [px, py] = toPx(h.localZ, h.localY);
+          const rmm = h.rMm != null ? h.rMm : (h.kindTag && h.kindTag.indexOf('fsource') >= 0 ? 8 : (4 + K.clamp(h.intensity, 0, 1) * 4));
+          if (h.kindTag === 'pinholeSpot') {
+            // 真实弥散圆盘能量叠加：半径 rBlur 内近似均匀受光，边缘柔化（孔小边缘锐利、孔大弥散模糊）
+            const rpx = Math.max(2.2, rmm * pxPerMmX * 1.25);
+            lctx.save();
+            const gl = lctx.createRadialGradient(px, py, rpx * 0.18, px, py, rpx);
+            gl.addColorStop(0, 'rgba(235,168,48,0.22)'); gl.addColorStop(0.62, 'rgba(225,150,36,0.14)'); gl.addColorStop(1, 'rgba(225,150,36,0)');
+            lctx.fillStyle = gl; lctx.beginPath(); lctx.arc(px, py, rpx, 0, Math.PI * 2); lctx.fill();
+            lctx.restore();
+            mctx.save();
+            const gm = mctx.createRadialGradient(px, py, rpx * 0.1, px, py, rpx);
+            gm.addColorStop(0, 'rgba(255,255,255,0.18)'); gm.addColorStop(0.7, 'rgba(255,255,255,0.1)'); gm.addColorStop(1, 'rgba(255,255,255,0)');
+            mctx.fillStyle = gm; mctx.beginPath(); mctx.arc(px, py, rpx, 0, Math.PI * 2); mctx.fill();
+            mctx.restore();
+          } else {
+            paintEllipse(px, py, rmm * pxPerMmX, rmm * pxPerMmY, h.colorHex || '#ffffff', 0);
+          }
+        }
+        lctx.globalCompositeOperation = 'source-over';
+        finishComposite();
       }
     };
-    api.update(item || {});
-    return api;
-  };
-
-  // 桌面白光屏 90×80（第2次平面镜成像款：白卡 90 高 80 宽 + 一体式米灰短底脚，卡面覆盖 beamY）
-  K.models.buildDeskScreen = function (M, item, beamY) {
-    const group = new THREE.Group();
-    // 一体式米灰短底脚（高 12mm，前后伸出 26mm）
-    K.mesh(K.rboxGeo(38, 12, 92, 3, 1.2), M.fHousing, -16, 6, 0, group);
-    // 白卡 90 高、80 宽：卡面中心 y = 12 + 45 = 57mm（覆盖 12..102mm，包含 beamY=72）
-    const cxY = 57, H = 90, W = 80;
-    const cardMat = new THREE.MeshStandardMaterial({ color: '#ebe7db', roughness: 0.86, metalness: 0.02 });
-    cardMat.userData.ownMat = true;
-    K.mesh(K.rboxGeo(2.4, H, W, 0.4, 0.15), cardMat, -1.2, cxY, 0, group);
-    const facePlane = new THREE.PlaneGeometry(W, H); facePlane.rotateY(Math.PI / 2);
-    const faceMat = new THREE.MeshStandardMaterial({ color: '#f4f1e8', roughness: 0.88 });
-    faceMat.userData.ownMat = true;
-    K.mesh(facePlane, faceMat, 0.03, cxY, 0, group);
-
-    const spotPool = [];
-    for (let i = 0; i < 60; i++) {
-      const sp = K.makeSpotOnPlane('#ff5533', 13);
-      sp.rotation.y = Math.PI / 2; sp.visible = false; sp.renderOrder = 16;
-      group.add(sp); spotPool.push(sp);
+    function finishComposite() {
+      const ld = lctx.getImageData(0, 0, lightCanvas.width, lightCanvas.height).data;
+      const ad = mctx.getImageData(0, 0, maskCanvas.width, maskCanvas.height).data;
+      const out = fctx.createImageData(lightCanvas.width, lightCanvas.height);
+      const d = out.data;
+      for (let i = 0; i < ld.length; i += 4) {
+        const a = ad[i + 3] / 255, ia = 1 - a;
+        d[i] = 244 * ia + ld[i] * a;
+        d[i + 1] = 242 * ia + ld[i + 1] * a;
+        d[i + 2] = 236 * ia + ld[i + 2] * a;
+        d[i + 3] = 255;
+      }
+      fctx.putImageData(out, 0, 0);
+      lightTex.needsUpdate = true;
+      emitTex.needsUpdate = true;
     }
-    return {
-      group, W, H, cxY, faceMat,
-      update() {},
-      renderHits(hits) {
-        const baseY = beamY - cxY;
-        for (let i = 0; i < spotPool.length; i++) {
-          const sp = spotPool[i], h = hits[i];
-          if (!h) { sp.visible = false; continue; }
-          const bright = K.clamp(h.intensity, 0.05, 1.4);
-          sp.visible = true;
-          sp.position.set(0.12 + i * 0.0007, baseY, h.localZ);
-          sp.children[0].material.color.set(h.colorHex || '#ff5533');
-          sp.children[0].material.opacity = K.clamp(0.3 + bright * 0.5, 0, 1);
-          sp.children[1].material.opacity = K.clamp(bright * 0.75, 0, 1);
-        }
-      }
-    };
+    return api;
   };
 
   // ===========================================================================

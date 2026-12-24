@@ -705,6 +705,10 @@
       this.camera.lookAt(t);
     }
     update(dt) {
+      // 防御兜底：dt 缺失/非法时按一帧 60fps 处理；若历史 NaN 已污染 target 则自动复位，防止整屏三维消失
+      if (!Number.isFinite(dt) || dt <= 0) dt = 1 / 60;
+      if (!Number.isFinite(this.target.x + this.target.y + this.target.z)) this.target.copy(this.goal.target);
+      if (!Number.isFinite(this.sph.r + this.sph.phi + this.sph.theta)) { this.sph.r = this.goal.r; this.sph.phi = this.goal.phi; this.sph.theta = this.goal.theta; }
       const k = 1 - Math.exp(-dt * 60 * this.damping);
       let moved = false;
       this.target.lerp(this.goal.target, k);
