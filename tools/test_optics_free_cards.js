@@ -29,31 +29,39 @@ const BASE = (argBase ? argBase.slice(7) : 'http://127.0.0.1:8123/').replace(/\/
   const bad = cards.filter(c => !c.ok);
   console.log('21 张免费卡属性检查: OK=' + (21 - bad.length) + '/21, bad=', JSON.stringify(bad));
 
-  // 逐个点开全部 21 张免费卡，验证 iframe 内真实加载对应实验、不跳 login、不弹 VIP 锁
+  // 逐个点开全部 21 张免费卡，验证同源 iframe (#labFrame) 内真实加载对应实验、不跳 login、不弹 VIP 锁
+  // 直接通过同源 DOM 元素 contentWindow 轮询（最多 15s），避免公网延迟下 p.frames() 快照滞后导致假阴性
   let iframeOk = 0;
   const fails = [];
   for (const n of names) {
     await p.evaluate(name => {
-      const f = document.getElementById('labFrame');
-      if (f) f.src = 'about:blank';
       window.openLab(name);
     }, n);
-    await new Promise(r => setTimeout(r, 900));
-    const st = await p.evaluate(() => {
-      const f = document.getElementById('labFrame');
-      return { src: f ? f.src : '', mainUrl: location.href };
-    });
-    let frameReady = false, hasLogin = false;
-    const fr = p.frames().find(fr => fr.url().indexOf(encodeURIComponent(n).slice(0, 12)) !== -1 || decodeURIComponent(fr.url()).endsWith('/' + n));
-    if (fr) {
-      try {
-        await fr.waitForFunction(() => window.__opticsLab && document.querySelector('canvas'), { timeout: 5000 });
-        frameReady = true;
-      } catch (e) { frameReady = false; }
-      hasLogin = fr.url().indexOf('login.html') !== -1 || (await fr.content()).indexOf('开通 VIP') !== -1 && !(await fr.evaluate(() => !!window.__opticsLab));
+    let st = null;
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      st = await p.evaluate(targetName => {
+        const f = document.getElementById('labFrame');
+        if (!f || !f.src) return { ready: false, reason: 'no-frame-src' };
+        try {
+          const cw = f.contentWindow;
+          const doc = cw.document;
+          const href = cw.location.href || '';
+          const path = decodeURIComponent(cw.location.pathname || '');
+          const onTarget = path.endsWith('/' + targetName);
+          const login = href.indexOf('login.html') !== -1;
+          const labOk = !!cw.__opticsLab && (typeof cw.__opticsLab.getTrace !== 'function' || !!cw.__opticsLab.getTrace());
+          const hasCanvas = !!doc.querySelector('canvas');
+          return { ready: onTarget && !login && labOk && hasCanvas, src: f.src, innerHref: href, onTarget, login, labOk, hasCanvas, mainUrl: location.href };
+        } catch (e) {
+          return { ready: false, reason: 'cross-origin-or-loading:' + e.message, src: f.src };
+        }
+      }, n);
+      if (st.ready || (st.login && st.innerHref)) break;
+      await new Promise(r => setTimeout(r, 300));
     }
-    const pass = st.src.indexOf(encodeURIComponent(n)) !== -1 && st.mainUrl.indexOf('login.html') === -1 && frameReady;
-    if (pass) iframeOk++; else fails.push({ n, src: st.src, frameFound: !!fr, frameReady });
+    const pass = st && st.ready && st.mainUrl.indexOf('login.html') === -1;
+    if (pass) iframeOk++; else fails.push({ n, detail: st });
   }
   console.log(`iframe 内真实加载 openLab 实验页: ${iframeOk}/21 PASS`, fails.length ? JSON.stringify(fails) : '');
   await b.close();
