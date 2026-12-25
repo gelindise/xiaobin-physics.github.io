@@ -351,9 +351,9 @@
     K.mesh(K.rboxGeo(2.4, bodyH - 8, bodyW - 8, 3, 1), silverTrim, -1.5, beamY, 0, group);
     K.mesh(K.rboxGeo(1.8, bodyH - 14, bodyW - 14, 2, 0.8), M.plinthDark, -0.8, beamY, 0, group);
     // 顶部与侧面印刷铭牌（竖印 BIN-LAB + 三线光源）
-    const topP = plateMesh('BIN-LAB', '三线光源 · 3-CH', 46, 22, { bg: '#f4f4ef', fg: '#1e293b', border: '#cbd5e1', subFg: '#64748b' });
+    const topP = plateMesh('BIN-LAB', '三线光源 · 3-CH', 30, 20, { bg: '#f4f4ef', fg: '#1e293b', border: '#cbd5e1', subFg: '#64748b' });
     topP.rotation.x = -Math.PI / 2;
-    topP.position.set(-bodyD / 2 - 2, beamY + bodyH / 2 + 0.15, 0);
+    topP.position.set(-bodyD / 2 + 12, beamY + bodyH / 2 + 0.15, 0);
     group.add(topP);
     // 黄黑警示贴纸（背面顶部边缘）
     const bandC = K.makeCanvas(256, 40), bctx = bandC.getContext('2d');
@@ -381,8 +381,8 @@
       // 顶面红色船型开关（开关外壳白框 + 红摇板，摇板倾斜方向随开关通断）
       const sx = K.makeCanvas(64, 64), sctx = sx.getContext('2d');
       sctx.fillStyle = '#f8fafc'; sctx.fillRect(0, 0, 64, 64);
-      K.mesh(K.rboxGeo(15, 3.2, 12, 1.2, 0.4), M.rubber, -bodyD / 2 - 2, beamY + bodyH / 2 + 1.4, 0, ch);
-      const rk = K.mesh(K.rboxGeo(11, 4.4, 8.5, 1.4, 0.5), M.rockerRed, -bodyD / 2 - 2, beamY + bodyH / 2 + 3.8, 0, ch);
+      K.mesh(K.rboxGeo(15, 3.2, 12, 1.2, 0.4), M.rubber, -bodyD + 12, bodyH / 2 + 1.4, 0, ch);
+      const rk = K.mesh(K.rboxGeo(11, 4.4, 8.5, 1.4, 0.5), M.rockerRed, -bodyD + 12, bodyH / 2 + 3.8, 0, ch);
       chUnits.push({ ch, dotM, rk, chIndex: i });
     }
 
