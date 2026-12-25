@@ -90,8 +90,8 @@
     .lab3d button:disabled { opacity: .42; cursor: not-allowed; }
     .lab3d-stage {
       position: relative; height: clamp(430px, 50vw, 640px);
-      border: 1px solid rgba(56, 189, 248, .2); border-radius: 12px; overflow: hidden;
-      background: #061423;
+      border: 1px solid rgba(148, 163, 184, .28); border-radius: 12px; overflow: hidden;
+      background: #22262c;
     }
     .lab3d-stage canvas {
       display: block; width: 100%; height: 100%;
@@ -101,7 +101,12 @@
     .lab3d-stage canvas:active { cursor: grabbing; }
     .lab3d-stage canvas.pick { cursor: pointer; }
     .lab3d-stage:fullscreen, .lab3d-stage:-webkit-full-screen {
-      width: 100vw; height: 100vh; border-radius: 0; border: 0; background: #061423;
+      width: 100vw; height: 100vh; border-radius: 0; border: 0; background: #22262c;
+    }
+    @media (max-width: 640px) { .lab3d-stage .stage-hint { display: none; } }
+    .lab3d-stage .kwh-overlay {
+      position: absolute !important; inset: 0; width: 100%; height: 100%;
+      pointer-events: none !important; z-index: 2; cursor: default !important;
     }
     .lab3d-stage .stage-hint {
       position: absolute; top: 12px; left: 12px; pointer-events: none; font-size: 11.5px;
@@ -370,7 +375,8 @@
     <span class="sep"></span>
     <button type="button" data-view="perspective" class="active">立体视角</button>
     <button type="button" data-view="front">正视电表</button>
-    <button type="button" data-view="wiring">俯视接线区</button>
+    <button type="button" data-view="wiring">端子与接线图</button>
+    <button type="button" data-view="inside">⚙ 机芯特写</button>
     <button type="button" id="btn-xray" title="外壳半透明，观察电压线圈、电流线圈、铝盘与制动磁钢">🔍 透视内部</button>
     <span class="toolbar-spacer"></span>
     <button type="button" id="btn-cam-reset">↺ 重置视角</button>
@@ -380,6 +386,7 @@
     <div class="lab3d-main">
       <div class="lab3d-stage" id="kwh-stage">
         <canvas id="kwh-canvas" aria-label="电能表接线与读数三维场景：拖动空白处旋转视角，滚轮缩放，点击接线柱连线"></canvas>
+        <canvas id="kwh-overlay" class="kwh-overlay" aria-hidden="true"></canvas>
         <div class="stage-hint" id="kwh-hint"><b></b><span id="kwh-hint-text">点击一个接线柱，再点另一个接线柱即可连线；再点已有连线两端的接线柱组合可拆线</span></div>
 
         <button type="button" class="stage-fs-btn" id="kwh-fs" title="全屏显示实验画面" aria-label="全屏显示实验画面">
@@ -667,6 +674,12 @@
         return (w.a === a && w.b === b) || (w.a === b && w.b === a);
       });
     },
+    wireColorFor: function (a, b) {
+      var L = { srcL: 1, t1: 1, t2: 1, ldL: 1 }, N = { srcN: 1, t3: 1, t4: 1, ldN: 1 };
+      if (N[a] && N[b]) return '#1d4ed8';
+      if (L[a] && L[b]) return '#c62828';
+      return '#d97706';
+    },
     toggleWire: function (a, b, color) {
       if (a === b) return { ok: false, msg: '同一个接线柱不能和自己相连' };
       var i, found = -1;
@@ -680,8 +693,7 @@
         return { ok: true, removed: true, msg: '已拆下两根接线柱之间的导线', wire: removed };
       }
       if (this.wires.length >= 24) return { ok: false, msg: '导线数量已达上限（24 根）' };
-      var colors = ['#ef4444', '#3b82f6', '#f59e0b', '#22c55e', '#a855f7', '#eab308'];
-      var wire = { id: this.nextWireId++, a: a, b: b, color: color || colors[this.wires.length % colors.length] };
+      var wire = { id: this.nextWireId++, a: a, b: b, color: this.wireColorFor(a, b) };
       this.wires.push(wire);
       this.recompute();
       return { ok: true, removed: false, msg: '已连接', wire: wire };
@@ -693,10 +705,10 @@
     clearWires: function () { this.wires = []; this.recompute(); },
     autoWire: function () {
       this.wires = [
-        { id: this.nextWireId++, a: 'srcL', b: 't1', color: '#ef4444' },
-        { id: this.nextWireId++, a: 't2', b: 'ldL', color: '#f97316' },
-        { id: this.nextWireId++, a: 'srcN', b: 't3', color: '#3b82f6' },
-        { id: this.nextWireId++, a: 't4', b: 'ldN', color: '#06b6d4' }
+        { id: this.nextWireId++, a: 'srcL', b: 't1', color: this.wireColorFor('srcL', 't1') },
+        { id: this.nextWireId++, a: 't2', b: 'ldL', color: this.wireColorFor('t2', 'ldL') },
+        { id: this.nextWireId++, a: 'srcN', b: 't3', color: this.wireColorFor('srcN', 't3') },
+        { id: this.nextWireId++, a: 't4', b: 'ldN', color: this.wireColorFor('t4', 'ldN') }
       ];
       this.recompute();
     }
@@ -1054,27 +1066,44 @@
   }
 
   /* =====================================================================
-   * 3. Three.js 三维场景构建
+   * 3. Three.js 三维场景构建 —— 高真实感摄影棚 PBR 与机械仪表复刻
+   *    设计原则（对齐光学复刻方法论）：
+   *    ① PMREM 柔光箱环境反射 + 倒角/车削/滚花/穿轨孔微几何，质感来自反射而非猛加灯；
+   *    ② 铭牌、表罩、外壳全部显式 userData.layer='shell'，透视同步透明，铭牌真实开孔；
+   *    ③ 常态只渲染观察窗内可见机械件，透视时机芯组完整呈现（帧率与结构真实兼得）；
+   *    ④ 编号直接丝印在端钮绝缘块上，内部说明走 2D 工程引线层（锐利、不挡机械）。
    * ===================================================================== */
   var scene, camera, renderer;
   var meterGroup, rotorGroup, wheelMeshes = [], gearMeshes = [];
-  var termAnchors = {};   // id -> Object3D（接线点世界坐标基准）
-  var termMeshes = [];    // 供 raycast 拾取的接线柱 mesh（userData.termId）
-  var termLabelSprites = { t1: null, t2: null, t3: null, t4: null };
-  var termTipGroup = null;
-  var shellItems = [];    // { mesh, origMat, fadeMat } —— 显式 layer='shell' 契约
-  var innerLabelSprites = [];
-  var wiresGroup, particlesGroup, previewLine = null;
-  var wireVisuals = new Map(); // wire.id -> { mesh, curve, particles: [] }
-  var switchLever = null, switchLampMat = null, loadPanelTex = null, loadLampMat = null;
+  var termAnchors = {};      // id -> Object3D
+  var termMeshes = [];       // raycast 拾取集合（含 userData.termId 或 action='switch'）
+  var shellItems = [];       // { mesh, origMat, fadeMat } —— 显式 layer 透视契约
+  var xrayGroup = new THREE.Group(); // 非窗口可见的完整机芯细节（透视时显示）
+  var xrayHideList = [];      // 窗口内腔挡光件与字轮，透视时临时隐藏以露出机芯
   var innerLight = null;
+  var wiresGroup, particlesGroup, wireVisuals = new Map();
+  var switchLever = null, switchLampMat = null;
+  var loadPanelTex = null, loadLampMat = null, filamentMat = null, bulbGlow = null, bulbLight = null;
+  var ratchetPawl = null, selRing = null;
+  var overlayCanvas = null, overlayCtx = null, OV_W = 800, OV_H = 600;
   var xrayOn = false, showTermLabels = true, showInnerLabels = true, showCurrent = true;
   var selectedTerm = null;
   var renderCount = 0;
   var currentSpeed = 10;
+  var currentViewName = 'perspective';
+  var METAL_ENV = null, GLASS_ENV = null, MAT = {}, GLOW_TEX = null, SHADOW_TEX = null;
 
-  var ORBIT = { theta: 0.08, phi: 1.13, dist: 13.6, target: new THREE.Vector3(0, 2.05, 0), tTheta: 0.08, tPhi: 1.13, tDist: 13.6, tTarget: new THREE.Vector3(0, 2.05, 0) };
+  var ORBIT = {
+    theta: 0.24, phi: 1.12, dist: 11.6,
+    target: null, tTheta: 0.24, tPhi: 1.12, tDist: 11.6, tTarget: null
+  };
+  var PLATE = { cx: 0, cy: 0.12, w: 2.92, h: 4.20, windowY: 1.24, winW: 2.04, winH: 0.42, diskY: -0.26, diskWinW: 2.02, diskWinH: 0.54 };
+  var METER_Y = 2.96;
 
+  ORBIT.target = new THREE.Vector3(0, 2.18, 0.35);
+  ORBIT.tTarget = new THREE.Vector3(0, 2.18, 0.35);
+
+  /* ---------------- 通用 Canvas 与几何辅助 ---------------- */
   function makeCanvasTexture(w, h, draw) {
     var c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -1082,11 +1111,12 @@
     draw(ctx, w, h);
     var tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
+    tex.anisotropy = 16;
     return { tex: tex, canvas: c, ctx: ctx };
   }
 
   function roundRectPath(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
     ctx.moveTo(x + r, y);
     ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -1096,157 +1126,416 @@
     ctx.closePath();
   }
 
-  function makeTextSprite(text, opts) {
-    opts = opts || {};
-    var fs = opts.fontSize || 44;
-    var padX = 20, padY = 12;
-    var font = 'bold ' + fs + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
-    var c = document.createElement('canvas');
-    var mctx = c.getContext('2d');
-    mctx.font = font;
-    var tw = mctx.measureText(text).width;
-    c.width = Math.ceil(tw + padX * 2);
-    c.height = Math.ceil(fs + padY * 2);
-    var ctx = c.getContext('2d');
-    ctx.font = font;
-    roundRectPath(ctx, 2, 2, c.width - 4, c.height - 4, 14);
-    ctx.fillStyle = opts.bg || 'rgba(2, 6, 23, 0.86)';
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = opts.border || 'rgba(56, 189, 248, 0.85)';
-    ctx.stroke();
-    ctx.fillStyle = opts.color || '#e0f2fe';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, c.width / 2, c.height / 2 + 2);
-    var tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    var mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: opts.depthTest !== false });
-    var sp = new THREE.Sprite(mat);
-    var worldH = opts.worldH || 0.42;
-    sp.scale.set(worldH * c.width / c.height, worldH, 1);
-    return sp;
+  function rrShapePath(target, cx, cy, w, h, r) {
+    var x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2, y1 = cy + h / 2;
+    r = Math.min(r, w / 2, h / 2);
+    target.moveTo(x0 + r, y0);
+    target.lineTo(x1 - r, y0);
+    target.quadraticCurveTo(x1, y0, x1, y0 + r);
+    target.lineTo(x1, y1 - r);
+    target.quadraticCurveTo(x1, y1, x1 - r, y1);
+    target.lineTo(x0 + r, y1);
+    target.quadraticCurveTo(x0, y1, x0, y1 - r);
+    target.lineTo(x0, y0 + r);
+    target.quadraticCurveTo(x0, y0, x0 + r, y0);
+    target.closePath();
+    return target;
   }
 
-  // 显式 layer 登记：外壳件放进 shellItems，透视时统一换 fadeMat（不靠名字正则）
+  function pillShapePath(target, cx, cy, w, h) {
+    var r = h / 2, x0 = cx - w / 2 + r, x1 = cx + w / 2 - r;
+    target.moveTo(x0, cy - r);
+    target.lineTo(x1, cy - r);
+    target.absarc(x1, cy, r, -Math.PI / 2, Math.PI / 2, false);
+    target.lineTo(x0, cy + r);
+    target.absarc(x0, cy, r, Math.PI / 2, Math.PI * 1.5, false);
+    target.closePath();
+    return target;
+  }
+
+  // 12 棱倒圆角三维块（尺寸精确等于 sx,sy,sz，中心在原点）
+  function rboxGeo(sx, sy, sz, r, bevel) {
+    r = r || 0.12;
+    var b = Math.min(bevel === undefined ? 0.03 : bevel, sx * 0.2, sy * 0.2, sz * 0.3);
+    var s = new THREE.Shape();
+    rrShapePath(s, 0, 0, sx - 2 * b, sy - 2 * b, Math.max(0.01, r - b * 0.5));
+    var depth = Math.max(0.01, sz - 2 * b);
+    var g = new THREE.ExtrudeGeometry(s, {
+      depth: depth, bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelSegments: 3, curveSegments: 20
+    });
+    g.translate(0, 0, -depth / 2);
+    return g;
+  }
+
+  function ringFrameGeo(ow, oh, iw, ih, depth, orad, irad, pillInner) {
+    var s = new THREE.Shape();
+    rrShapePath(s, 0, 0, ow, oh, orad);
+    var h = new THREE.Path();
+    if (pillInner) pillShapePath(h, 0, 0, iw, ih);
+    else rrShapePath(h, 0, 0, iw, ih, irad);
+    s.holes.push(h);
+    var g = new THREE.ExtrudeGeometry(s, { depth: depth, bevelEnabled: false, curveSegments: 28 });
+    g.translate(0, 0, -depth / 2);
+    return g;
+  }
+
+  function latheY(profile, seg) {
+    return new THREE.LatheGeometry(profile.map(function (p) { return new THREE.Vector2(p[0], p[1]); }), seg || 48);
+  }
+
+  function cylZ(r, len, seg) {
+    var g = new THREE.CylinderGeometry(r, r, len, seg || 32);
+    g.rotateX(Math.PI / 2);
+    return g;
+  }
+  function cylX(r, len, seg) {
+    var g = new THREE.CylinderGeometry(r, r, len, seg || 32);
+    g.rotateZ(Math.PI / 2);
+    return g;
+  }
+
+  function put(parent, geo, mat, x, y, z, shadow) {
+    var m = new THREE.Mesh(geo, mat);
+    m.position.set(x || 0, y || 0, z || 0);
+    m.castShadow = shadow !== false;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  // 十字槽螺钉材质贴图（金属帽面 + 深十字凹槽，一颗网格一个 draw call 就有十字螺钉质感）
+  function makeScrewHeadTex() {
+    return makeCanvasTexture(256, 256, function (ctx, w, h) {
+      var g = ctx.createRadialGradient(104, 92, 12, 128, 128, 126);
+      g.addColorStop(0, '#f5f7fa'); g.addColorStop(0.62, '#c6ccd4'); g.addColorStop(0.88, '#8d95a0'); g.addColorStop(1, '#565d66');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(30,35,42,0.45)'; ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.arc(128, 128, 118, 0, Math.PI * 2); ctx.stroke();
+      // 十字槽（暗部 + 下缘亮棱模拟凹槽深度）
+      ctx.fillStyle = 'rgba(235,240,246,0.55)';
+      roundRectPath(ctx, 52, 99, 152, 62, 8); ctx.fill();
+      roundRectPath(ctx, 97, 52, 62, 152, 8); ctx.fill();
+      ctx.fillStyle = '#343a42';
+      roundRectPath(ctx, 56, 95, 144, 62, 8); ctx.fill();
+      roundRectPath(ctx, 97, 56, 62, 144, 8); ctx.fill();
+    }).tex;
+  }
+
+  function buildMaterials() {
+    var brush = makeCanvasTexture(256, 256, function (ctx, w, h) {
+      ctx.fillStyle = '#bdbdbd'; ctx.fillRect(0, 0, w, h);
+      var seed = 9137;
+      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+      for (var i = 0; i < 1500; i++) {
+        var y = rnd() * h, v = 130 + Math.floor(rnd() * 105);
+        ctx.strokeStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.42)';
+        ctx.lineWidth = 0.6 + rnd() * 1.0;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y + (rnd() - 0.5) * 1.5); ctx.stroke();
+      }
+    }).tex;
+    brush.colorSpace = THREE.NoColorSpace;
+    brush.wrapS = brush.wrapT = THREE.RepeatWrapping;
+    brush.repeat.set(4, 2);
+
+    var castBump = makeCanvasTexture(128, 128, function (ctx, w, h) {
+      var img = ctx.createImageData(w, h), seed = 55121;
+      for (var i = 0; i < img.data.length; i += 4) {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        var v = 118 + ((seed >>> 8) % 36);
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+    }).tex;
+    castBump.colorSpace = THREE.NoColorSpace;
+    castBump.wrapS = castBump.wrapT = THREE.RepeatWrapping;
+    castBump.repeat.set(4, 4);
+
+    var threadBump = makeCanvasTexture(64, 128, function (ctx, w, h) {
+      ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#303030'; ctx.lineWidth = 3;
+      for (var y = -h; y < h * 2; y += 9) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y + 18); ctx.stroke();
+      }
+      ctx.strokeStyle = '#d8d8d8'; ctx.lineWidth = 2;
+      for (var y2 = -h; y2 < h * 2; y2 += 9) {
+        ctx.beginPath(); ctx.moveTo(0, y2 + 4); ctx.lineTo(w, y2 + 22); ctx.stroke();
+      }
+    }).tex;
+    threadBump.colorSpace = THREE.NoColorSpace;
+    threadBump.wrapS = threadBump.wrapT = THREE.RepeatWrapping;
+    threadBump.repeat.set(2, 3);
+
+    var screwTex = makeScrewHeadTex();
+    GLOW_TEX = makeCanvasTexture(128, 128, function (ctx, w, h) {
+      var g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.22, 'rgba(255,255,255,0.85)');
+      g.addColorStop(0.5, 'rgba(255,255,255,0.25)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    }).tex;
+    GLOW_TEX.colorSpace = THREE.NoColorSpace;
+
+    SHADOW_TEX = makeCanvasTexture(256, 256, function (ctx, w, h) {
+      var g = ctx.createRadialGradient(128, 128, 8, 128, 128, 126);
+      g.addColorStop(0, 'rgba(0,0,0,0.85)');
+      g.addColorStop(0.45, 'rgba(0,0,0,0.55)');
+      g.addColorStop(0.78, 'rgba(0,0,0,0.18)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    }).tex;
+    SHADOW_TEX.colorSpace = THREE.NoColorSpace;
+
+    function std(color, metalness, roughness, extra) {
+      return new THREE.MeshStandardMaterial(Object.assign({
+        color: color, metalness: metalness, roughness: roughness,
+        envMapIntensity: metalness > 0.5 ? 0.95 : 0.4
+      }, extra || {}));
+    }
+
+    MAT = {
+      chrome: std('#d8e0ea', 0.96, 0.19, { envMapIntensity: 1.28, roughnessMap: brush }),
+      nickel: std('#c9ced4', 0.9, 0.26, { envMapIntensity: 1.05, roughnessMap: brush }),
+      satinSteel: std('#b7bfc8', 0.85, 0.32, { envMapIntensity: 1.0, roughnessMap: brush }),
+      galvanized: std('#9da5ae', 0.72, 0.42, { bumpMap: castBump, bumpScale: 0.008, envMapIntensity: 0.85 }),
+      brass: std('#cfa14e', 0.9, 0.26, { envMapIntensity: 1.12 }),
+      brassBright: std('#dfb563', 0.92, 0.21, { envMapIntensity: 1.18 }),
+      bronze: std('#9a7b44', 0.82, 0.34),
+      copper: std('#d87b3c', 0.88, 0.24, { envMapIntensity: 1.15 }),
+      copperFlat: std('#d47536', 0.86, 0.27, { envMapIntensity: 1.1 }),
+      screwSide: std('#c8cfd7', 0.92, 0.24),
+      screwTop: new THREE.MeshStandardMaterial({ map: screwTex, metalness: 0.86, roughness: 0.26, envMapIntensity: 1.1 }),
+      brassScrewTop: new THREE.MeshStandardMaterial({ map: screwTex, color: '#ecc270', metalness: 0.82, roughness: 0.28, envMapIntensity: 1.0 }),
+      threadBrass: std('#c99b43', 0.88, 0.3, { bumpMap: threadBump, bumpScale: 0.012 }),
+      casePaint: std('#d4d2cb', 0.12, 0.46, { bumpMap: castBump, bumpScale: 0.006, envMapIntensity: 0.42 }),
+      caseInnerDark: std('#2b2f35', 0.25, 0.78, { envMapIntensity: 0.2 }),
+      bakelite: std('#2c2825', 0.14, 0.35, { bumpMap: castBump, bumpScale: 0.005, envMapIntensity: 0.55, emissive: '#161310', emissiveIntensity: 0.18 }),
+      blackAnodized: std('#2c323a', 0.52, 0.4, { envMapIntensity: 0.65, emissive: '#1b2026', emissiveIntensity: 0.2 }),
+      blueBezel: std('#283749', 0.58, 0.34, { envMapIntensity: 0.8 }),
+      plinthDark: std('#272b32', 0.18, 0.62, { envMapIntensity: 0.4 }),
+      panelCream: std('#d8d3c6', 0.12, 0.5, { bumpMap: castBump, bumpScale: 0.006, envMapIntensity: 0.4 }),
+      rubber: std('#1b1d20', 0.04, 0.9, { envMapIntensity: 0.18 }),
+      gasket: std('#3a3e45', 0.06, 0.82, { envMapIntensity: 0.25 }),
+      magnetRed: std('#a72b2b', 0.32, 0.36, { envMapIntensity: 0.65 }),
+      coilBobbin: std('#2e2723', 0.1, 0.5),
+      coilPaper: std('#8c3a22', 0.06, 0.66),
+      redPaint: std('#c92a2a', 0.08, 0.36, { envMapIntensity: 0.55 }),
+      whitePaint: std('#f5f4ef', 0.04, 0.45),
+      jewel: new THREE.MeshPhysicalMaterial({ color: '#c81e3c', metalness: 0.05, roughness: 0.08, clearcoat: 1, emissive: '#5b0b1b', emissiveIntensity: 0.35 }),
+      lampGreen: std('#1f9d55', 0.05, 0.2, { emissive: '#22c55e', emissiveIntensity: 0 }),
+      redCap: std('#b82929', 0.12, 0.32, { envMapIntensity: 0.6 }),
+      blueCap: std('#2153b8', 0.12, 0.32, { envMapIntensity: 0.6 }),
+      orangeCap: std('#c25e1a', 0.12, 0.34)
+    };
+  }
+
+  // 显式 layer='shell' 登记（支持材质数组；透视统一换 fadeMat）
   function markShell(mesh, fadeOpacity) {
     mesh.userData.layer = 'shell';
     var orig = mesh.material;
-    var fade;
-    if (orig.map) {
-      fade = new THREE.MeshStandardMaterial({
-        map: orig.map, transparent: true, opacity: fadeOpacity || 0.11, depthWrite: false,
-        metalness: orig.metalness || 0, roughness: orig.roughness || 0.5, alphaTest: 0, side: THREE.DoubleSide
-      });
-    } else {
-      fade = new THREE.MeshStandardMaterial({
-        color: orig.color ? orig.color.clone() : new THREE.Color(0x94a3b8),
-        transparent: true, opacity: fadeOpacity || 0.11, depthWrite: false, metalness: 0.2, roughness: 0.5, side: THREE.DoubleSide
-      });
-    }
+    var base = Array.isArray(orig) ? orig[0] : orig;
+    var fade = new THREE.MeshStandardMaterial({
+      map: base.map || null,
+      color: base.map ? 0xffffff : (base.color ? base.color.clone() : new THREE.Color(0x9aa3ad)),
+      transparent: true, opacity: fadeOpacity !== undefined ? fadeOpacity : 0.11,
+      depthWrite: false, metalness: 0.05, roughness: 0.5, side: THREE.DoubleSide
+    });
     shellItems.push({ mesh: mesh, origMat: orig, fadeMat: fade });
     return mesh;
   }
 
-  var plateTexObj = null;
-  var PLATE = { cx: 0, cy: 0.12, w: 2.9, h: 4.15, windowY: 0.80, winW: 1.86, winH: 0.38, diskY: -0.40, diskWinW: 1.86, diskWinH: 0.72 };
+  function addHitProxy(parentGroup, tid, x, y, z, radius, len) {
+    if (!MAT.proxyHit) MAT.proxyHit = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
+    var g = new THREE.CylinderGeometry(radius, radius, len, 12);
+    g.rotateX(Math.PI / 2);
+    var p = new THREE.Mesh(g, MAT.proxyHit);
+    p.position.set(x, y, z);
+    p.userData.termId = tid || null;
+    if (!tid) p.userData.action = 'switch';
+    p.userData.layer = 'proxy';
+    parentGroup.add(p);
+    termMeshes.push(p);
+    return p;
+  }
+
+  function screwMesh(r) {
+    var g = cylZ(r, r * 0.55, 24);
+    g.clearGroups();
+    return new THREE.Mesh(g, MAT.screwTop);
+  }
+
+  /* ---------------- 摄影棚 PMREM 环境（金属 / 玻璃两套） ---------------- */
+  function makeStudioEnv(variant) {
+    var envScene = new THREE.Scene();
+    var domeGeo = new THREE.SphereGeometry(45, 40, 28);
+    var pos = domeGeo.attributes.position, cols = [];
+    var cTop, cMid, cBot = new THREE.Color('#0b0e12'), tmp = new THREE.Color();
+    if (variant === 'glass') { cTop = new THREE.Color('#2c3a48'); cMid = new THREE.Color('#141c26'); }
+    else { cTop = new THREE.Color('#b8c2ce'); cMid = new THREE.Color('#4c5663'); }
+    for (var i = 0; i < pos.count; i++) {
+      var h = pos.getY(i) / 45;
+      if (h >= 0) tmp.copy(cMid).lerp(cTop, Math.pow(h, 0.78));
+      else tmp.copy(cMid).lerp(cBot, Math.min(1, -h * 1.35));
+      cols.push(tmp.r, tmp.g, tmp.b);
+    }
+    domeGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    envScene.add(new THREE.Mesh(domeGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+
+    function softbox(x, y, z, w, h, hex, gain) {
+      var m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({
+        color: new THREE.Color(hex).multiplyScalar(gain), side: THREE.DoubleSide, toneMapped: false
+      }));
+      m.position.set(x, y, z);
+      m.lookAt(0, 0, 0);
+      envScene.add(m);
+    }
+    if (variant === 'glass') {
+      softbox(-16, 8, 22, 3.0, 36, '#f4faff', 5.0);
+      softbox(19, 10, -16, 4.0, 32, '#e8f4ff', 4.4);
+      softbox(2, 28, 10, 22, 4.5, '#ffffff', 3.6);
+      softbox(-8, 2, -24, 2.6, 26, '#dceeff', 3.0);
+    } else {
+      softbox(0, 26, 5, 36, 22, '#fff6ea', 3.0);
+      softbox(-23, 9, 16, 5.0, 34, '#ffffff', 4.2);
+      softbox(24, 8, -12, 6.0, 32, '#dcebff', 3.4);
+      softbox(2, -11, 28, 32, 10, '#9aa8b8', 0.85);
+    }
+    var pmrem = new THREE.PMREMGenerator(renderer);
+    var rt = pmrem.fromScene(envScene, 0.022, 0.1, 100);
+    envScene.traverse(function (o) { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    pmrem.dispose();
+    return rt.texture;
+  }
+
+  // 透明聚碳酸酯表罩：中心高透、掠射角菲涅尔亮边与摄影棚条形高光，不发灰不发绿
+  function makeClearCoverGlass() {
+    var m = new THREE.MeshStandardMaterial({
+      color: '#000000', metalness: 0, roughness: 0.045,
+      transparent: true, opacity: 1, side: THREE.DoubleSide,
+      depthWrite: false, envMap: GLASS_ENV, envMapIntensity: 1.3
+    });
+    m.onBeforeCompile = function (sh) {
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        [
+          '#include <dithering_fragment>',
+          'vec3 nDir = normalize( normal );',
+          'vec3 vDir = normalize( vViewPosition );',
+          'float ndv = clamp( abs( dot( nDir, vDir ) ), 0.0, 1.0 );',
+          'float fres = pow( 1.0 - ndv, 4.0 );',
+          'float specLum = dot( gl_FragColor.rgb, vec3( 0.299, 0.587, 0.114 ) );',
+          'vec3 mixedRgb = gl_FragColor.rgb * (0.95 + 0.35 * fres) + vec3(0.80, 0.88, 0.96) * fres * 0.12;',
+          'float edgeAlpha = clamp(0.014 + fres * 0.24 + clamp(specLum - 0.74, 0.0, 1.4) * 0.20, 0.01, 0.52);',
+          'gl_FragColor = vec4( clamp( mixedRgb, 0.0, 1.0 ), edgeAlpha );'
+        ].join('\n')
+      );
+    };
+    m.customProgramCacheKey = function () { return 'binlab-meter-clear-cover-fresnel'; };
+    return m;
+  }
+
+  /* ---------------- 高精度铭牌贴图与真实开孔金属面板 ---------------- */
+  var plateTexObj = null, plateMesh = null;
 
   function drawNameplate() {
-    var W = 1450, H = Math.round(W * PLATE.h / PLATE.w);
-    var pxPerUnit = W / PLATE.w;
-    function ux(x) { return W / 2 + x * pxPerUnit; }
-    function uy(y) { return H / 2 - (y - PLATE.cy) * pxPerUnit; }
-    var drawFn = function (ctx) {
-      // 金属银白面板底
-      var grad = ctx.createLinearGradient(0, 0, 0, H);
-      grad.addColorStop(0, '#f1f5f9'); grad.addColorStop(0.5, '#e2e8f0'); grad.addColorStop(1, '#cbd5e1');
+    var W = 1752, H = Math.round(W * PLATE.h / PLATE.w);
+    var s = W / PLATE.w;
+    function ux(x) { return W / 2 + x * s; }
+    function uy(y) { return H / 2 - (y - PLATE.cy) * s; }
+    function drawFn(ctx) {
+      ctx.clearRect(0, 0, W, H);
+      // 阳极氧化银白铭牌底（细腻横向拉丝）
+      var grad = ctx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, '#f4f3ee'); grad.addColorStop(0.5, '#eae8e1'); grad.addColorStop(1, '#dcdad2');
       ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(120,125,132,0.045)'; ctx.lineWidth = 1;
+      for (var ly = 0; ly < H; ly += 3) { ctx.beginPath(); ctx.moveTo(0, ly); ctx.lineTo(W, ly); ctx.stroke(); }
 
-      // 顶部铭牌条
-      ctx.fillStyle = '#0f172a';
-      roundRectPath(ctx, 55, 40, W - 110, 118, 16); ctx.fill();
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = 'bold 34px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText('BIN-LAB · 教学实验型', 85, 99);
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 40px "PingFang SC", "Microsoft YaHei", sans-serif';
+      // 顶部品牌行（独立上栏）
+      ctx.fillStyle = '#1e40af';
+      roundRectPath(ctx, 68, 120, 88, 80, 16); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 40px "Arial", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('BIN', 112, 161);
+      ctx.fillStyle = '#172554';
+      ctx.font = 'bold 46px "Arial", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('BIN-LAB 精密仪表', 176, 161);
+      ctx.fillStyle = '#475569'; ctx.font = '600 25px "Arial", sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText('DD862-4 单相电能表', W - 85, 99);
+      ctx.fillText('GB/T 17215.311', W - 72, 161);
 
-      // 单位大字 kW·h
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#0f172a';
-      ctx.font = 'bold 76px "Times New Roman", serif';
-      ctx.fillStyle = '#020617';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('kW·h', 82, uy(1.50));
-      ctx.font = '600 30px "PingFang SC", sans-serif';
-      ctx.fillStyle = '#1e293b';
-      ctx.textAlign = 'right';
-      ctx.fillText('读数单位（度）', W - 84, uy(1.50) + 2);
+      // 字轮窗印刷外框（3D 还有实体蓝黑铝框与斜隧道）
+      var winOuterW = PLATE.winW + 0.19, winOuterH = PLATE.winH + 0.17;
+      ctx.fillStyle = '#26313f';
+      roundRectPath(ctx, ux(-winOuterW / 2), uy(PLATE.windowY + winOuterH / 2), winOuterW * s, winOuterH * s, 22); ctx.fill();
+      ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 5;
+      roundRectPath(ctx, ux(-PLATE.winW / 2 - 0.03), uy(PLATE.windowY + PLATE.winH / 2 + 0.03), (PLATE.winW + 0.06) * s, (PLATE.winH + 0.06) * s, 10); ctx.stroke();
 
-      // 字轮窗外框（先画外框，稍后挖内孔）
-      var wx = ux(-PLATE.winW / 2 - 0.08), wy = uy(PLATE.windowY + PLATE.winH / 2 + 0.07);
-      var ww = (PLATE.winW + 0.16) * pxPerUnit, wh = (PLATE.winH + 0.14) * pxPerUnit;
-      ctx.fillStyle = '#334155'; roundRectPath(ctx, wx, wy, ww, wh, 18); ctx.fill();
-      ctx.fillStyle = '#0f172a'; roundRectPath(ctx, wx + 8, wy + 8, ww - 16, wh - 16, 13); ctx.fill();
-      // 红框位置提示线
-      var rx = ux(0.72 - 0.185), rw = 0.37 * pxPerUnit;
-      ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 6;
-      ctx.strokeRect(rx, wy - 10, rw, 6);
-
-      // 转盘观察窗外框
-      var dx = ux(-PLATE.diskWinW / 2 - 0.08), dy = uy(PLATE.diskY + PLATE.diskWinH / 2 + 0.07);
-      var dw = (PLATE.diskWinW + 0.16) * pxPerUnit, dh = (PLATE.diskWinH + 0.14) * pxPerUnit;
-      ctx.fillStyle = '#475569'; roundRectPath(ctx, dx, dy, dw, dh, 20); ctx.fill();
-      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 5; roundRectPath(ctx, dx + 5, dy + 5, dw - 10, dh - 10, 16); ctx.stroke();
-
-      // 窗下说明与转向箭头（位于铝盘窗外框下方、参数框上方，独立一行）
-      ctx.fillStyle = '#0f172a';
-      ctx.font = 'bold 36px "PingFang SC", sans-serif';
+      // kW·h 单位（右侧独立窄栏，不压铝框）
+      ctx.fillStyle = '#0b1220'; ctx.font = 'bold 48px "Times New Roman", "Arial", serif';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('铝盘旋转观察窗　正转方向 →', ux(0), uy(-0.92));
+      ctx.fillText('kW·h', ux(1.28), uy(PLATE.windowY));
 
-      // 铭牌参数格：局部 y ∈ [-1.76, -1.08]，高 0.68（340px），两行各 170px
-      var boxX = 80, boxY = uy(-1.08), boxW = W - 160, boxH = 340;
-      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 5;
-      roundRectPath(ctx, boxX, boxY, boxW, boxH, 12); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(boxX, boxY + 170); ctx.lineTo(boxX + boxW, boxY + 170); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(boxX + boxW / 3, boxY); ctx.lineTo(boxX + boxW / 3, boxY + boxH); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(boxX + boxW * 2 / 3, boxY); ctx.lineTo(boxX + boxW * 2 / 3, boxY + boxH); ctx.stroke();
-      ctx.fillStyle = '#020617';
+      // 蓝色型号横带（经典 DD862 皇家蓝横带）
+      ctx.fillStyle = '#1e40af';
+      roundRectPath(ctx, ux(-1.32), uy(0.80), 2.64 * s, 0.28 * s, 10); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 43px "Arial", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('DD862-4 型', ux(-1.20), uy(0.66));
+      ctx.font = 'bold 40px "PingFang SC", "Microsoft YaHei", sans-serif'; ctx.textAlign = 'right';
+      ctx.fillText('单相电能表', ux(1.20), uy(0.66));
+
+      // 转盘观察窗胶囊外框与说明文字
+      var dw = PLATE.diskWinW + 0.16, dh = PLATE.diskWinH + 0.13;
+      ctx.fillStyle = '#2b323b';
+      roundRectPath(ctx, ux(-dw / 2), uy(PLATE.diskY + dh / 2), dw * s, dh * s, dh * s / 2); ctx.fill();
+      ctx.fillStyle = '#1d4ed8';
+      function tri(cx, cy, size, dir) {
+        ctx.beginPath();
+        ctx.moveTo(cx + dir * size, cy);
+        ctx.lineTo(cx - dir * size * 0.65, cy - size * 0.82);
+        ctx.lineTo(cx - dir * size * 0.65, cy + size * 0.82);
+        ctx.closePath(); ctx.fill();
+      }
+      tri(ux(-1.20), uy(PLATE.diskY), 18, 1);
+      tri(ux(1.20), uy(PLATE.diskY), 18, -1);
+      ctx.fillStyle = '#475569'; ctx.font = '600 25px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('铝盘观察窗 · 红标过指针一次为 0.1 kW·h', ux(0), uy(0.28));
+
+      // 参数格（两行三列，留足行距不叠字）
+      var boxX = ux(-1.30), boxY = uy(-0.72), boxW = 2.60 * s, boxH = 0.68 * s;
+      ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 4.5;
+      roundRectPath(ctx, boxX, boxY, boxW, boxH, 10); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(boxX, boxY + boxH / 2); ctx.lineTo(boxX + boxW, boxY + boxH / 2); ctx.stroke();
+      for (var c = 1; c <= 2; c++) {
+        ctx.beginPath(); ctx.moveTo(boxX + boxW * c / 3, boxY); ctx.lineTo(boxX + boxW * c / 3, boxY + boxH); ctx.stroke();
+      }
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 56px "Arial", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('220 V', boxX + boxW / 6, boxY + boxH * 0.25);
+      ctx.font = 'bold 50px "Arial", sans-serif';
+      ctx.fillText('10(40) A', boxX + boxW * 3 / 6, boxY + boxH * 0.25);
       ctx.font = 'bold 56px "Arial", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('220 V', boxX + boxW / 6, boxY + 85);
-      ctx.fillText('50 Hz', boxX + boxW / 2, boxY + 85);
-      ctx.fillText('10(40)A', boxX + boxW * 5 / 6, boxY + 85);
-      ctx.font = 'bold 46px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('2.0 级', boxX + boxW / 6, boxY + 255);
-      ctx.font = 'bold 38px "PingFang SC", sans-serif';
-      ctx.fillText('单相交流', boxX + boxW / 2, boxY + 255);
-      ctx.font = 'bold 46px "Arial", sans-serif';
-      ctx.fillText(core.N_CONST + ' r/kW·h', boxX + boxW * 5 / 6, boxY + 255);
+      ctx.fillText('50 Hz', boxX + boxW * 5 / 6, boxY + boxH * 0.25);
 
-      // 底部独立一行小字（局部 y = -1.88，位于参数框下方、面板下边缘上方）
-      ctx.textAlign = 'left';
-      ctx.font = 'bold 27px "PingFang SC", sans-serif';
-      ctx.fillStyle = '#0f172a';
-      ctx.fillText('▲ 末位红字轮是小数点后一位（0.1 kW·h）', 82, uy(-1.88));
+      ctx.font = 'bold 48px "PingFang SC", "Arial", sans-serif';
+      ctx.fillText('2.0 级', boxX + boxW / 6, boxY + boxH * 0.75);
+      ctx.fillStyle = '#1d4ed8'; ctx.font = 'bold 43px "Arial", sans-serif';
+      ctx.fillText(core.N_CONST + ' r/kW·h', boxX + boxW * 3 / 6, boxY + boxH * 0.75);
+      ctx.fillStyle = '#1f2937'; ctx.font = 'bold 40px "Arial", sans-serif';
+      ctx.fillText('Imax 40 A', boxX + boxW * 5 / 6, boxY + boxH * 0.75);
 
-      // 挖两个观察孔（destination-out）
-      ctx.save();
-      ctx.globalCompositeOperation = 'destination-out';
-      roundRectPath(ctx, ux(-PLATE.winW / 2), uy(PLATE.windowY + PLATE.winH / 2), PLATE.winW * pxPerUnit, PLATE.winH * pxPerUnit, 10);
-      ctx.fill();
-      roundRectPath(ctx, ux(-PLATE.diskWinW / 2), uy(PLATE.diskY + PLATE.diskWinH / 2), PLATE.diskWinW * pxPerUnit, PLATE.diskWinH * pxPerUnit, 12);
-      ctx.fill();
-      ctx.restore();
-    };
+      // 序列号与底部红字提示（独立两行）
+      ctx.fillStyle = '#374151'; ctx.font = '600 26px "Arial", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('No. 2026 1225 0186', ux(-1.30), uy(-1.58));
+      ctx.textAlign = 'right';
+      ctx.fillText('BIN-LAB 教学仪器', ux(1.30), uy(-1.58));
+      ctx.fillStyle = '#b91c1c'; ctx.font = 'bold 28px "PingFang SC", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('▲ 末位红色字轮为小数位（0.1 kW·h）', ux(-1.30), uy(-1.84));
+    }
     if (plateTexObj) {
       var ctx = plateTexObj.ctx;
-      ctx.clearRect(0, 0, plateTexObj.canvas.width, plateTexObj.canvas.height);
       drawFn(ctx);
       plateTexObj.tex.needsUpdate = true;
     } else {
@@ -1254,468 +1543,1039 @@
     }
   }
 
-  function buildTerminalBlock() {
-    // 端钮盒盖板内侧印刷接线图贴纸（正面可见，打 shell 层以便透视时同步变淡）
-    var tg = makeCanvasTexture(1100, 300, function (ctx, w, h) {
-      ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 5; ctx.strokeRect(8, 8, w - 16, h - 16);
-      ctx.fillStyle = '#0f172a';
-      ctx.font = 'bold 38px "PingFang SC", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('端钮接线图　1 火进 · 2 火出 · 3 零进 · 4 零出', w / 2, 58);
-      // 简图：四个端子圆圈，1-2 电流线圈，1-3 电压线圈，3-4 直通
-      var xs = [190, 420, 680, 910], ys = 205;
-      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 6;
-      // 1-2 粗电流线圈框
-      ctx.beginPath(); ctx.moveTo(xs[0], ys - 22); ctx.lineTo(285, ys - 22); ctx.stroke();
-      ctx.strokeRect(285, ys - 54, 40, 64);
-      ctx.beginPath(); ctx.moveTo(325, ys - 22); ctx.lineTo(xs[1], ys - 22); ctx.stroke();
-      // 3-4 直通
-      ctx.beginPath(); ctx.moveTo(xs[2], ys - 22); ctx.lineTo(xs[3], ys - 22); ctx.stroke();
-      // 1-3 电压线圈（下绕）
-      ctx.beginPath(); ctx.moveTo(xs[0] + 10, ys - 22); ctx.lineTo(xs[0] + 10, ys + 38); ctx.lineTo(450, ys + 38); ctx.stroke();
-      ctx.strokeRect(450, ys + 16, 46, 44);
-      ctx.beginPath(); ctx.moveTo(496, ys + 38); ctx.lineTo(xs[2], ys + 38); ctx.lineTo(xs[2], ys - 22); ctx.stroke();
-      ctx.fillStyle = '#0f172a'; ctx.font = 'bold 40px "Arial", sans-serif';
-      xs.forEach(function (x, i) {
-        ctx.beginPath(); ctx.arc(x, ys - 22, 24, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#0f172a'; ctx.fillText(String(i + 1), x, ys - 20);
-      });
-      ctx.font = 'bold 24px "Arial", sans-serif';
-      ctx.fillText('电流线圈(串)', 305, ys - 66);
-      ctx.fillText('电压线圈(并)', 473, ys + 88);
+  /* ---------------- 鼓形字轮：连续圆柱包绕贴图 + 机械进位 ---------------- */
+  function makeDrumTexture(isRed) {
+    var Wc = 1200, Hc = 256;
+    var base = makeCanvasTexture(Wc, Hc, function (ctx) {
+      var stepX = Wc / 10;
+      for (var d = 0; d < 10; d++) {
+        var u = ((10 - d) % 10) / 10; // digit d 位于 canvas u=-d/10 处
+        var cx = u * Wc;
+        // 每个字格横向渐变模拟圆筒受光（两边暗中间略亮）
+        var offsets = [cx];
+        if (cx < stepX) offsets.push(cx + Wc);
+        if (cx > Wc - stepX) offsets.push(cx - Wc);
+        offsets.forEach(function (ox) {
+          var g = ctx.createLinearGradient(ox - stepX / 2, 0, ox + stepX / 2, 0);
+          if (isRed) { g.addColorStop(0, '#7f171d'); g.addColorStop(0.5, '#c12b30'); g.addColorStop(1, '#7f171d'); }
+          else { g.addColorStop(0, '#0b0d11'); g.addColorStop(0.5, '#23272f'); g.addColorStop(1, '#0b0d11'); }
+          ctx.fillStyle = g;
+          ctx.fillRect(ox - stepX / 2, 0, stepX, Hc);
+        });
+        offsets.forEach(function (ox) {
+          ctx.save();
+          ctx.translate(ox, Hc / 2);
+          ctx.rotate(Math.PI / 2);
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 84px "Arial", "Helvetica Neue", sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(String(d), 0, 3);
+          ctx.restore();
+        });
+      }
+      // 字轮左右两端白边分隔线（真实计数器字轮之间的白色环箍刻线）
+      ctx.fillStyle = 'rgba(248,250,252,0.88)';
+      ctx.fillRect(0, 5, Wc, 5);
+      ctx.fillRect(0, Hc - 10, Wc, 5);
     });
-    var geo = new THREE.PlaneGeometry(2.92, 0.80);
-    var mat = new THREE.MeshStandardMaterial({ map: tg.tex, roughness: 0.7 });
-    var mesh = new THREE.Mesh(geo, mat);
-    // 放在桌面上的「铭牌接线附图卡」，像讲台提示牌一样立起朝向观察者，不挡接线柱
-    var placardStand = new THREE.Group();
-    placardStand.position.set(0, 0.27, 2.55);
-    placardStand.rotation.x = -0.88;
-    mesh.position.set(0, 0, 0);
-    mesh.castShadow = true;
-    placardStand.add(mesh);
-    scene.add(placardStand);
-    // 登记进 shellItems 以便透视时同步变淡
-    mesh.userData.layer = 'shell';
-    shellItems.push({
-      mesh: mesh, origMat: mat,
-      fadeMat: new THREE.MeshStandardMaterial({ map: tg.tex, transparent: true, opacity: 0.12, depthWrite: false })
-    });
+    base.tex.wrapS = THREE.RepeatWrapping;
+    base.tex.wrapT = THREE.ClampToEdgeWrapping;
+    return new THREE.MeshStandardMaterial({ map: base.tex, roughness: 0.44, metalness: 0.05, envMapIntensity: 0.55 });
   }
 
+  function smoothstep(a, b, x) {
+    var t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  }
+  function wheelPosition(valueKwh, placeIdxFromRight) {
+    if (placeIdxFromRight === 0) return valueKwh * 10;
+    var unit = Math.pow(10, placeIdxFromRight - 1);
+    var scaled = valueKwh / unit;
+    var base = Math.floor(scaled + 1e-9);
+    var frac = scaled - base;
+    // 机械进位拨爪只在末位最后约 12% 行程内带动高位字轮
+    return base + smoothstep(0.88, 1.0, frac);
+  }
+
+  /* ---------------- 铝盘顶面红标扇形（直接建在 XZ 平面的扇形网格） ---------------- */
+  function sectorXZGeo(radius, halfAngle, segments) {
+    var verts = [], norms = [], uvs = [], idx = [];
+    verts.push(0, 0, 0); norms.push(0, 1, 0); uvs.push(0.5, 0.5);
+    for (var i = 0; i <= segments; i++) {
+      var a = -halfAngle + 2 * halfAngle * (i / segments); // 以 +Z 为中心向 ±X 张开
+      var x = radius * Math.sin(a), z = radius * Math.cos(a);
+      verts.push(x, 0, z); norms.push(0, 1, 0); uvs.push(0.5 + x / (2 * radius), 0.5 + z / (2 * radius));
+      if (i > 0) idx.push(0, i, i + 1);
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(norms, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setIndex(idx);
+    return g;
+  }
+
+  /* ---------------- 滚珠/滚针轴承与小弹簧、棘轮几何 ---------------- */
+  function gearGeo(pitchR, teeth, thickness, boreR) {
+    var m = 2 * pitchR / teeth;
+    var rOuter = pitchR + m * 0.85, rootR = pitchR - m * 1.05;
+    var s = new THREE.Shape();
+    var step = Math.PI * 2 / teeth;
+    for (var i = 0; i < teeth; i++) {
+      var a0 = i * step;
+      var pts = [
+        [a0, rootR], [a0 + step * 0.22, rootR],
+        [a0 + step * 0.34, rOuter], [a0 + step * 0.58, rOuter],
+        [a0 + step * 0.70, rootR]
+      ];
+      for (var j = 0; j < pts.length; j++) {
+        var px = Math.cos(pts[j][0]) * pts[j][1], py = Math.sin(pts[j][0]) * pts[j][1];
+        if (i === 0 && j === 0) s.moveTo(px, py); else s.lineTo(px, py);
+      }
+    }
+    s.closePath();
+    if (boreR > 0) { var h = new THREE.Path(); h.absarc(0, 0, boreR, 0, Math.PI * 2, true); s.holes.push(h); }
+    var g = new THREE.ExtrudeGeometry(s, { depth: thickness, bevelEnabled: false, curveSegments: 6 });
+    g.translate(0, 0, -thickness / 2);
+    return g;
+  }
+
+  function knurledCapGeo() {
+    // 车削滚花绝缘帽轮廓（绕 Y 后 rotateX(π/2) 变为轴向 +Z）
+    var prof = [[0, 0], [0.13, 0], [0.135, 0.02], [0.12, 0.035]];
+    for (var i = 0; i < 7; i++) {
+      var y0 = 0.045 + i * 0.021;
+      prof.push([0.132, y0], [0.115, y0 + 0.01]);
+    }
+    prof.push([0.125, 0.19], [0.11, 0.215], [0.065, 0.228], [0.03, 0.228], [0.03, 0.195]);
+    var g = latheY(prof, 48);
+    g.rotateX(Math.PI / 2);
+    return g;
+  }
+
+  /* ---------------- 叠片硅钢 E 铁芯（16 片真实叠片） ---------------- */
+  function makeLaminatedCore(eShapeFn, plateDepth, count, zCenter) {
+    var g = new THREE.Group();
+    var shape = new THREE.Shape();
+    eShapeFn(shape);
+    var geoms = [];
+    for (var i = 0; i < count; i++) {
+      var pg = new THREE.ExtrudeGeometry(shape, { depth: plateDepth, bevelEnabled: false, curveSegments: 4 });
+      geoms.push(pg);
+    }
+    // 合并为少量共享材质网格（3 种灰阶交替，减少材质切换同时保留片间叠缝阴影）
+    var mats = [MAT.lamA || (MAT.lamA = new THREE.MeshStandardMaterial({ color: '#9aa3ae', metalness: 0.8, roughness: 0.36, envMapIntensity: 0.85 })),
+      MAT.lamB || (MAT.lamB = new THREE.MeshStandardMaterial({ color: '#88919c', metalness: 0.8, roughness: 0.38, envMapIntensity: 0.85 })),
+      MAT.lamC || (MAT.lamC = new THREE.MeshStandardMaterial({ color: '#a7b0bb', metalness: 0.8, roughness: 0.34, envMapIntensity: 0.85 }))];
+    var totalD = count * (plateDepth + 0.0035);
+    for (var k = 0; k < count; k++) {
+      var m = new THREE.Mesh(geoms[k], mats[k % 3]);
+      m.position.z = zCenter - totalD / 2 + k * (plateDepth + 0.0035);
+      m.castShadow = false; m.receiveShadow = true;
+      m.userData.layer = 'internal';
+      g.add(m);
+    }
+    return g;
+  }
+
+  // 漆包铜线圈（车削轮廓直接做出一圈圈绕线凸起 + 绝缘骨架挡板）
+  function makeWoundCoil(innerR, outerR, height, turns, flatWire) {
+    var g = new THREE.Group();
+    // 骨架筒
+    var bob = new THREE.Mesh(latheY([[0, -height / 2 - 0.02], [innerR + 0.012, -height / 2 - 0.02], [innerR + 0.012, height / 2 + 0.02], [0, height / 2 + 0.02]], 40), MAT.coilBobbin);
+    g.add(bob);
+    // 带真实螺旋纹起伏的铜线包轮廓
+    var prof = [[innerR, -height / 2]];
+    var steps = turns * 5;
+    for (var i = 0; i <= steps; i++) {
+      var t = i / steps;
+      var y = -height / 2 + t * height;
+      var wave = Math.abs(Math.cos(t * Math.PI * turns)); // 每匝一个圆弧凸棱
+      var r = outerR - (flatWire ? 0.016 : 0.020) * (1 - wave);
+      prof.push([r, y]);
+    }
+    prof.push([innerR, height / 2]);
+    var winding = new THREE.Mesh(latheY(prof, 56), flatWire ? MAT.copperFlat : MAT.copper);
+    winding.castShadow = true; winding.receiveShadow = true;
+    g.add(winding);
+    // 上下酚醛绝缘挡板 + 红色绝缘纸环
+    var flangeProf = [[innerR - 0.004, -0.012], [outerR + 0.036, -0.012], [outerR + 0.036, 0.012], [innerR - 0.004, 0.012]];
+    var fTop = new THREE.Mesh(latheY(flangeProf, 48), MAT.coilBobbin);
+    fTop.position.y = height / 2 + 0.018; g.add(fTop);
+    var fBot = new THREE.Mesh(latheY(flangeProf, 48), MAT.coilBobbin);
+    fBot.position.y = -height / 2 - 0.018; g.add(fBot);
+    g.traverse(function (o) { if (o.isMesh) { o.userData.layer = 'internal'; o.castShadow = false; } });
+    return g;
+  }
+
+  /* =====================================================================
+   * 构建电能表整机
+   * ===================================================================== */
   function buildMeter() {
     meterGroup = new THREE.Group();
-    meterGroup.position.set(0, 2.95, 0);
+    meterGroup.position.set(0, METER_Y, 0);
     scene.add(meterGroup);
 
-    var W = 3.0, H = 4.3, D = 1.9;
-    var caseMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.55 });
-    var darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.3 });
-
-    // 五面开口壳（背板、左右侧板、顶板、底板）——全部 layer='shell'
-    var panels = [
-      { sz: [W, H, 0.08], p: [0, 0, -D / 2 + 0.04] },
-      { sz: [0.09, H, D], p: [-W / 2 + 0.045, 0, 0] },
-      { sz: [0.09, H, D], p: [W / 2 - 0.045, 0, 0] },
-      { sz: [W, 0.09, D], p: [0, H / 2 - 0.045, 0] },
-      { sz: [W, 0.09, D], p: [0, -H / 2 + 0.045, 0] }
-    ];
-    panels.forEach(function (p) {
-      var m = new THREE.Mesh(new THREE.BoxGeometry(p.sz[0], p.sz[1], p.sz[2]), caseMat.clone());
-      m.position.set(p.p[0], p.p[1], p.p[2]);
-      m.castShadow = true; m.receiveShadow = true;
-      meterGroup.add(markShell(m));
-    });
-
-    // 顶部挂环耳
-    var ear = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.16), caseMat.clone());
-    ear.position.set(0, H / 2 + 0.16, -0.35);
-    meterGroup.add(markShell(ear));
-
-    // 黑色外框压边（前面板四周装饰框）
-    var trimPieces = [
-      { sz: [3.12, 0.1, 0.12], p: [0, 2.16, 0.94] },
-      { sz: [3.12, 0.1, 0.12], p: [0, -2.16, 0.94] },
-      { sz: [0.1, 4.4, 0.12], p: [-1.53, 0, 0.94] },
-      { sz: [0.1, 4.4, 0.12], p: [1.53, 0, 0.94] }
-    ];
-    trimPieces.forEach(function (t) {
-      var m = new THREE.Mesh(new THREE.BoxGeometry(t.sz[0], t.sz[1], t.sz[2]), darkTrimMat);
-      m.position.set(t.p[0], t.p[1], t.p[2]);
-      meterGroup.add(markShell(m));
-    });
-
-    // 前面板铭牌（挖空字轮窗与铝盘窗）——layer='shell'，透视时绝不会挡住内部
     drawNameplate();
-    var plateMat = new THREE.MeshStandardMaterial({
-      map: plateTexObj.tex, roughness: 0.42, metalness: 0.12,
-      transparent: true, alphaTest: 0.5, side: THREE.DoubleSide
+
+    /* ---- 1. 金属底座背板 + 上下镀锌挂耳（带真实穿墙挂孔） ---- */
+    var back = put(meterGroup, rboxGeo(3.06, 4.38, 0.12, 0.14, 0.03), MAT.galvanized, 0, 0, -0.86, true);
+    markShell(back);
+
+    [-1, 1].forEach(function (sgn) {
+      var earS = new THREE.Shape();
+      rrShapePath(earS, 0, 0, 0.76, 0.42, 0.12);
+      var eh = new THREE.Path();
+      // 长圆挂孔
+      pillShapePath(eh, 0, 0, 0.26, 0.13);
+      earS.holes.push(eh);
+      var eg = new THREE.ExtrudeGeometry(earS, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 2 });
+      eg.translate(0, 0, -0.025);
+      var ear = put(meterGroup, eg, MAT.galvanized, 0, sgn * 2.34, -0.88, true);
+      markShell(ear);
+      // 固定螺钉
+      var sc = screwMesh(0.075); sc.position.set(sgn * 0.26, sgn * 2.34, -0.82); meterGroup.add(sc); markShell(sc);
     });
-    var plate = new THREE.Mesh(new THREE.PlaneGeometry(PLATE.w, PLATE.h), plateMat);
-    plate.position.set(PLATE.cx, PLATE.cy, 0.975);
-    plate.receiveShadow = true;
-    meterGroup.add(markShell(plate));
 
-    // 外壳玻璃罩（整块前保护玻璃，透视时随 shell 一起变淡）
-    var glassMat = new THREE.MeshStandardMaterial({
-      color: 0xdbeafe, transparent: true, opacity: 0.06, roughness: 0.08, metalness: 0.1, depthWrite: false
+    /* ---- 2. 阻燃表壳四侧壁（圆角挤出、前面敞开供观察窗透视） ---- */
+    var wallT = 0.09, W = 3.04, H = 4.36, D = 1.70, zMid = -0.02;
+    var walls = [
+      { sz: [wallT, H, D], p: [-W / 2 + wallT / 2, 0, zMid] },
+      { sz: [wallT, H, D], p: [W / 2 - wallT / 2, 0, zMid] },
+      { sz: [W - 2 * wallT, wallT, D], p: [0, H / 2 - wallT / 2, zMid] },
+      { sz: [W - 2 * wallT, wallT, D], p: [0, -H / 2 + wallT / 2, zMid] }
+    ];
+    walls.forEach(function (w) {
+      var m = put(meterGroup, rboxGeo(w.sz[0], w.sz[1], w.sz[2], 0.04, 0.016), MAT.casePaint, w.p[0], w.p[1], w.p[2], true);
+      markShell(m);
     });
-    var glass = new THREE.Mesh(new THREE.PlaneGeometry(2.94, 4.2), glassMat);
-    glass.position.set(0, PLATE.cy, 1.01);
-    glass.userData.noFadeCopy = true;
-    meterGroup.add(markShell(glass, 0.03));
+    // 侧壁加强筋（两侧各 3 道浅竖筋，外观有注塑细节）
+    [-1, 1].forEach(function (sgn) {
+      [-0.42, 0, 0.42].forEach(function (dz) {
+        var rib = put(meterGroup, rboxGeo(0.03, 3.5, 0.055, 0.015, 0.006), MAT.casePaint, sgn * (W / 2 + 0.012), 0.05, dz, false);
+        markShell(rib);
+      });
+    });
 
-    // 深色内胆背衬，让观察窗内部有景深
-    var cavity = new THREE.Mesh(new THREE.BoxGeometry(2.78, 3.4, 0.05), new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.9 }));
-    cavity.position.set(0, 0.1, -0.72);
-    cavity.userData.layer = 'internal';
-    meterGroup.add(cavity);
+    // 内部金属安装底板（挂线圈与齿轮的底板，layer='internal' 常态被铭牌挡住，透视可见）
+    var chassis = new THREE.Mesh(rboxGeo(2.72, 3.96, 0.04, 0.08, 0.01), MAT.galvanized);
+    chassis.position.set(0, 0.05, -0.66);
+    chassis.receiveShadow = true; chassis.castShadow = false;
+    chassis.userData.layer = 'internal';
+    xrayGroup.add(chassis);
 
-    /* ---- 3D 字轮：5 位，每轮 10 个独立数字贴片，半径 0.52，最后位红轮 ---- */
-    var wxs = [-0.72, -0.36, 0, 0.36, 0.72];
-    var digitTexs = [];
-    for (var k = 0; k < 10; k++) {
-      (function (kk) {
-        digitTexs.push(makeCanvasTexture(160, 160, function (ctx, w, h) {
-          ctx.fillStyle = kk === -1 ? '#b91c1c' : '#0f172a';
-          ctx.fillRect(0, 0, w, h);
-          ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 4; ctx.strokeRect(2, 2, w - 4, h - 4);
-          ctx.fillStyle = '#ffffff';
-          ctx.font = 'bold 106px "Arial", sans-serif';
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText(String(kk), w / 2, h / 2 + 5);
-        }).tex);
-      })(k);
-    }
-    var redTexs = [];
-    for (var kr = 0; kr < 10; kr++) {
-      (function (kk) {
-        redTexs.push(makeCanvasTexture(160, 160, function (ctx, w, h) {
-          ctx.fillStyle = '#b91c1c'; ctx.fillRect(0, 0, w, h);
-          ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 4; ctx.strokeRect(2, 2, w - 4, h - 4);
-          ctx.fillStyle = '#ffffff';
-          ctx.font = 'bold 106px "Arial", sans-serif';
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText(String(kk), w / 2, h / 2 + 5);
-        }).tex);
-      })(kr);
-    }
+    /* ---- 3. 金属铭牌面板（Extrude 真实开孔，UV 精确映射，边缘倒角拉丝铝） ---- */
+    drawNameplate(); // 确保贴图已建
+    var ps = new THREE.Shape();
+    rrShapePath(ps, 0, 0, PLATE.w, PLATE.h, 0.11);
+    var hole1 = new THREE.Path();
+    rrShapePath(hole1, 0, PLATE.windowY - PLATE.cy, PLATE.winW, PLATE.winH, 0.045);
+    ps.holes.push(hole1);
+    var hole2 = new THREE.Path();
+    pillShapePath(hole2, 0, PLATE.diskY - PLATE.cy, PLATE.diskWinW, PLATE.diskWinH);
+    ps.holes.push(hole2);
+    var pg = new THREE.ExtrudeGeometry(ps, { depth: 0.024, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 2, curveSegments: 36 });
+    pg.translate(0, 0, -0.012);
+    (function remapUV(g) {
+      var p = g.attributes.position, uv = g.attributes.uv;
+      for (var i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + PLATE.w / 2) / PLATE.w, (p.getY(i) + PLATE.h / 2) / PLATE.h);
+      uv.needsUpdate = true;
+    })(pg);
+    var plateFrontMat = new THREE.MeshStandardMaterial({ map: plateTexObj.tex, roughness: 0.38, metalness: 0.2, envMapIntensity: 0.5 });
+    var plateEdgeMat = new THREE.MeshStandardMaterial({ color: '#aeb5be', roughness: 0.3, metalness: 0.85 });
+    plateMesh = new THREE.Mesh(pg, [plateFrontMat, plateEdgeMat]);
+    plateMesh.position.set(0, PLATE.cy, 0.86);
+    plateMesh.receiveShadow = true;
+    plateMesh.userData.isNameplate = true;
+    meterGroup.add(plateMesh);
+    markShell(plateMesh, 0.1);
 
+    /* ---- 4. 字轮观察窗：蓝黑铝框 + 亮铬压边 + 黑色吸光斜隧道 + 4 螺钉 ---- */
+    var winY = PLATE.windowY;
+    var bezel = put(meterGroup, ringFrameGeo(PLATE.winW + 0.17, PLATE.winH + 0.15, PLATE.winW, PLATE.winH, 0.095, 0.07, 0.045), MAT.blueBezel, 0, winY, 0.905, false);
+    markShell(bezel);
+    var chromeTrim = put(meterGroup, ringFrameGeo(PLATE.winW + 0.035, PLATE.winH + 0.035, PLATE.winW - 0.004, PLATE.winH - 0.004, 0.012, 0.03, 0.03), MAT.chrome, 0, winY, 0.956, false);
+    markShell(chromeTrim);
+    // 四角落沉头螺钉
+    [[-1, 1], [1, 1], [-1, -1], [1, -1]].forEach(function (s4) {
+      var sc = screwMesh(0.022);
+      sc.position.set(s4[0] * (PLATE.winW / 2 + 0.06), winY + s4[1] * (PLATE.winH / 2 + 0.048), 0.956);
+      meterGroup.add(sc); markShell(sc);
+    });
+    // 字轮箱体（五面围合，保证斜视观察窗时只看到深邃黑箱内壁而非后方零件）
+    var chBoxMat = new THREE.MeshStandardMaterial({ color: '#15181d', roughness: 0.92, metalness: 0.05, side: THREE.DoubleSide });
+    var cw = PLATE.winW + 0.12, chh = PLATE.winH + 0.68;
+    var housingPanels = [
+      [cw, 0.02, 1.0, 0, winY + chh / 2, 0.36],
+      [cw, 0.02, 1.0, 0, winY - chh / 2, 0.36],
+      [0.02, chh, 1.0, -cw / 2, winY, 0.36],
+      [0.02, chh, 1.0, cw / 2, winY, 0.36]
+    ];
+    housingPanels.forEach(function (hp) {
+      var m = put(meterGroup, new THREE.BoxGeometry(hp[0], hp[1], hp[2]), chBoxMat, hp[3], hp[4], hp[5], false);
+      m.userData.layer = 'internal'; m.userData.windowVisible = true;
+      // 常态也保留（在铭牌背后不外露，且保证观察窗内景深干净）
+      meterGroup.add(m); m.visible = true; alwaysWindowMeshes.push(m); xrayHideList.push(m);
+    });
+    // 窗口到字轮表面的黑色吸光内壁
+    [[PLATE.winW, 0.014, 0, winY + PLATE.winH / 2 - 0.005, 0.79],
+     [PLATE.winW, 0.014, 0, winY - PLATE.winH / 2 + 0.005, 0.79],
+     [0.014, PLATE.winH, -PLATE.winW / 2 + 0.005, winY, 0.79],
+     [0.014, PLATE.winH, PLATE.winW / 2 - 0.005, winY, 0.79]].forEach(function (tp) {
+      var t = put(meterGroup, new THREE.BoxGeometry(tp[0], tp[1], 0.15), chBoxMat, tp[2], tp[3], tp[4], false);
+      t.userData.layer = 'internal'; meterGroup.add(t); alwaysWindowMeshes.push(t); xrayHideList.push(t);
+    });
+
+    // 5 位字轮：R=0.46，宽 0.376，末位红轮
+    var drumMatBlack = makeDrumTexture(false), drumMatRed = makeDrumTexture(true);
+    var drumSideGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.376, 72, 1, false);
+    drumSideGeo.rotateZ(Math.PI / 2);
+    var capMat = new THREE.MeshStandardMaterial({ color: '#23262c', roughness: 0.5, metalness: 0.4 });
+    var redCapMat = new THREE.MeshStandardMaterial({ color: '#8f1d22', roughness: 0.5, metalness: 0.2 });
+    var wxs = [-0.80, -0.40, 0, 0.40, 0.80];
+    wheelMeshes = [];
     for (var wi = 0; wi < 5; wi++) {
       var wg = new THREE.Group();
-      wg.position.set(wxs[wi], PLATE.windowY, 0.88 - 0.52);
-      var bodyMat = new THREE.MeshStandardMaterial({ color: wi === 4 ? 0x991b1b : 0x0f172a, roughness: 0.6 });
-      var body = new THREE.Mesh(new THREE.CylinderGeometry(0.505, 0.505, 0.33, 48, 1, false), bodyMat);
-      body.rotation.z = Math.PI / 2;
-      body.userData.layer = 'internal';
-      wg.add(body);
-      for (var d = 0; d < 10; d++) {
-        var th = -d * (Math.PI * 2 / 10);
-        var m = new THREE.Mesh(
-          new THREE.PlaneGeometry(0.31, 0.298),
-          new THREE.MeshBasicMaterial({ map: (wi === 4 ? redTexs[d] : digitTexs[d]), side: THREE.FrontSide })
-        );
-        m.rotation.x = -th;
-        m.position.set(0, 0.522 * Math.sin(th), 0.522 * Math.cos(th));
-        m.userData.layer = 'internal';
-        wg.add(m);
-      }
+      wg.position.set(wxs[wi], winY, 0.26);
+      var sideM = wi === 4 ? drumMatRed : drumMatBlack, cM = wi === 4 ? redCapMat : capMat;
+      var drum = new THREE.Mesh(drumSideGeo, [sideM, cM, cM]);
+      drum.userData.layer = 'internal';
+      wg.add(drum);
       meterGroup.add(wg);
       wheelMeshes.push(wg);
     }
+    // 字轮之间白色分隔环箍与贯穿钢轴
+    [-1.0, -0.6, -0.2, 0.2, 0.6, 1.0].forEach(function (sx) {
+      var ring = put(meterGroup, cylX(0.425, 0.022, 40), MAT.whitePaint, sx, winY, 0.26, false);
+      ring.userData.layer = 'internal'; alwaysWindowMeshes.push(ring); xrayHideList.push(ring);
+    });
+    var shaftX = put(meterGroup, cylX(0.03, 2.28, 20), MAT.chrome, 0, winY, 0.26, false);
+    shaftX.userData.layer = 'internal'; xrayHideList.push(shaftX);
+    // 字轮窗玻璃（很淡的一层高光）
+    var wGlass = new THREE.Mesh(new THREE.PlaneGeometry(PLATE.winW - 0.01, PLATE.winH - 0.01), makeWindowGlass());
+    wGlass.position.set(0, winY, 0.945);
+    wGlass.renderOrder = 4;
+    meterGroup.add(wGlass);
+    markShell(wGlass, 0.01);
 
-    /* ---- 铝盘（水平圆盘，微倾便于观察窗观察；侧面刻度条带 + 顶面红标扇形） ---- */
-    var diskOuter = new THREE.Group();
-    diskOuter.position.set(0, PLATE.diskY, 0.30);
-    diskOuter.rotation.x = 0.32;
-    meterGroup.add(diskOuter);
+    /* ---- 5. 转盘观察窗：枪色金属胶囊框 + 固定红标指针 + 挡光内腔 ---- */
+    var dBezel = put(meterGroup, ringFrameGeo(PLATE.diskWinW + 0.16, PLATE.diskWinH + 0.13, PLATE.diskWinW, PLATE.diskWinH, 0.065, 0.33, 0.27, true), MAT.blueBezel, 0, PLATE.diskY, 0.885, false);
+    markShell(dBezel);
+    // 内腔上下挡光板（黑哑光，衬托铝盘红标）
+    var baffleTop = put(meterGroup, new THREE.BoxGeometry(PLATE.diskWinW, 0.02, 0.45), chBoxMat, 0, PLATE.diskY + PLATE.diskWinH / 2 + 0.015, 0.62, false);
+    var baffleBot = put(meterGroup, new THREE.BoxGeometry(PLATE.diskWinW, 0.02, 0.45), chBoxMat, 0, PLATE.diskY - PLATE.diskWinH / 2 - 0.015, 0.62, false);
+    baffleTop.rotation.x = 0.25; baffleBot.rotation.x = -0.25;
+    [baffleTop, baffleBot].forEach(function (b) { b.userData.layer = 'internal'; meterGroup.add(b); alwaysWindowMeshes.push(b); xrayHideList.push(b); });
 
+    // 固定在窗口下沿内侧的红色三角指示标（铝盘红标每转整数圈正对这里）
+    var idxShape = new THREE.Shape();
+    idxShape.moveTo(-0.06, -0.045); idxShape.lineTo(0.06, -0.045); idxShape.lineTo(0, 0.05); idxShape.closePath();
+    var idxMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(idxShape, { depth: 0.018, bevelEnabled: false }), MAT.redPaint);
+    idxMesh.position.set(0, PLATE.diskY - 0.082, 0.80);
+    idxMesh.userData.layer = 'shell';
+    meterGroup.add(idxMesh);
+    alwaysWindowMeshes.push(idxMesh);
+
+    /* ---- 6. 水平铝盘总成（转子组：铝盘 + 红标 + 钢轴 + 蜗杆 + 计数主动轮） ---- */
     rotorGroup = new THREE.Group();
-    diskOuter.add(rotorGroup);
+    rotorGroup.position.set(0, PLATE.diskY, -0.12);
+    meterGroup.add(rotorGroup);
 
-    var sideTex = makeCanvasTexture(1200, 96, function (ctx, w, h) {
-      ctx.fillStyle = '#cbd5e1'; ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#475569';
-      for (var i = 0; i < 72; i++) ctx.fillRect(i * (w / 72), 0, 5, h);
-      // 醒目宽红标
-      ctx.fillStyle = '#dc2626'; ctx.fillRect(0, 0, 72, h);
-      ctx.fillStyle = '#111827'; ctx.fillRect(72, 0, 10, h);
-    }).tex;
-    sideTex.wrapS = THREE.RepeatWrapping;
-
-    var topTex = makeCanvasTexture(512, 512, function (ctx, w, h) {
-      ctx.fillStyle = '#e2e8f0'; ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2;
-      for (var r = 40; r < 250; r += 26) { ctx.beginPath(); ctx.arc(w / 2, h / 2, r, 0, Math.PI * 2); ctx.stroke(); }
-      // 红色扇形标志
+    var sideTexObj = makeCanvasTexture(2048, 64, function (ctx, w, h) {
+      var g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#f5f7fa'); g.addColorStop(0.35, '#d5dbe2'); g.addColorStop(0.7, '#b6bec8'); g.addColorStop(1, '#eef2f6');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(55,65,81,0.38)';
+      for (var i = 0; i < 180; i++) ctx.fillRect(i * (w / 180), 6, i % 10 === 0 ? 4 : 2, i % 10 === 0 ? 46 : 30);
+      // 红标跨 u=0 接缝两侧绘制，使整数圈时精确居中于正前方
       ctx.fillStyle = '#dc2626';
-      ctx.beginPath(); ctx.moveTo(w / 2, h / 2); ctx.arc(w / 2, h / 2, 252, -0.2, 0.2); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#334155';
-      ctx.beginPath(); ctx.arc(w / 2, h / 2, 24, 0, Math.PI * 2); ctx.fill();
-    }).tex;
+      ctx.fillRect(0, 0, 118, h); ctx.fillRect(w - 118, 0, 118, h);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(122, 0, 14, h); ctx.fillRect(w - 136, 0, 14, h);
+    });
+    sideTexObj.tex.wrapS = THREE.RepeatWrapping;
+    var diskR = 0.86, diskTh = 0.05;
+    var sideMat = new THREE.MeshStandardMaterial({ map: sideTexObj.tex, roughness: 0.27, metalness: 0.78, envMapIntensity: 1.15 });
+    var aluPlain = new THREE.MeshStandardMaterial({ color: '#d7dde4', roughness: 0.25, metalness: 0.88, envMapIntensity: 1.2 });
 
-    var diskMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.80, 0.80, 0.09, 64),
-      [
-        new THREE.MeshStandardMaterial({ map: sideTex, roughness: 0.35, metalness: 0.55 }),
-        new THREE.MeshStandardMaterial({ map: topTex, roughness: 0.35, metalness: 0.6 }),
-        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5, metalness: 0.6 })
-      ]
-    );
-    diskMesh.castShadow = true;
-    diskMesh.userData.layer = 'internal';
+    // 顶面拉丝圆纹理
+    var topTexObj = makeCanvasTexture(1024, 1024, function (ctx, w, h) {
+      ctx.fillStyle = '#dbe1e8'; ctx.fillRect(0, 0, w, h);
+      var seed = 4242;
+      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+      for (var r = 18; r < 515; r += 1.6) {
+        var v = 195 + Math.floor(rnd() * 48);
+        ctx.strokeStyle = 'rgba(' + v + ',' + (v + 3) + ',' + (v + 8) + ',0.32)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(w / 2, h / 2, r, 0, Math.PI * 2); ctx.stroke();
+      }
+      // 一圈校准小刻点
+      ctx.fillStyle = 'rgba(71,85,105,0.45)';
+      for (var k = 0; k < 72; k++) {
+        var a = k * Math.PI * 2 / 72;
+        ctx.beginPath(); ctx.arc(w / 2 + Math.sin(a) * 468, h / 2 + Math.cos(a) * 468, 3.2, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+    var diskGeo = new THREE.CylinderGeometry(diskR, diskR, diskTh, 128, 1, false);
+    var diskMesh = new THREE.Mesh(diskGeo, [
+      sideMat,
+      new THREE.MeshStandardMaterial({ color: '#d2d8e0', roughness: 0.28, metalness: 0.88 }),
+      new THREE.MeshStandardMaterial({ color: '#b9c1cb', roughness: 0.32, metalness: 0.88 })
+    ]);
+    diskMesh.castShadow = false; diskMesh.userData.layer = 'internal';
     rotorGroup.add(diskMesh);
 
-    // 竖直转轴（从铝盘中心向下延伸）
-    var shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.35, 16), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 }));
-    shaft.position.set(0, -0.68, 0);
-    shaft.userData.layer = 'internal';
-    diskOuter.add(shaft);
-
-    // 观察窗内部上下电磁铁极靴（固定不随盘转）
-    var coreMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.65 });
-    var shoeTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.55), coreMat);
-    shoeTop.position.set(0, PLATE.diskY + 0.33, 0.18);
-    shoeTop.userData.layer = 'internal';
-    meterGroup.add(shoeTop);
-    var shoeBot = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.55), coreMat);
-    shoeBot.position.set(0, PLATE.diskY - 0.31, 0.18);
-    shoeBot.userData.layer = 'internal';
-    meterGroup.add(shoeBot);
-
-    /* ---- 内部机构（透视可见）：电压线圈、电流线圈、制动磁钢、减速齿轮组 ---- */
-    var copperMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.72 });
-    function addCoil(cx, cy, cz, w, h, label, ly) {
-      var g = new THREE.Group();
-      g.position.set(cx, cy, cz);
-      // E 形铁芯近似：主铁柱 + 上下轭
-      var c1 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.32, h, w * 0.55), coreMat);
-      g.add(c1);
-      var topY = new THREE.Mesh(new THREE.BoxGeometry(w, h * 0.12, w * 0.6), coreMat);
-      topY.position.y = h * 0.46; g.add(topY);
-      var botY = topY.clone(); botY.position.y = -h * 0.46; g.add(botY);
-      // 铜线圈绕组（叠绕圆环柱）
-      for (var j = 0; j < 7; j++) {
-        var turn = new THREE.Mesh(new THREE.TorusGeometry(w * 0.27, 0.026, 10, 32), copperMat);
-        turn.rotation.x = Math.PI / 2;
-        turn.position.y = -h * 0.28 + j * (h * 0.56 / 6);
-        g.add(turn);
+    // 顶面圆片贴图（CircleGeometry rotateX(-π/2) 后 +Z 在 canvas 正下方）
+    var topCircleGeo = new THREE.CircleGeometry(diskR - 0.004, 128);
+    topCircleGeo.rotateX(-Math.PI / 2);
+    var topFace = new THREE.Mesh(topCircleGeo, new THREE.MeshStandardMaterial({ map: topTexObj.tex, roughness: 0.29, metalness: 0.84, envMapIntensity: 1.1 }));
+    topFace.position.y = diskTh / 2 + 0.0008;
+    topFace.userData.layer = 'internal';
+    rotorGroup.add(topFace);
+    // 顶面红色扇形涂漆 + 白色细标线（哑光漆，不与金属一起反光泛白）
+    var redSector = new THREE.Mesh(sectorXZGeo(diskR - 0.006, 0.43, 32), MAT.redPaint);
+    redSector.position.y = diskTh / 2 + 0.002;
+    redSector.userData.layer = 'internal';
+    rotorGroup.add(redSector);
+    (function addWhiteBand() {
+      var g = sectorRingBandGeo(diskR * 0.25, diskR - 0.006, 0.46, 0.51, 12);
+      var m = new THREE.Mesh(g, MAT.whitePaint);
+      m.position.y = diskTh / 2 + 0.0025;
+      m.userData.layer = 'internal';
+      rotorGroup.add(m);
+    })();
+    function sectorRingBandGeo(r0, r1, a0, a1, seg) {
+      var verts = [], norms = [], idx = [];
+      for (var i = 0; i <= seg; i++) {
+        var a = a0 + (a1 - a0) * (i / seg);
+        verts.push(r0 * Math.sin(a), 0, r0 * Math.cos(a), r1 * Math.sin(a), 0, r1 * Math.cos(a));
+        norms.push(0, 1, 0, 0, 1, 0);
+        if (i < seg) { var b = i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
       }
-      g.traverse(function (o) { if (o.isMesh) o.userData.layer = 'internal'; });
-      meterGroup.add(g);
-      if (label) {
-        var sp = makeTextSprite(label, { fontSize: 34, worldH: 0.34, bg: 'rgba(15,23,42,0.9)', border: 'rgba(251,191,36,0.8)', color: '#fde68a' });
-        sp.position.set(cx + (cx > 0 ? 0.5 : -0.5), ly !== undefined ? ly : cy + h * 0.6, cz + 0.3);
-        sp.userData.layer = 'internal';
-        meterGroup.add(sp);
-        innerLabelSprites.push(sp);
-      }
+      var g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(norms, 3));
+      g.setIndex(idx);
+      return g;
     }
-    addCoil(-0.85, -0.22, -0.2, 0.85, 0.9, '电压线圈（并联 220V）', 0.12);
-    innerLabelSprites[innerLabelSprites.length - 1].position.set(-1.15, 0.42, 0.35);
-    addCoil(0.25, -1.42, -0.12, 1.15, 0.68, '电流线圈（串联火线）', -1.72);
-    innerLabelSprites[innerLabelSprites.length - 1].position.set(0.2, -1.70, 0.45);
 
-    // 永久制动磁钢（马蹄形 + N/S 极标签）
-    var magGroup = new THREE.Group();
-    magGroup.position.set(0.98, PLATE.diskY, -0.05);
-    var magBody = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.11, 14, 24, Math.PI), new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.4, metalness: 0.5 }));
-    magBody.rotation.z = -Math.PI / 2;
-    magGroup.add(magBody);
-    var poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.35 });
-    var p1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 0.24), poleMat); p1.position.set(0.28, 0, 0.24); magGroup.add(p1);
-    var p2 = p1.clone(); p2.position.z = -0.24; magGroup.add(p2);
-    magGroup.traverse(function (o) { if (o.isMesh) o.userData.layer = 'internal'; });
-    meterGroup.add(magGroup);
-    var magLbl = makeTextSprite('制动磁钢（电磁阻尼）', { fontSize: 34, worldH: 0.30, border: 'rgba(248,113,113,0.8)', color: '#fecaca' });
-    magLbl.position.set(1.28, PLATE.diskY - 0.05, 0.42);
-    magLbl.userData.layer = 'internal';
-    meterGroup.add(magLbl); innerLabelSprites.push(magLbl);
+    // 中心铝毂与不锈钢立轴（一直延伸到下方蜗杆与下轴承）
+    put(rotorGroup, latheY([[0, 0.02], [0.13, 0.02], [0.12, 0.07], [0.06, 0.085], [0.03, 0.085]], 40), MAT.chrome, 0, 0, 0, false).userData.layer = 'internal';
+    put(rotorGroup, cylY(0.030, 1.72, 20), MAT.chrome, 0, -0.86, 0, false).userData.layer = 'internal';
+    function cylY(r, h, s) { return new THREE.CylinderGeometry(r, r, h, s || 24); }
 
-    // 减速齿轮组（随铝盘联动旋转）
-    var gearMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.75, roughness: 0.3 });
-    var gearPos = [[0, -1.12, 0.22, 0.17], [0.28, -1.12, 0.22, 0.12], [0.5, -1.12, 0.22, 0.1]];
-    gearPos.forEach(function (gp, gi) {
-      var gg = new THREE.Group();
-      gg.position.set(gp[0], gp[1], gp[2]);
-      var gm = new THREE.Mesh(new THREE.CylinderGeometry(gp[3], gp[3], 0.05, 20), gearMat);
-      gm.rotation.z = Math.PI / 2; gm.position.x = gi * 0.06;
-      // 轴沿 Z，绕 Z 转
-      gm.rotation.set(Math.PI / 2, 0, 0);
-      gg.add(gm);
-      gg.userData.layer = 'internal';
-      meterGroup.add(gg);
-      gearMeshes.push({ group: gg, mesh: gm, ratio: (gi + 1) * 3.5 });
+    // 立轴下方蜗杆（黄铜螺杆芯 + 连续螺旋牙）
+    put(rotorGroup, cylY(0.056, 0.38, 32), MAT.brass, 0, -1.24, 0, false).userData.layer = 'internal';
+    (function addWormThread() {
+      var pts = [], turns = 6, N = turns * 24;
+      for (var i = 0; i <= N; i++) {
+        var t = i / N, a = t * turns * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(a) * 0.068, -1.06 - t * 0.36, Math.sin(a) * 0.068));
+      }
+      var curve = new THREE.CatmullRomCurve3(pts);
+      var m = new THREE.Mesh(new THREE.TubeGeometry(curve, N, 0.013, 8, false), MAT.brassBright);
+      m.userData.layer = 'internal';
+      rotorGroup.add(m);
+    })();
+
+    /* ---- 7. 内部电磁机构与齿轮传动（全部在 xrayGroup 的 meter 局部坐标系内，严格无穿模） ---- */
+    // 下宝石轴承座（在立轴正下方 meter y = -1.96，端钮盒顶 -2.07 上方）
+    put(xrayGroup, latheY([[0, -0.05], [0.13, -0.05], [0.13, 0.02], [0.06, 0.05], [0, 0.05]], 32), MAT.brass, 0, -2.00, -0.12, false).userData.layer = 'internal';
+    put(xrayGroup, new THREE.SphereGeometry(0.03, 16, 12), MAT.jewel, 0, -1.955, -0.12, false).userData.layer = 'internal';
+    // 轴承座支承立桥（连向背板 z=-0.66）
+    put(xrayGroup, rboxGeo(0.12, 0.08, 0.56, 0.02, 0.008), MAT.nickel, 0, -2.03, -0.40, false).userData.layer = 'internal';
+
+    // 电压电磁铁：E 形叠片铁芯位于铝盘上方（极面 y = -0.12，距盘顶 -0.235 气隙 0.115）
+    // 叠片总厚沿 Z 仅约 0.20，保证中心柱截面完全收在线圈骨架内孔中
+    var vCore = makeLaminatedCore(function (s) {
+      s.moveTo(-0.52, 0.28); s.lineTo(0.52, 0.28); s.lineTo(0.52, -0.42); s.lineTo(0.35, -0.42);
+      s.lineTo(0.35, 0.12); s.lineTo(0.09, 0.12); s.lineTo(0.09, -0.42); s.lineTo(-0.09, -0.42);
+      s.lineTo(-0.09, 0.12); s.lineTo(-0.35, 0.12); s.lineTo(-0.35, -0.42); s.lineTo(-0.52, -0.42);
+      s.closePath();
+    }, 0.019, 9, -0.12);
+    vCore.position.set(-0.30, 0.30, 0);
+    xrayGroup.add(vCore);
+    var vCoil = makeWoundCoil(0.145, 0.25, 0.42, 22, false);
+    vCoil.position.set(-0.30, 0.15, -0.12);
+    xrayGroup.add(vCoil);
+    // 线圈铁芯上支架（连接铁芯轭部与背板，说明不是悬空漂浮）
+    put(xrayGroup, rboxGeo(0.62, 0.08, 0.48, 0.02, 0.01), MAT.nickel, -0.30, 0.63, -0.36, false).userData.layer = 'internal';
+
+    // 电压线圈两根引出线：绕到铝盘半径 0.86 以外再下行，绝不切穿旋转铝盘
+    addInsulatedLead(xrayGroup, [[-0.46, 0.04, -0.12], [-0.92, -0.02, -0.34], [-1.24, -0.22, -0.34], [-1.26, -1.5, -0.20], [-1.11, -2.28, 0.24]], '#c62828');
+    addInsulatedLead(xrayGroup, [[-0.14, 0.04, -0.12], [0.45, 0.06, -0.48], [1.02, -0.18, -0.58], [1.04, -1.6, -0.50], [0.37, -2.28, 0.24]], '#b45309');
+
+    // 电流电磁铁：U 形叠片铁芯在铝盘下方偏左，避开中心立轴 x=0
+    var iCore = makeLaminatedCore(function (s) {
+      s.moveTo(-0.44, 0.0); s.lineTo(-0.26, 0.0); s.lineTo(-0.26, -0.58); s.lineTo(0.26, -0.58); s.lineTo(0.26, 0.0);
+      s.lineTo(0.44, 0.0); s.lineTo(0.44, -0.78); s.lineTo(-0.44, -0.78); s.closePath();
+    }, 0.019, 9, -0.12);
+    iCore.position.set(-0.62, -0.39, 0); // 左肢中心 x=-0.97，右肢 x=-0.27（距立轴外壁 0.148）
+    xrayGroup.add(iCore);
+    var iCoil = makeWoundCoil(0.15, 0.26, 0.48, 11, true);
+    iCoil.position.set(-0.97, -0.68, -0.12);
+    xrayGroup.add(iCoil);
+    // U 形铁芯右侧空间校核标签点参考（线圈与右侧磁钢均不碰）
+    // 粗铜汇流排（电流线圈两端连向端子 1、2 内部）
+    addCopperBus(xrayGroup, [[-1.18, -0.52, 0.0], [-1.28, -1.1, 0.06], [-1.11, -2.32, 0.22]]);
+    addCopperBus(xrayGroup, [[-0.80, -0.90, 0.04], [-0.62, -1.55, 0.16], [-0.37, -2.32, 0.22]]);
+
+    // 制动磁钢：红色马蹄形永磁体跨在铝盘右外缘（开口朝 -X，盘沿伸入上下极靴气隙中）
+    var magG = new THREE.Group();
+    magG.position.set(0.98, PLATE.diskY, -0.12);
+    var mShape = new THREE.Shape();
+    mShape.moveTo(-0.18, 0.19); mShape.lineTo(0.24, 0.19); mShape.lineTo(0.24, -0.19); mShape.lineTo(-0.18, -0.19);
+    mShape.lineTo(-0.18, -0.11); mShape.lineTo(0.10, -0.11); mShape.lineTo(0.10, 0.11); mShape.lineTo(-0.18, 0.11); mShape.closePath();
+    var mg = new THREE.ExtrudeGeometry(mShape, { depth: 0.30, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2 });
+    mg.translate(0, 0, -0.15);
+    var magBody = new THREE.Mesh(mg, MAT.magnetRed);
+    magBody.userData.layer = 'internal'; magG.add(magBody);
+    [-1, 1].forEach(function (sgn) {
+      var shoe = new THREE.Mesh(rboxGeo(0.18, 0.05, 0.28, 0.02, 0.008), MAT.satinSteel);
+      shoe.position.set(-0.22, sgn * 0.105, 0);
+      shoe.userData.layer = 'internal'; magG.add(shoe);
+    });
+    put(magG, new THREE.BoxGeometry(0.012, 0.14, 0.20), MAT.brass, 0.252, 0, 0, false).userData.layer = 'internal';
+    put(magG, cylY(0.032, 0.24, 16), MAT.threadBrass, 0.06, 0.30, 0, false).userData.layer = 'internal';
+    xrayGroup.add(magG);
+    // 磁钢背部夹持支架到背板
+    put(xrayGroup, rboxGeo(0.10, 0.10, 0.44, 0.02, 0.01), MAT.nickel, 1.14, PLATE.diskY, -0.44, false).userData.layer = 'internal';
+
+    /* 齿轮减速传动组（蜗杆 → 蜗轮 A → 复合齿轮 B/C → 末级 D；啮合对中心距 = 分度圆半径和，相邻层错开 Z 不干涉） */
+    gearMeshes = [];
+    var zL1 = -0.12, zL2 = -0.035;
+    // 镀镍轮系桥板在轮系后方（z=-0.24，前表面 -0.2225，第一层齿轮背面 -0.1425，留 0.08 轴向间隙）
+    put(xrayGroup, rboxGeo(1.18, 0.78, 0.03, 0.06, 0.008), MAT.nickel, 0.54, -1.42, -0.24, false).userData.layer = 'internal';
+    [[-0.02, -1.78], [1.10, -1.78], [-0.02, -1.06], [1.10, -1.06]].forEach(function (bp) {
+      put(xrayGroup, cylZ(0.028, 0.40, 14), MAT.nickel, bp[0], bp[1], -0.44, false).userData.layer = 'internal';
     });
 
-    // 内部补光（透视时照亮内部细节）
-    innerLight = new THREE.PointLight(0xfff1d6, 0, 5, 1.5);
-    innerLight.position.set(0, 0.2, 1.4);
+    function addCompoundGear(cx, cy, z, pitchR, teeth, ratio, isBrass) {
+      var g = new THREE.Group();
+      g.position.set(cx, cy, z);
+      var m = new THREE.Mesh(gearGeo(pitchR, teeth, 0.036, 0.024), isBrass ? MAT.brass : MAT.satinSteel);
+      m.userData.layer = 'internal';
+      g.add(m);
+      var hub = new THREE.Mesh(cylZ(pitchR * 0.34, 0.05, 24), isBrass ? MAT.bronze : MAT.brass);
+      hub.userData.layer = 'internal'; g.add(hub);
+      xrayGroup.add(g);
+      gearMeshes.push({ group: g, ratio: ratio });
+      return g;
+    }
+    // A：与立轴蜗杆啮合的蜗轮（齿顶内缘 x = 0.26-0.18 = 0.08，恰好吻入蜗杆螺纹外径 0.081）
+    var ax = 0.26, ay = -1.44, pA = 0.17, tA = 28, pB = 0.085, tB = 14;
+    addCompoundGear(ax, ay, zL1, pA, tA, 0.5, true);
+    // B：与 A 在 layer1 啮合的小齿轮
+    var dAB = (pA + pB) * 0.99, angAB = 0.52;
+    var bx = ax + Math.cos(angAB) * dAB, by = ay + Math.sin(angAB) * dAB;
+    addCompoundGear(bx, by, zL1, pB, tB, -0.5 * (tA / tB), false);
+    // C：与 B 同轴固连在 layer2，与 D 在 layer2 啮合
+    var pC = 0.19, tC = 30, pD = 0.08, tD = 13;
+    var dCD = (pC + pD) * 0.99, angCD = -0.25;
+    var dx = bx + Math.cos(angCD) * dCD, dy = by + Math.sin(angCD) * dCD;
+    addCompoundGear(bx, by, zL2, pC, tC, -0.5 * (tA / tB), true);
+    addCompoundGear(dx, dy, zL2, pD, tD, (0.5 * (tA / tB)) * (tC / tD), false);
+    // 三根水平钢轴、铜轴套与红宝石轴承（从桥板 -0.25 伸到轮前 +0.02）
+    [[ax, ay], [bx, by], [dx, dy]].forEach(function (p) {
+      put(xrayGroup, cylZ(0.02, 0.27, 16), MAT.chrome, p[0], p[1], -0.115, false).userData.layer = 'internal';
+      var jw = put(xrayGroup, new THREE.SphereGeometry(0.024, 14, 10), MAT.jewel, p[0], p[1], 0.026, false);
+      jw.userData.layer = 'internal';
+      put(xrayGroup, cylZ(0.032, 0.02, 18), MAT.brass, p[0], p[1], 0.014, false).userData.layer = 'internal';
+    });
+
+    // 立轴底部水平止逆棘轮 + 弹簧卡爪
+    var ratchet = new THREE.Group();
+    ratchet.position.set(0, -1.58, 0); // 相对 rotorGroup：meter y = -0.26 - 1.58 = -1.84
+    var ratMesh = new THREE.Mesh(gearGeo(0.12, 20, 0.028, 0.03), MAT.satinSteel);
+    ratMesh.rotation.x = Math.PI / 2;
+    ratMesh.userData.layer = 'internal';
+    ratchet.add(ratMesh);
+    rotorGroup.add(ratchet);
+    (function makePawl() {
+      var pg = new THREE.Group();
+      pg.position.set(0.22, -1.84, -0.12);
+      var arm = new THREE.Mesh(rboxGeo(0.16, 0.026, 0.028, 0.01, 0.004), MAT.satinSteel);
+      arm.position.set(-0.06, 0, 0);
+      arm.rotation.z = 0.32;
+      arm.userData.layer = 'internal';
+      pg.add(arm);
+      put(pg, cylZ(0.026, 0.05, 16), MAT.brass, 0, 0, 0, false).userData.layer = 'internal';
+      xrayGroup.add(pg);
+      ratchetPawl = pg;
+    })();
+
+    // 透视时照亮机芯的补光
+    innerLight = new THREE.PointLight(0xfff3de, 2.2, 6.5, 1.4);
+    innerLight.position.set(0.2, 0.2, 1.35);
     meterGroup.add(innerLight);
 
-    /* ---- 端钮盒与 4 个接线柱 ---- */
-    var boxMesh = new THREE.Mesh(new THREE.BoxGeometry(3.24, 0.75, 1.58), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.4 }));
-    boxMesh.position.set(0, -2.51, 0.0);
-    boxMesh.castShadow = true; boxMesh.receiveShadow = true;
-    meterGroup.add(markShell(boxMesh));
+    /* ---- 8. 透明聚碳酸酯表罩 + 橡胶密封圈 + 4 颗外壳螺钉 + 铅封 ---- */
+    var skirtG = new THREE.ExtrudeGeometry((function () {
+      var s = new THREE.Shape();
+      rrShapePath(s, 0, 0, 3.20, 4.48, 0.24);
+      var h = new THREE.Path();
+      rrShapePath(h, 0, 0, 3.06, 4.34, 0.18);
+      s.holes.push(h);
+      return s;
+    })(), { depth: 1.92, bevelEnabled: false, curveSegments: 32 });
+    skirtG.translate(0, 0, -0.96);
+    var coverGlassMat = makeClearCoverGlass();
+    var skirt = new THREE.Mesh(skirtG, coverGlassMat);
+    skirt.position.set(0, 0.06, -0.02); // z 从 -0.98 到 +0.94? 让前表面落在 z=+1.02
+    skirt.position.z = 0.06; // depth 1.92 中心在 0.06 → z ∈ [-0.90, +1.02]
+    skirt.castShadow = false; skirt.renderOrder = 5;
+    meterGroup.add(skirt);
+    markShell(skirt, 0.02);
 
-    buildTerminalBlock();
+    var frontGlassG = new THREE.ExtrudeGeometry((function () {
+      var s = new THREE.Shape(); rrShapePath(s, 0, 0, 3.18, 4.46, 0.23); return s;
+    })(), { depth: 0.045, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 3, curveSegments: 32 });
+    frontGlassG.translate(0, 0, -0.0225);
+    var frontGlass = new THREE.Mesh(frontGlassG, coverGlassMat);
+    frontGlass.position.set(0, 0.06, 1.025);
+    frontGlass.castShadow = false; frontGlass.renderOrder = 6;
+    meterGroup.add(frontGlass);
+    markShell(frontGlass, 0.02);
 
-    var brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a24c, roughness: 0.26, metalness: 0.88 });
-    var tXs = { t1: -1.08, t2: -0.36, t3: 0.36, t4: 1.08 };
-    Object.keys(tXs).forEach(function (tid) {
-      var x = tXs[tid];
-      var tg = new THREE.Group();
-      tg.position.set(x, -2.52, 0.79);
-      // 绝缘底座
-      var ins = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.08, 24), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 }));
-      ins.rotation.x = Math.PI / 2; ins.position.z = 0.04; tg.add(ins);
-      // 铜接线螺杆（拾取目标）
-      var stud = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.38, 24), brassMat);
-      stud.rotation.x = Math.PI / 2; stud.position.z = 0.22;
-      stud.userData.termId = tid; stud.userData.layer = 'terminal';
-      tg.add(stud);
-      termMeshes.push(stud);
-      // 六角螺母
-      var nut = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.09, 6), brassMat);
-      nut.rotation.x = Math.PI / 2; nut.position.z = 0.16;
-      nut.userData.termId = tid; nut.userData.layer = 'terminal';
-      tg.add(nut); termMeshes.push(nut);
-      // 垫片
-      var washer = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.025, 24), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.2 }));
-      washer.rotation.x = Math.PI / 2; washer.position.z = 0.23; tg.add(washer);
-      // 透明拾取代理圆柱（半径 0.26，手机触控或斜俯视点击都容易命中，肉眼完全不可见）
-      addHitProxy(tg, tid, 0, 0, 0.23, 0.26, 0.62);
-      // 接线锚点
-      var anchor = new THREE.Object3D();
-      anchor.position.set(0, 0, 0.43);
-      tg.add(anchor);
-      termAnchors[tid] = anchor;
-      meterGroup.add(tg);
+    // 表罩前缘白色/银色注塑密封压条框（让透明罩边缘有实体结构，不飘）
+    var gasketFrame = put(meterGroup, ringFrameGeo(3.24, 4.52, 3.08, 4.36, 0.09, 0.26, 0.19), MAT.gasket, 0, 0.06, -0.86, true);
+    markShell(gasketFrame);
+    var frontLip = put(meterGroup, ringFrameGeo(3.22, 4.50, 3.08, 4.36, 0.045, 0.25, 0.19), MAT.casePaint, 0, 0.06, 1.035, false);
+    markShell(frontLip);
+    [[-1, 1], [1, 1], [-1, -1], [1, -1]].forEach(function (s4) {
+      var sc = screwMesh(0.048);
+      sc.position.set(s4[0] * 1.575, 0.06 + s4[1] * 2.215, 1.065);
+      meterGroup.add(sc); markShell(sc);
+    });
 
-      // 端子编号牌（悬在接线柱正上方、机身下沿前的空隙里，永远清晰）
-      var numSp = makeTextSprite(tid.slice(1), { fontSize: 60, worldH: 0.24, bg: 'rgba(15,23,42,0.95)', border: tid === 't1' || tid === 't2' ? '#ef4444' : '#38bdf8' });
-      numSp.position.set(x, -2.30, 1.22);
-      meterGroup.add(numSp);
+    // 铅封（椭圆形铅封豆 + 封铅细钢丝环）挂在左下角外壳螺钉旁
+    (function addLeadSeal() {
+      var sealG = new THREE.Group();
+      sealG.position.set(-1.575, 0.06 - 2.215 - 0.17, 1.07);
+      var body = new THREE.Mesh(cylZ(0.075, 0.045, 24), MAT.satinSteel);
+      body.scale.set(1.25, 0.85, 1);
+      body.userData.layer = 'shell';
+      sealG.add(body);
+      var wireCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.08, 0), new THREE.Vector3(-0.03, 0.16, -0.01), new THREE.Vector3(0.02, 0.22, -0.02), new THREE.Vector3(0.0, 0.19, -0.02)
+      ]);
+      var wm = new THREE.Mesh(new THREE.TubeGeometry(wireCurve, 24, 0.007, 6, false), MAT.satinSteel);
+      wm.userData.layer = 'shell'; sealG.add(wm);
+      meterGroup.add(sealG);
+      markShell(body, 0.1);
+    })();
 
-      // 功能标签（可开关，短文案避免相邻重叠）
-      var labelTxt = { t1: '火线进', t2: '火线出', t3: '零线进', t4: '零线出' }[tid];
-      var lbl = makeTextSprite(labelTxt, { fontSize: 36, worldH: 0.21, bg: 'rgba(2,6,23,0.88)', border: tid === 't1' || tid === 't2' ? 'rgba(239,68,68,0.85)' : 'rgba(59,130,246,0.85)', color: tid === 't1' || tid === 't2' ? '#fecaca' : '#bfdbfe' });
-      lbl.position.set(x, -2.06, 1.12);
-      meterGroup.add(lbl);
-      termLabelSprites[tid] = lbl;
+    /* ---- 9. 端钮盒（胶木绝缘壳 + 绝缘隔板 + 4 组黄铜接线柱 + 翻开式接线盖） ---- */
+    buildTerminalBox();
+  }
+
+  var alwaysWindowMeshes = [];
+
+  function addInsulatedLead(parent, ptsArr, hex) {
+    var pts = ptsArr.map(function (p) { return new THREE.Vector3(p[0], p[1], p[2]); });
+    var curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+    var m = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.016, 8, false), new THREE.MeshStandardMaterial({ color: hex, roughness: 0.45, metalness: 0.05 }));
+    m.userData.layer = 'internal'; m.castShadow = false;
+    parent.add(m);
+    return m;
+  }
+  function addCopperBus(parent, ptsArr) {
+    var pts = ptsArr.map(function (p) { return new THREE.Vector3(p[0], p[1], p[2]); });
+    var curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+    var m = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, 0.022, 6, false), MAT.copperFlat);
+    m.userData.layer = 'internal'; m.castShadow = false;
+    parent.add(m);
+    return m;
+  }
+  function makeWindowGlass() {
+    return new THREE.MeshStandardMaterial({
+      color: '#ffffff', metalness: 0.05, roughness: 0.04, transparent: true, opacity: 0.045,
+      envMap: GLASS_ENV, envMapIntensity: 1.4, depthWrite: false
     });
   }
 
-  var proxyMat = null;
-  function addHitProxy(parentGroup, tid, x, y, z, radius, len) {
-    if (!proxyMat) proxyMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-    var p = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 12), proxyMat);
-    p.rotation.x = Math.PI / 2;
-    p.position.set(x, y, z);
-    p.userData.termId = tid;
-    p.userData.layer = 'proxy';
-    parentGroup.add(p);
-    termMeshes.push(p);
+  /* ---------------- 端钮盒与翻开的端钮盖 ---------------- */
+  function buildTerminalBox() {
+    // 主体胶木端钮盒（xray shell 层）
+    var body = put(meterGroup, rboxGeo(3.14, 0.86, 1.62, 0.11, 0.03), MAT.bakelite, 0, -2.50, -0.02, true);
+    markShell(body);
+
+    // 底部橡胶机脚（落在实验台 y=0 上：meterY 2.96 + local -2.93 - 0.03 ≈ 0）
+    [[-1.22, -0.58], [1.22, -0.58], [-1.22, 0.56], [1.22, 0.56]].forEach(function (fp) {
+      put(meterGroup, new THREE.CylinderGeometry(0.14, 0.16, 0.06, 24), MAT.rubber, fp[0], -2.96, fp[1], false).userData.layer = 'internal';
+    });
+
+    // 倾斜 12.6° 的接线端面（端子微微朝上迎向学生，便于观察与点击）
+    var faceG = new THREE.Group();
+    faceG.position.set(0, -2.48, 0.80);
+    faceG.rotation.x = -0.22;
+    meterGroup.add(faceG);
+
+    // 端面面板贴图：胶木底 + 印模编号 1 2 3 4 + 红蓝 L/N 符号（编号不再用悬浮 Sprite）
+    var faceTexObj = makeCanvasTexture(1400, 420, function (ctx, w, h) {
+      ctx.fillStyle = '#2a2724'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 4;
+      roundRectPath(ctx, 8, 8, w - 16, h - 16, 22); ctx.stroke();
+      var xs = [178.5, 526.2, 873.8, 1221.5];
+      var Lcol = '#fca5a5', Ncol = '#93c5fd';
+      xs.forEach(function (x, i) {
+        var isL = i < 2;
+        ctx.fillStyle = isL ? Lcol : Ncol;
+        ctx.font = 'bold 34px "Arial", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(isL ? 'L' : 'N', x, 66);
+        // 编号圆白底徽章（像注塑铭牌标牌）
+        ctx.fillStyle = '#efece4';
+        ctx.beginPath(); ctx.arc(x, 118, 40, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#111827'; ctx.lineWidth = 5; ctx.stroke();
+        ctx.fillStyle = '#111827'; ctx.font = 'bold 50px "Arial", sans-serif';
+        ctx.fillText(String(i + 1), x, 122);
+        ctx.fillStyle = isL ? Lcol : Ncol;
+        ctx.font = 'bold 28px "PingFang SC", sans-serif';
+        ctx.fillText(i === 0 ? '火线进' : i === 1 ? '火线出' : i === 2 ? '零线进' : '零线出', x, 372);
+      });
+    });
+    var facePlate = new THREE.Mesh(new THREE.PlaneGeometry(2.98, 0.90), new THREE.MeshStandardMaterial({ map: faceTexObj.tex, roughness: 0.42, metalness: 0.08 }));
+    facePlate.position.set(0, 0, 0.012);
+    facePlate.receiveShadow = true;
+    faceG.add(facePlate);
+
+    // 绝缘隔板（5 条竖向胶木棱把 4 个端子位隔开，防相间短路）
+    [-1.37, -0.37, 0.37, 1.37].forEach(function (bx, i) {
+      if (i === 0 || i === 3) {
+        var edgeRib = put(faceG, rboxGeo(0.055, 0.78, 0.16, 0.02, 0.01), MAT.bakelite, bx < 0 ? -1.45 : 1.45, -0.02, 0.07, false);
+      }
+    });
+    [-0.74, 0, 0.74].forEach(function (bx) {
+      put(faceG, rboxGeo(0.05, 0.58, 0.18, 0.02, 0.008), MAT.bakelite, bx, -0.04, 0.09, false);
+    });
+
+    var tXs = { t1: -1.11, t2: -0.37, t3: 0.37, t4: 1.11 };
+    Object.keys(tXs).forEach(function (tid) {
+      var tg = new THREE.Group();
+      tg.position.set(tXs[tid], -0.06, 0.03);
+      faceG.add(tg);
+
+      // 内嵌铜接线座块（埋在端面凹槽里的矩形黄铜块）
+      put(tg, rboxGeo(0.30, 0.20, 0.05, 0.03, 0.008), MAT.brass, 0, 0, 0.02, false).userData.layer = 'terminal';
+      // 绝缘垫圈 + 下弹簧垫圈
+      put(tg, cylZ(0.15, 0.022, 32), MAT.nickel, 0, 0, 0.055, false);
+      // 螺纹铜螺杆
+      var stud = put(tg, cylZ(0.078, 0.34, 28), MAT.threadBrass, 0, 0, 0.19, true);
+      stud.userData.termId = tid; stud.userData.layer = 'terminal';
+      termMeshes.push(stud);
+      // 下六角螺母（压紧导线处）+ 上六角螺母
+      var nut1 = put(tg, new THREE.CylinderGeometry(0.132, 0.132, 0.055, 6).rotateX(Math.PI / 2), MAT.brassBright, 0, 0, 0.115, false);
+      nut1.userData.termId = tid; termMeshes.push(nut1);
+      var nut2 = put(tg, new THREE.CylinderGeometry(0.132, 0.132, 0.06, 6).rotateX(Math.PI / 2), MAT.brassBright, 0, 0, 0.24, true);
+      nut2.userData.termId = tid; nut2.userData.layer = 'terminal'; termMeshes.push(nut2);
+      // 顶部十字槽铜螺钉帽
+      var capScrew = new THREE.Mesh(cylZ(0.105, 0.045, 28), [MAT.brass, MAT.brassScrewTop, MAT.brass]);
+      capScrew.position.set(0, 0, 0.30);
+      capScrew.userData.termId = tid; capScrew.userData.layer = 'terminal';
+      tg.add(capScrew); termMeshes.push(capScrew);
+
+      // 透明拾取代理（半径 0.28，保证任意角度和触控都容易命中）
+      addHitProxy(tg, tid, 0, 0, 0.19, 0.27, 0.56);
+
+      // 接线锚点（铜鼻子贴合位置）
+      var anchor = new THREE.Object3D();
+      anchor.position.set(0, 0, 0.175);
+      tg.add(anchor);
+      termAnchors[tid] = anchor;
+    });
+
+    // 真实接线图端钮盖：教学中卸下螺钉后取下，立在电源箱与电表之间的台面上（内侧面朝学生）
+    (function buildDetachedCover() {
+      var stand = new THREE.Group();
+      stand.position.set(-2.43, 0, 1.08);
+      stand.rotation.y = 0.10;
+      scene.add(stand);
+
+      var tilt = new THREE.Group();
+      tilt.position.set(0, 0.45, 0);
+      tilt.rotation.x = -0.19; // 微微向后仰 11°，内表面法线朝向斜前方镜头
+      stand.add(tilt);
+
+      var lidBody = new THREE.Mesh(rboxGeo(1.68, 0.88, 0.055, 0.06, 0.012), MAT.bakelite);
+      lidBody.castShadow = true; lidBody.receiveShadow = true;
+      tilt.add(lidBody);
+      markShell(lidBody, 0.12);
+
+      // 底部两颗防滑橡胶垫与背后简易支撑脚（不让盖板悬空）
+      [-0.66, 0.66].forEach(function (fx) {
+        var foot = new THREE.Mesh(rboxGeo(0.16, 0.04, 0.18, 0.02, 0.008), MAT.rubber);
+        foot.position.set(fx, 0.02, 0.0); stand.add(foot);
+        var prop = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.05), MAT.bakelite);
+        prop.position.set(fx, 0.21, -0.16); prop.rotation.x = -0.42; stand.add(prop);
+      });
+
+      var diagramTex = makeCanvasTexture(1344, 704, function (ctx, w, h) {
+        ctx.fillStyle = '#f5f2e9'; ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 8; ctx.strokeRect(12, 12, w - 24, h - 24);
+        ctx.fillStyle = '#0f172a'; ctx.font = 'bold 54px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('端钮接线图　1、3 进 · 2、4 出', w / 2, 82);
+        ctx.fillStyle = '#b91c1c'; ctx.font = 'bold 28px "PingFang SC", sans-serif';
+        ctx.fillText('火线进电流线圈（1→2），零线 3 进 4 出', w / 2, 128);
+
+        var xs = [180, 490, 860, 1170], yTop = 262, yBot = 470;
+        var tags = [['L 火线进', '#dc2626'], ['去负载 L′', '#dc2626'], ['N 零线进', '#1d4ed8'], ['去负载 N′', '#1d4ed8']];
+        tags.forEach(function (tg2, i) {
+          ctx.fillStyle = tg2[1]; ctx.font = 'bold 32px "PingFang SC", sans-serif';
+          ctx.fillText(tg2[0], xs[i], 186);
+        });
+
+        // 1—2 电流线圈（粗黑连线 + 5 匝线圈弧）
+        ctx.strokeStyle = '#111827'; ctx.lineWidth = 11; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(xs[0], yTop); ctx.lineTo(252, yTop); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(418, yTop); ctx.lineTo(xs[1], yTop); ctx.stroke();
+        for (var c = 0; c < 5; c++) {
+          ctx.beginPath(); ctx.arc(270 + c * 31, yTop, 15, Math.PI, 0, false); ctx.stroke();
+        }
+        // 3—4 零线直通粗线
+        ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 10;
+        ctx.beginPath(); ctx.moveTo(xs[2], yTop); ctx.lineTo(xs[3], yTop); ctx.stroke();
+        // 1—3 电压线圈并联支路（向下绕行）
+        ctx.strokeStyle = '#111827'; ctx.lineWidth = 7;
+        ctx.beginPath(); ctx.moveTo(xs[0], yTop); ctx.lineTo(xs[0], yBot); ctx.lineTo(560, yBot); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(760, yBot); ctx.lineTo(xs[2], yBot); ctx.lineTo(xs[2], yTop); ctx.stroke();
+        ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 6;
+        roundRectPath(ctx, 560, yBot - 36, 200, 72, 10); ctx.stroke();
+        ctx.fillStyle = '#1d4ed8';
+        for (var k = 0; k < 7; k++) { ctx.fillRect(576 + k * 25, yBot - 28, 5, 56); }
+
+        // 大字编号圆圈（置顶画不被连线穿）
+        xs.forEach(function (x, i) {
+          ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#111827'; ctx.lineWidth = 8;
+          ctx.beginPath(); ctx.arc(x, yTop, 52, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#111827'; ctx.font = 'bold 62px "Arial", sans-serif';
+          ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), x, yTop + 4);
+          ctx.textBaseline = 'alphabetic';
+        });
+        ctx.fillStyle = '#0f172a'; ctx.font = 'bold 34px "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('电流线圈（串）', 340, yTop - 78);
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fillText('电压线圈（并）', 660, yBot - 56);
+
+        ctx.fillStyle = '#b91c1c'; ctx.font = 'bold 30px "PingFang SC", sans-serif';
+        ctx.fillText('⚠ 断电接线 · 先查后送电', w / 2, 652);
+      });
+      var dgMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 0.80), new THREE.MeshStandardMaterial({
+        map: diagramTex.tex, roughness: 0.52, metalness: 0.03
+      }));
+      dgMesh.position.set(0, 0, 0.030);
+      dgMesh.userData.action = 'cover';
+      tilt.add(dgMesh);
+      termMeshes.push(dgMesh);
+      var lidHit = lidBody;
+      lidHit.userData.action = 'cover';
+      termMeshes.push(lidHit);
+      // 提示角标：上方 tiny 橙色三角指示可点击放大
+    })();
   }
 
-  var extTermGroups = [];
-  function buildSourceAndLoad() {
-    // 左侧：220V 交流电源盒 + 可点击总闸刀开关
-    var srcGroup = new THREE.Group();
-    srcGroup.position.set(-4.55, 0, 0.15);
-    scene.add(srcGroup);
-
-    var boxMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.45, metalness: 0.35 });
-    var box = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.55, 1.55), boxMat);
-    box.position.set(0, 1.275, 0); box.castShadow = true; box.receiveShadow = true;
-    srcGroup.add(box);
-    var trim = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 1.65), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 }));
-    trim.position.set(0, 0.06, 0); srcGroup.add(trim);
-
-    var headSp = makeTextSprite('220V 交流电源', { fontSize: 40, worldH: 0.36, border: 'rgba(56,189,248,0.8)' });
-    headSp.position.set(0, 2.86, 0.45); srcGroup.add(headSp);
-
-    // 闸刀开关（点击区域 userData.action='switch'）
-    var swBase = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.82, 0.1), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.6 }));
-    swBase.position.set(0, 1.62, 0.79); srcGroup.add(swBase);
-    var piv = new THREE.Group();
-    piv.position.set(0, 1.36, 0.88);
-    var lever = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.08), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 }));
-    lever.position.set(0, 0.28, 0.06);
-    lever.userData.action = 'switch';
-    piv.add(lever);
-    var knob = new THREE.Mesh(new THREE.SphereGeometry(0.12, 18, 18), new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.35 }));
-    knob.position.set(0, 0.6, 0.08); knob.userData.action = 'switch';
-    piv.add(knob);
-    srcGroup.add(piv);
-    switchLever = piv;
-    termMeshes.push(lever); termMeshes.push(knob);
-
-    var swLbl = makeTextSprite('点击闸刀合/断总闸', { fontSize: 30, worldH: 0.24 });
-    swLbl.position.set(0, 2.13, 0.95); srcGroup.add(swLbl);
-
-    switchLampMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-    var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 16), switchLampMat);
-    lamp.position.set(0.75, 2.08, 0.83); srcGroup.add(lamp);
-
-    addExtTerminal(srcGroup, 'srcL', -0.56, 0.52, 0.78, 0xdc2626, '火线 L', '#fecaca', '#ef4444');
-    addExtTerminal(srcGroup, 'srcN', 0.56, 0.52, 0.78, 0x2563eb, '零线 N', '#bfdbfe', '#3b82f6');
-
-    // 右侧：用电器负载演示盒
-    var ldGroup = new THREE.Group();
-    ldGroup.position.set(4.55, 0, 0.15);
-    scene.add(ldGroup);
-
-    var lbox = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.85, 1.55), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.3 }));
-    lbox.position.set(0, 1.425, 0); lbox.castShadow = true; lbox.receiveShadow = true;
-    ldGroup.add(lbox);
-
-    var lhead = makeTextSprite('模拟家庭负载回路', { fontSize: 38, worldH: 0.35, border: 'rgba(52,211,153,0.8)', color: '#a7f3d0' });
-    lhead.position.set(0, 3.16, 0.45); ldGroup.add(lhead);
-
-    // 负载状态屏（Canvas 动态显示运行功率与发光条）
-    var lt = makeCanvasTexture(512, 320, function (ctx, w, h) { ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, w, h); });
-    loadPanelTex = lt;
-    var lscreen = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 1.16), new THREE.MeshBasicMaterial({ map: lt.tex }));
-    lscreen.position.set(0, 1.95, 0.79); ldGroup.add(lscreen);
-
-    // 灯泡指示（发光强度随负载功率与电压变化）
-    loadLampMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf59e0b, emissiveIntensity: 0, roughness: 0.2 });
-    var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 24, 24), loadLampMat);
-    bulb.position.set(-0.72, 1.06, 0.82); ldGroup.add(bulb);
-
-    addExtTerminal(ldGroup, 'ldL', -0.56, 0.45, 0.78, 0xea580c, '负载 L′', '#fed7aa', '#f97316');
-    addExtTerminal(ldGroup, 'ldN', 0.56, 0.45, 0.78, 0x2563eb, '负载 N′', '#bfdbfe', '#3b82f6');
-  }
-
-  function addExtTerminal(parentGroup, id, x, y, z, colorHex, labelTxt, labelColor, borderColor) {
+  /* =====================================================================
+   * 左侧交流电源配电箱与右侧模拟家庭负载箱（真实实验室仪器形制）
+   * ===================================================================== */
+  function addBindingPost(parentGroup, id, x, y, z, capMat, labelOnFace) {
     var g = new THREE.Group();
     g.position.set(x, y, z);
-    var mat = new THREE.MeshStandardMaterial({ color: colorHex, metalness: 0.65, roughness: 0.3 });
-    var stud = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.36, 24), mat);
-    stud.rotation.x = Math.PI / 2; stud.position.z = 0.2;
-    stud.userData.termId = id; stud.userData.layer = 'terminal';
-    g.add(stud); termMeshes.push(stud);
-    var nut = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.1, 6), new THREE.MeshStandardMaterial({ color: 0xe2c07a, metalness: 0.85, roughness: 0.25 }));
-    nut.rotation.x = Math.PI / 2; nut.position.z = 0.16; nut.userData.termId = id; nut.userData.layer = 'terminal';
-    g.add(nut); termMeshes.push(nut);
-    addHitProxy(g, id, 0, 0, 0.21, 0.27, 0.64);
-    var anchor = new THREE.Object3D(); anchor.position.set(0, 0, 0.4); g.add(anchor);
-    termAnchors[id] = anchor;
     parentGroup.add(g);
-    var lbl = makeTextSprite(labelTxt, { fontSize: 34, worldH: 0.25, color: labelColor, border: borderColor });
-    lbl.position.set(x, y - 0.38, z + 0.35);
-    parentGroup.add(lbl);
+
+    // 面板绝缘垫圈 + 六角固定螺母
+    put(g, cylZ(0.15, 0.03, 28), MAT.rubber, 0, 0, 0.015, false);
+    var panelNut = put(g, new THREE.CylinderGeometry(0.13, 0.13, 0.05, 6).rotateX(Math.PI / 2), MAT.nickel, 0, 0, 0.055, false);
+    panelNut.userData.termId = id; termMeshes.push(panelNut);
+    // 镀金黄铜螺杆（带螺纹凹凸）
+    var stud = put(g, cylZ(0.062, 0.30, 24), MAT.threadBrass, 0, 0, 0.18, true);
+    stud.userData.termId = id; stud.userData.layer = 'terminal'; termMeshes.push(stud);
+    // 彩色滚花旋钮帽（接线夹持处）
+    var cap = put(g, knurledCapGeo(), capMat, 0, 0, 0.08, true);
+    cap.userData.termId = id; cap.userData.layer = 'terminal'; termMeshes.push(cap);
+    // 帽顶金属插孔圈
+    put(g, new THREE.TorusGeometry(0.033, 0.009, 10, 24).rotateX(Math.PI / 2), MAT.brassBright, 0, 0, 0.309, false);
+    addHitProxy(g, id, 0, 0, 0.20, 0.25, 0.56);
+
+    var anchor = new THREE.Object3D();
+    anchor.position.set(0, 0, 0.31); // 香蕉插头从滚花帽前端插接面引出
+    g.add(anchor);
+    termAnchors[id] = anchor;
+    return g;
   }
 
-  // 选中接线柱的 3D 光环
-  var selRing = null;
+  function addExtTermLabelDecal(parentGroup, x, y, z, title, sub, accent) {
+    var t = makeCanvasTexture(360, 160, function (ctx, w, h) {
+      ctx.fillStyle = 'rgba(240,236,224,0.95)';
+      roundRectPath(ctx, 4, 4, w - 8, h - 8, 14); ctx.fill();
+      ctx.strokeStyle = '#334155'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.fillStyle = accent; ctx.font = 'bold 62px "Arial", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(title, w / 2, 58);
+      ctx.fillStyle = '#1f2937'; ctx.font = 'bold 34px "PingFang SC", sans-serif';
+      ctx.fillText(sub, w / 2, 122);
+    });
+    var m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.28), new THREE.MeshStandardMaterial({ map: t.tex, roughness: 0.55, metalness: 0.02 }));
+    m.position.set(x, y, z);
+    parentGroup.add(m);
+  }
+
+  function buildSourceAndLoad() {
+    /* ---------- 左：实验室交流电源配电箱（米灰喷塑钢板 + 深灰铝面板 + 闸刀开关） ---------- */
+    var srcGroup = new THREE.Group();
+    srcGroup.position.set(-4.35, 0, 0.10);
+    scene.add(srcGroup);
+
+    put(srcGroup, rboxGeo(2.10, 0.15, 1.62, 0.05, 0.02), MAT.plinthDark, 0, 0.075, 0, true);
+    [[-0.86, -0.62], [0.86, -0.62], [-0.86, 0.62], [0.86, 0.62]].forEach(function (fp) {
+      put(srcGroup, new THREE.CylinderGeometry(0.09, 0.1, 0.03, 16), MAT.rubber, fp[0], 0.015, fp[1], false);
+    });
+    put(srcGroup, rboxGeo(2.02, 2.52, 1.52, 0.14, 0.04), MAT.panelCream, 0, 1.41, 0, true);
+    // 顶部散热百叶槽
+    for (var v = 0; v < 7; v++) {
+      put(srcGroup, new THREE.BoxGeometry(1.2, 0.008, 0.05), MAT.rubber, 0, 2.675, -0.48 + v * 0.13, false);
+    }
+    // 正面深灰拉丝铝面板 + 丝印文字（直接画在一张高清贴图上，干净利落）
+    var srcFace = makeCanvasTexture(640, 820, function (ctx, w, h) {
+      var g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#343b44'); g.addColorStop(1, '#262c34');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#596370'; ctx.lineWidth = 4; roundRectPath(ctx, 12, 12, w - 24, h - 24, 18); ctx.stroke();
+      ctx.fillStyle = '#f1f5f9'; ctx.font = 'bold 40px "PingFang SC", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('交流电源配电箱', w / 2, 74);
+      ctx.fillStyle = '#94a3b8'; ctx.font = '600 26px "Arial", sans-serif';
+      ctx.fillText('AC 220 V  ·  50 Hz  ·  ~', w / 2, 122);
+      ctx.fillStyle = '#fcd34d'; ctx.font = 'bold 23px "PingFang SC", sans-serif';
+      ctx.fillText('⚡ 点击红色手柄：合闸 / 分闸', w / 2, 512);
+      ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 24px "PingFang SC", sans-serif';
+      ctx.fillText('输出端子（点击接线）', w / 2, 572);
+    });
+    put(srcGroup, new THREE.PlaneGeometry(1.82, 2.32), new THREE.MeshStandardMaterial({ map: srcFace.tex, roughness: 0.42, metalness: 0.42 }), 0, 1.43, 0.766, false);
+    [[-0.82, 2.5], [0.82, 2.5], [-0.82, 0.36], [0.82, 0.36]].forEach(function (sp) {
+      var sc = screwMesh(0.036); sc.position.set(sp[0], sp[1], 0.775); srcGroup.add(sc);
+    });
+
+    // 闸刀开关（白色电瓷底板 + 黄铜铰链座与双夹片 + 黄铜刀闸片 + 红胶木手柄）
+    var kb = put(srcGroup, rboxGeo(1.22, 0.86, 0.07, 0.06, 0.014), MAT.whitePaint, 0, 1.66, 0.80, true);
+    kb.userData.action = 'switch'; termMeshes.push(kb);
+    put(srcGroup, new THREE.BoxGeometry(0.34, 0.16, 0.09), MAT.brass, 0, 1.38, 0.88, false);
+    put(srcGroup, new THREE.BoxGeometry(0.34, 0.13, 0.08), MAT.brass, 0, 1.98, 0.88, false); // 上夹座底座
+    // 上夹口两片夹指（中间留缝让刀闸片插入其中而不穿模）
+    [-0.035, 0.035].forEach(function (dz) {
+      put(srcGroup, new THREE.BoxGeometry(0.22, 0.14, 0.026), MAT.brassBright, 0, 1.98, 0.96 + dz, false);
+    });
+    // 铰链销轴
+    put(srcGroup, cylX(0.038, 0.48, 20), MAT.brassBright, 0, 1.39, 0.96, false);
+
+    var piv = new THREE.Group();
+    piv.position.set(0, 1.39, 0.96);
+    srcGroup.add(piv);
+    var blade = put(piv, new THREE.BoxGeometry(0.12, 0.62, 0.022), MAT.brassBright, 0, 0.31, 0, true);
+    blade.userData.action = 'switch'; termMeshes.push(blade);
+    var handle = put(piv, latheY([[0, -0.09], [0.11, -0.07], [0.12, 0.07], [0, 0.09]], 32), MAT.redCap, 0, 0.68, 0.06, true);
+    handle.rotation.x = Math.PI / 2;
+    handle.userData.action = 'switch'; termMeshes.push(handle);
+    // 手柄连接杆
+    put(piv, new THREE.BoxGeometry(0.05, 0.08, 0.10), MAT.brass, 0, 0.62, 0.04, false).userData.action = 'switch';
+    switchLever = piv;
+
+    // 电源指示灯（金属镀铬灯座 + 玻璃灯罩）
+    put(srcGroup, cylZ(0.095, 0.04, 28), MAT.chrome, 0.64, 2.44, 0.78, false);
+    switchLampMat = new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#22c55e', emissiveIntensity: 1.2, roughness: 0.2 });
+    var lampDome = new THREE.Mesh(new THREE.SphereGeometry(0.07, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), switchLampMat);
+    lampDome.rotation.x = Math.PI / 2; lampDome.position.set(0.64, 2.44, 0.795);
+    srcGroup.add(lampDome);
+
+    addBindingPost(srcGroup, 'srcL', -0.46, 0.60, 0.76, MAT.redCap);
+    addBindingPost(srcGroup, 'srcN', 0.46, 0.60, 0.76, MAT.blueCap);
+    addExtTermLabelDecal(srcGroup, -0.46, 0.22, 0.77, 'L', '火线', '#b91c1c');
+    addExtTermLabelDecal(srcGroup, 0.46, 0.22, 0.77, 'N', '零线', '#1d4ed8');
+
+    /* ---------- 右：模拟家庭负载演示仪（功率显示屏 + 真实玻璃白炽指示灯 + 输入端子） ---------- */
+    var ldGroup = new THREE.Group();
+    ldGroup.position.set(4.35, 0, 0.10);
+    scene.add(ldGroup);
+
+    put(ldGroup, rboxGeo(2.22, 0.15, 1.62, 0.05, 0.02), MAT.plinthDark, 0, 0.075, 0, true);
+    [[-0.92, -0.62], [0.92, -0.62], [-0.92, 0.62], [0.92, 0.62]].forEach(function (fp) {
+      put(ldGroup, new THREE.CylinderGeometry(0.09, 0.1, 0.03, 16), MAT.rubber, fp[0], 0.015, fp[1], false);
+    });
+    put(ldGroup, rboxGeo(2.14, 2.72, 1.52, 0.14, 0.04), MAT.panelCream, 0, 1.51, 0, true);
+    for (var lv = 0; lv < 7; lv++) {
+      put(ldGroup, new THREE.BoxGeometry(1.3, 0.008, 0.05), MAT.rubber, 0, 2.875, -0.48 + lv * 0.13, false);
+    }
+    var ldFace = makeCanvasTexture(680, 860, function (ctx, w, h) {
+      var g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#343b44'); g.addColorStop(1, '#262c34');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#596370'; ctx.lineWidth = 4; roundRectPath(ctx, 12, 12, w - 24, h - 24, 18); ctx.stroke();
+      ctx.fillStyle = '#f1f5f9'; ctx.font = 'bold 40px "PingFang SC", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('模拟家庭负载箱', w / 2, 72);
+      ctx.fillStyle = '#94a3b8'; ctx.font = '600 25px "PingFang SC", sans-serif';
+      ctx.fillText('插座回路 · 实时功率 / 电压监测', w / 2, 116);
+      ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 24px "PingFang SC", sans-serif';
+      ctx.fillText('工作指示灯', 176, 484);
+      ctx.fillText('输入端子', w / 2, 646);
+    });
+    put(ldGroup, new THREE.PlaneGeometry(1.92, 2.42), new THREE.MeshStandardMaterial({ map: ldFace.tex, roughness: 0.42, metalness: 0.42 }), 0, 1.55, 0.766, false);
+    [[-0.86, 2.68], [0.86, 2.68], [-0.86, 0.42], [0.86, 0.42]].forEach(function (sp) {
+      var sc = screwMesh(0.036); sc.position.set(sp[0], sp[1], 0.775); ldGroup.add(sc);
+    });
+
+    // 功率表液晶显示窗（金属倒角外框 + 内凹玻璃屏，屏幕有真实环境反光）
+    put(ldGroup, rboxGeo(1.62, 0.94, 0.06, 0.06, 0.012), MAT.blackAnodized, 0, 2.02, 0.79, false);
+    loadPanelTex = makeCanvasTexture(640, 360, function (ctx, w, h) { ctx.fillStyle = '#111a18'; ctx.fillRect(0, 0, w, h); });
+    var lscreen = new THREE.Mesh(new THREE.PlaneGeometry(1.46, 0.80), new THREE.MeshStandardMaterial({
+      map: loadPanelTex.tex, roughness: 0.16, metalness: 0.08, envMapIntensity: 0.7
+    }));
+    lscreen.position.set(0, 2.02, 0.822);
+    ldGroup.add(lscreen);
+
+    // 白炽指示灯：黄铜灯头 + 朝前外凸的梨形玻璃泡壳 + 内部发光钨丝 + 柔光晕
+    put(ldGroup, latheY([[0, 0], [0.16, 0], [0.17, 0.03], [0.14, 0.07], [0.13, 0.12], [0.08, 0.14]], 36).rotateX(Math.PI / 2), MAT.brass, 0.36, 1.25, 0.765, false);
+    filamentMat = new THREE.MeshStandardMaterial({ color: '#5c4b3c', emissive: '#ffb43b', emissiveIntensity: 0, roughness: 0.38, metalness: 0.4 });
+    // 灯丝：9 段折弯螺旋感钨丝（两根镍支架撑住）
+    var fpts = [];
+    for (var fi = 0; fi <= 12; fi++) {
+      fpts.push(new THREE.Vector3(0.31 + (fi / 12) * 0.10, 1.25 + (fi % 2 === 0 ? -0.038 : 0.038), 1.13));
+    }
+    var filCurve = new THREE.CatmullRomCurve3(fpts);
+    var fil = new THREE.Mesh(new THREE.TubeGeometry(filCurve, 96, 0.0048, 8, false), filamentMat);
+    ldGroup.add(fil);
+    put(ldGroup, cylZ(0.005, 0.24, 8), MAT.nickel, 0.31, 1.25, 1.01, false);
+    put(ldGroup, cylZ(0.005, 0.24, 8), MAT.nickel, 0.41, 1.25, 1.01, false);
+
+    var bulbProf = [[0, 0], [0.115, 0.0], [0.115, 0.09], [0.175, 0.17], [0.225, 0.28], [0.22, 0.39], [0.15, 0.48], [0, 0.51]];
+    var bulbMat = new THREE.MeshPhysicalMaterial({
+      color: '#ffffff', metalness: 0, roughness: 0.04, transparent: true, opacity: 0.20,
+      clearcoat: 1, clearcoatRoughness: 0.03, envMap: GLASS_ENV, envMapIntensity: 1.8,
+      emissive: '#ffb347', emissiveIntensity: 0, depthWrite: false
+    });
+    loadLampMat = bulbMat;
+    var bulbMesh = new THREE.Mesh(latheY(bulbProf, 56), bulbMat);
+    bulbMesh.rotation.x = Math.PI / 2; // 车削轴 +Y 转到 +Z：梨形玻璃泡朝实验者方向凸出面板！
+    bulbMesh.position.set(0.36, 1.25, 0.88);
+    bulbMesh.renderOrder = 4;
+    ldGroup.add(bulbMesh);
+
+    bulbGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW_TEX, color: '#ffc266', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    bulbGlow.position.set(0.36, 1.25, 1.18);
+    bulbGlow.scale.set(0.78, 0.78, 1);
+    ldGroup.add(bulbGlow);
+    bulbLight = new THREE.PointLight('#ffbd6b', 0, 2.6, 1.8);
+    bulbLight.position.set(0.36, 1.25, 1.36);
+    ldGroup.add(bulbLight);
+
+    addBindingPost(ldGroup, 'ldL', -0.46, 0.58, 0.76, MAT.redCap);
+    addBindingPost(ldGroup, 'ldN', 0.46, 0.58, 0.76, MAT.blueCap);
+    addExtTermLabelDecal(ldGroup, -0.46, 0.20, 0.77, 'L′', '负载火', '#b91c1c');
+    addExtTermLabelDecal(ldGroup, 0.46, 0.20, 0.77, 'N′', '负载零', '#1d4ed8');
+  }
+
   function buildSelectionRing() {
     selRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.28, 0.03, 12, 40),
-      new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.95 })
+      new THREE.TorusGeometry(0.23, 0.013, 12, 48),
+      new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.92, depthWrite: false })
     );
     selRing.visible = false;
     scene.add(selRing);
@@ -1726,14 +2586,12 @@
   }
 
   /* =====================================================================
-   * 4. 轨道相机控制（支持阻尼旋转、滚轮缩放、单指旋转、双指缩放、点击与拖拽区分）
+   * 4. 轨道相机控制（阻尼旋转、滚轮缩放、双指缩放、点击与拖拽区分）
    * ===================================================================== */
   function initOrbitControls() {
     var pointers = new Map();
     var downPos = { x: 0, y: 0 };
-    var moved = 0;
-    var pinchDist = 0;
-    var lastPinch = 0;
+    var moved = 0, lastPinch = 0;
 
     function applyOrbit() {
       var sinPhi = Math.sin(ORBIT.phi);
@@ -1748,7 +2606,7 @@
     ORBIT.applyNow = applyOrbit;
 
     canvas.addEventListener('pointerdown', function (e) {
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       downPos = { x: e.clientX, y: e.clientY };
       moved = 0;
@@ -1765,12 +2623,12 @@
       moved += Math.hypot(dx, dy);
       if (pointers.size === 1) {
         ORBIT.tTheta -= dx * 0.006;
-        ORBIT.tPhi = Math.max(0.18, Math.min(1.52, ORBIT.tPhi - dy * 0.006));
+        ORBIT.tPhi = Math.max(0.18, Math.min(1.53, ORBIT.tPhi - dy * 0.006));
       } else if (pointers.size === 2) {
         var arr = Array.from(pointers.values());
-        pinchDist = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
-        if (lastPinch > 0 && pinchDist > 0) ORBIT.tDist = Math.max(4.5, Math.min(30, ORBIT.tDist * lastPinch / pinchDist));
-        lastPinch = pinchDist;
+        var pinch = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+        if (lastPinch > 0 && pinch > 0) { ORBIT.userZoomed = true; ORBIT.tDist = Math.max(4.2, Math.min(32, ORBIT.tDist * lastPinch / pinch)); }
+        lastPinch = pinch;
       }
     });
     function onUp(e) {
@@ -1786,40 +2644,57 @@
     canvas.addEventListener('pointercancel', function (e) { pointers.delete(e.pointerId); });
     canvas.addEventListener('wheel', function (e) {
       e.preventDefault();
-      ORBIT.tDist = Math.max(4.5, Math.min(30, ORBIT.tDist * (1 + e.deltaY * 0.001)));
+      ORBIT.userZoomed = true; ORBIT.tDist = Math.max(4.2, Math.min(32, ORBIT.tDist * (1 + e.deltaY * 0.001)));
     }, { passive: false });
   }
 
   function orbitStep() {
-    var k = 0.16;
+    var k = 0.20;
     var dT = ORBIT.tTheta - ORBIT.theta, dP = ORBIT.tPhi - ORBIT.phi, dD = ORBIT.tDist - ORBIT.dist;
-    var active = Math.abs(dT) > 1e-4 || Math.abs(dP) > 1e-4 || Math.abs(dD) > 1e-4;
+    var active = Math.abs(dT) > 1e-4 || Math.abs(dP) > 1e-4 || Math.abs(dD) > 1e-4 || ORBIT.target.distanceTo(ORBIT.tTarget) > 1e-3;
     ORBIT.theta += dT * k; ORBIT.phi += dP * k; ORBIT.dist += dD * k;
     ORBIT.target.lerp(ORBIT.tTarget, k);
     if (ORBIT.applyNow) ORBIT.applyNow();
     return active;
   }
 
+  function computePresetDist(base, aspectFactorRef) {
+    var aspect = camera ? camera.aspect : 1.6;
+    var factor = aspect < aspectFactorRef ? (aspectFactorRef / Math.max(0.42, aspect)) : 1;
+    return base * Math.min(2.8, factor);
+  }
+
+  function presetBaseDist(name) {
+    if (name === 'front') return [9.8, 1.32];
+    if (name === 'wiring') return [8.2, 1.45];
+    if (name === 'inside') return [6.8, 1.30];
+    return [12.6, 1.55];
+  }
+
   function setViewPreset(name) {
+    currentViewName = name;
+    ORBIT.userZoomed = false;
     if (name === 'front') {
-      ORBIT.tTarget.set(0, 2.55, 0);
-      ORBIT.tTheta = 0; ORBIT.tPhi = Math.PI / 2 - 0.04;
-      ORBIT.tDist = camera.aspect < 1.3 ? 10.5 * (1.45 / camera.aspect) : 9.4;
+      ORBIT.tTarget.set(0, 2.76, 0.65);
+      ORBIT.tTheta = 0.02; ORBIT.tPhi = Math.PI / 2 - 0.10;
     } else if (name === 'wiring') {
-      ORBIT.tTarget.set(0, 0.95, 0.6);
-      ORBIT.tTheta = 0.04; ORBIT.tPhi = 0.78;
-      ORBIT.tDist = camera.aspect < 1.3 ? 12.5 * (1.5 / camera.aspect) : 11.5;
+      ORBIT.tTarget.set(-0.62, 0.84, 1.02);
+      ORBIT.tTheta = 0.02; ORBIT.tPhi = 1.22;
+    } else if (name === 'inside') {
+      ORBIT.tTarget.set(0.06, METER_Y - 0.60, 0.20);
+      ORBIT.tTheta = 0.30; ORBIT.tPhi = 1.02;
+      if (!xrayOn) applyXray(true);
     } else {
-      var base = 13.6;
-      var factor = camera.aspect < 1.5 ? Math.pow(1.5 / camera.aspect, 0.82) : 1;
-      ORBIT.tTarget.set(0, 2.05, 0);
-      ORBIT.tTheta = 0.08; ORBIT.tPhi = 1.13;
-      ORBIT.tDist = base * Math.min(2.1, factor);
+      ORBIT.tTarget.set(0, 2.26, 0.40);
+      ORBIT.tTheta = 0.23; ORBIT.tPhi = 1.10;
     }
+    var pr = presetBaseDist(name);
+    ORBIT.tDist = computePresetDist(pr[0], pr[1]);
+    requestRender();
   }
 
   /* =====================================================================
-   * 5. 接线柱拾取与 3D 悬链线导线 + 电流粒子
+   * 5. 接线拾取、铜鼻子电线、电流微光粒子与标签开关
    * ===================================================================== */
   var raycaster = new THREE.Raycaster();
   var ndc = new THREE.Vector2();
@@ -1834,9 +2709,7 @@
 
   function updateHover(e) {
     var m = pickAt(e);
-    if (m && m.userData.termId) canvas.classList.add('pick');
-    else if (m && m.userData.action === 'switch') canvas.classList.add('pick');
-    else canvas.classList.remove('pick');
+    canvas.classList.toggle('pick', !!(m && (m.userData.termId || m.userData.action)));
   }
 
   var sceneClickLog = [];
@@ -1845,8 +2718,11 @@
     sceneClickLog.push({ x: e.clientX, y: e.clientY, hit: m ? (m.userData.termId || m.userData.action || 'other') : null, selBefore: selectedTerm });
     if (sceneClickLog.length > 12) sceneClickLog.shift();
     if (!m) return;
-    if (m.userData.action === 'switch') {
-      setSwitch(!core.switchOn, true);
+    if (m.userData.action === 'switch') { setSwitch(!core.switchOn, true); return; }
+    if (m.userData.action === 'cover') {
+      setViewPreset('wiring');
+      document.querySelectorAll('[data-view]').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === 'wiring'); });
+      toast('端钮接线图特写：火线 1 进 2 出，零线 3 进 4 出；点「立体视角」返回', 'ok');
       return;
     }
     var tid = m.userData.termId;
@@ -1863,7 +2739,6 @@
       if (res.ok) {
         syncWireMeshes();
         toast(res.removed ? ('已拆下：' + termLabel(res.wire.a) + ' ↔ ' + termLabel(res.wire.b)) : ('已连接：' + termLabel(res.wire.a) + ' ↔ ' + termLabel(res.wire.b)), res.removed ? '' : 'ok');
-        if (mode === 'exam' && !core.hasWire('t1', 't2') && core.sol.P_load_real > 5) checkExamAuto();
       } else {
         toast(res.msg, 'err');
       }
@@ -1875,71 +2750,173 @@
     return { srcL: '市电火线L', srcN: '市电零线N', t1: '端子1', t2: '端子2', t3: '端子3', t4: '端子4', ldL: '负载L′', ldN: '负载N′' }[id] || id;
   }
 
-  function buildWireCurve(aPos, bPos) {
-    var dist = aPos.distanceTo(bPos);
-    var sag = Math.min(1.1, 0.22 + dist * 0.085);
-    var p0 = aPos.clone(), p3 = bPos.clone();
-    var outA = new THREE.Vector3(0, -0.18, 0.52);
-    var outB = new THREE.Vector3(0, -0.18, 0.52);
-    var p1 = p0.clone().add(outA);
-    var p2 = p3.clone().add(outB);
-    var mid = p0.clone().lerp(p3, 0.5);
-    mid.y = Math.max(0.12, mid.y - sag);
-    mid.z += 0.35;
-    // 额外两点让曲线圆滑且最低处不低于桌面
-    var q1 = p1.clone().lerp(mid, 0.5); q1.y = Math.max(0.11, q1.y - sag * 0.35);
-    var q3 = p2.clone().lerp(mid, 0.5); q3.y = Math.max(0.11, q3.y - sag * 0.35);
-    return new THREE.CatmullRomCurve3([p0, p1, q1, mid, q3, p2, p3], false, 'centripetal');
+  // 端钮端子出线方向：沿倾斜端面径向朝下（与端面平行，避开上方双螺母与十字螺钉帽）
+  function terminalOutDir(id) {
+    if (/^t[1-4]$/.test(id)) return new THREE.Vector3(0, -Math.cos(0.22), Math.sin(0.22)).normalize();
+    return new THREE.Vector3(0, 0, 1);
+  }
+
+  function buildWireCurve(aPos, bPos, aId, bId) {
+    var aT = /^t[1-4]$/.test(aId), bT = /^t[1-4]$/.test(bId);
+    var dA = terminalOutDir(aId), dB = terminalOutDir(bId);
+    var pts = [aPos.clone()];
+    function headPts(p, d, isT) {
+      if (isT) return [
+        p.clone().addScaledVector(d, 0.25),                      // 穿过铜鼻压接筒，直线平行端面向下
+        new THREE.Vector3(p.x, Math.max(0.37, p.y - 0.10), 1.62), // 略向上拱起越过翻开接线盖前尖 (z≈1.67, y≈0.29)
+        new THREE.Vector3(p.x, 0.19, 1.98)                        // 落到接线盖前方的实验台面
+      ];
+      return [
+        p.clone().addScaledVector(d, 0.28),                       // 香蕉插头护柄内直段
+        new THREE.Vector3(p.x, Math.max(0.16, p.y - 0.25), p.z + 0.58)
+      ];
+    }
+    var ha = headPts(aPos, dA, aT), hb = headPts(bPos, dB, bT);
+    ha.forEach(function (p) { pts.push(p); });
+    if (aT && bT) {
+      // 端子间短跳线：干净的前拱 U 形，悬在接线盖上方不碰盖
+      var mx = (aPos.x + bPos.x) / 2;
+      pts.push(new THREE.Vector3(mx, 0.34, 1.84));
+    } else {
+      // 电源—电表—负载长导线：分前后 4 条车道平躺在台面上，交叉线在不同 Z 层自然越过
+      var pairKey = aId < bId ? (aId + '|' + bId) : (bId + '|' + aId);
+      var laneMap = { 'srcL|t1': 0, 'ldN|t4': 0, 't2|ldL': 1, 'srcN|t3': 3 };
+      var lane = laneMap[pairKey] !== undefined ? laneMap[pairKey] : 2;
+      var midZ = 2.00 + lane * 0.25 + Math.min(0.14, Math.abs(aPos.x - bPos.x) * 0.02);
+      pts.push(new THREE.Vector3((ha[ha.length - 1].x + hb[hb.length - 1].x) / 2, 0.085, midZ));
+    }
+    for (var i = hb.length - 1; i >= 0; i--) pts.push(hb[i]);
+    pts.push(bPos.clone());
+    return new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+  }
+
+  var lugBrassMat = null, bootMats = {};
+  function makeWireEndHardware(curve, atStart, hexColor, isBanana) {
+    var g = new THREE.Group();
+    var u = atStart ? 0 : 1;
+    var p = curve.getPointAt(u), tan = curve.getTangentAt(u);
+    if (!atStart) tan.negate(); // tan 统一指向“离开端子”的方向
+    g.position.copy(p);
+    var q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), tan.clone().normalize());
+    g.quaternion.copy(q);
+
+    if (isBanana) {
+      // 4mm 香蕉插头：黄铜插针（插进帽顶孔）+ 锥形热缩手柄
+      if (!lugBrassMat) lugBrassMat = new THREE.MeshStandardMaterial({ color: '#d4af61', metalness: 0.88, roughness: 0.28 });
+      var plugG = new THREE.CylinderGeometry(0.03, 0.03, 0.10, 16); plugG.rotateX(Math.PI / 2);
+      var plug = new THREE.Mesh(plugG, lugBrassMat); plug.position.z = -0.03; g.add(plug);
+      var bProf = [[0, 0], [0.056, 0], [0.062, 0.05], [0.052, 0.13], [0.042, 0.24], [0.03, 0.27], [0, 0.27]];
+      var bGeo = latheY(bProf, 32); bGeo.rotateX(Math.PI / 2);
+      var bKey = hexColor + '_b';
+      if (!bootMats[bKey]) bootMats[bKey] = new THREE.MeshStandardMaterial({ color: new THREE.Color(hexColor).multiplyScalar(0.86), roughness: 0.42, metalness: 0.05 });
+      var bMesh = new THREE.Mesh(bGeo, bootMats[bKey]);
+      bMesh.castShadow = true;
+      g.add(bMesh);
+      return g;
+    }
+
+    if (!lugBrassMat) lugBrassMat = new THREE.MeshStandardMaterial({ color: '#d4af61', metalness: 0.88, roughness: 0.28 });
+    // O 型铜鼻：环面平躺套在螺杆上（法线 = 端子轴向 (0,sin0.22,cos0.22)），压接筒沿径向出线方向延伸
+    g.position.copy(p);
+    var studAxis = new THREE.Vector3(0, Math.sin(0.22), Math.cos(0.22)).normalize();
+    var exitDir = new THREE.Vector3(0, -Math.cos(0.22), Math.sin(0.22)).normalize();
+    var bx = new THREE.Vector3().crossVectors(exitDir, studAxis).normalize();
+    var by = new THREE.Vector3().crossVectors(studAxis, bx).normalize();
+    g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(bx, by, studAxis));
+
+    var ringG = new THREE.TorusGeometry(0.096, 0.022, 10, 28);
+    ringG.scale(1, 1, 0.38);
+    var ring = new THREE.Mesh(ringG, lugBrassMat);
+    g.add(ring);
+    // 径向压接铜筒与热缩护套（从环外缘 0.07 延伸到 0.29，电线从护套口出来）
+    var sleeveG = new THREE.CylinderGeometry(0.041, 0.035, 0.24, 16);
+    var key = hexColor;
+    if (!bootMats[key]) bootMats[key] = new THREE.MeshStandardMaterial({ color: new THREE.Color(hexColor).multiplyScalar(0.82), roughness: 0.46, metalness: 0.04 });
+    var boot = new THREE.Mesh(sleeveG, bootMats[key]);
+    boot.position.y = 0.17;
+    boot.castShadow = true;
+    g.add(boot);
+    return g;
+  }
+
+  function disposeObj3D(obj) {
+    obj.traverse(function (o) {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material && !Array.isArray(o.material)) {
+        // 共享材质不销毁（bootMats/lugBrassMat 会被其它线复用）
+        if (o.material !== lugBrassMat && Object.keys(bootMats).every(function (k) { return bootMats[k] !== o.material; })) {
+          if (o.material.map && o.material.map !== GLOW_TEX) o.material.map.dispose();
+          o.material.dispose();
+        }
+      }
+    });
   }
 
   function syncWireMeshes() {
     if (!wiresGroup) return;
-    // 移除已不存在的导线
-    var aliveIds = {};
-    core.wires.forEach(function (w) { aliveIds[w.id] = true; });
+    var alive = {};
+    core.wires.forEach(function (w) { alive[w.id] = true; });
     wireVisuals.forEach(function (vis, id) {
-      if (!aliveIds[id]) {
-        wiresGroup.remove(vis.mesh);
-        vis.mesh.geometry.dispose();
-        vis.particles.forEach(function (p) { particlesGroup.remove(p); p.geometry.dispose(); });
+      if (!alive[id]) {
+        wiresGroup.remove(vis.group);
+        vis.group.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+        vis.particles.forEach(function (sp) { particlesGroup.remove(sp); sp.material.dispose(); });
         wireVisuals.delete(id);
       }
     });
     core.wires.forEach(function (w) {
       if (wireVisuals.has(w.id)) return;
       var aP = termWorldPos(w.a), bP = termWorldPos(w.b);
-      var curve = buildWireCurve(aP, bP);
-      var geo = new THREE.TubeGeometry(curve, 56, 0.036, 10, false);
-      var mat = new THREE.MeshStandardMaterial({ color: w.color, roughness: 0.38, metalness: 0.15 });
-      var mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = true;
-      wiresGroup.add(mesh);
+      var curve = buildWireCurve(aP, bP, w.a, w.b);
+      var group = new THREE.Group();
+      var hex = wireColorOf(w);
+      var tubeMat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.40, metalness: 0.04, envMapIntensity: 0.65 });
+      var tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 72, 0.030, 12, false), tubeMat);
+      tube.castShadow = true; tube.receiveShadow = true;
+      group.add(tube);
+      group.add(makeWireEndHardware(curve, true, hex, !/^t[1-4]$/.test(w.a)));
+      group.add(makeWireEndHardware(curve, false, hex, !/^t[1-4]$/.test(w.b)));
+      wiresGroup.add(group);
+
       var parts = [];
-      for (var i = 0; i < 8; i++) {
-        var p = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 10), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-        p.visible = false;
-        particlesGroup.add(p);
-        parts.push(p);
+      for (var i = 0; i < 5; i++) {
+        var isBlue = hex.toLowerCase() === '#1d4ed8';
+        var sp = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: GLOW_TEX, color: isBlue ? '#93c5fd' : '#fde68a',
+          transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false
+        }));
+        sp.scale.set(0.14, 0.14, 1);
+        sp.visible = false;
+        particlesGroup.add(sp);
+        parts.push(sp);
       }
-      wireVisuals.set(w.id, { mesh: mesh, curve: curve, particles: parts, phase: Math.random(), dir: 1 });
+      wireVisuals.set(w.id, { group: group, curve: curve, particles: parts, phase: Math.random(), dir: 1 });
     });
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+    requestRender();
+  }
+
+  function wireColorOf(w) {
+    var L = { srcL: 1, t1: 1, t2: 1, ldL: 1 }, N = { srcN: 1, t3: 1, t4: 1, ldN: 1 };
+    if (N[w.a] && N[w.b]) return '#1d4ed8';
+    if (L[w.a] && L[w.b]) return '#c62828';
+    return '#d97706';
   }
 
   function updateWireVisuals(dtReal) {
     var tNow = performance.now() * 0.001;
-    wireVisuals.forEach(function (vis) {
-      // 找到对应 wire 的电流
-      var idx = core.wires.findIndex(function (w) { return wireVisuals.get(w.id) === vis; });
-      var s = core.sol;
-      if (!s || idx === -1) return;
-      var iw = s.wireI[idx];
-      var absI = Math.abs(iw);
+    wireVisuals.forEach(function (vis, id) {
+      var w = core.wires.find(function (x) { return x.id === id; });
+      if (!w) return;
+      var idx = core.wires.indexOf(w);
+      var iw = core.sol ? core.sol.wireI[idx] : 0;
+      var absI = Math.abs(iw || 0);
       vis.dir = iw >= 0 ? 1 : -1;
-      vis.phase = (vis.phase + dtReal * Math.min(1.4, 0.25 + absI * 0.02)) % 1;
+      vis.phase = (vis.phase + dtReal * Math.min(1.2, 0.18 + absI * 0.022)) % 1;
       var show = showCurrent && absI > 0.05 && core.switchOn;
       vis.particles.forEach(function (p, pi) {
-        if (pi >= 5 || !show) { p.visible = false; return; }
-        var u = (vis.phase + pi / 5) % 1;
+        if (!show) { p.visible = false; return; }
+        var u = (vis.phase + pi / vis.particles.length) % 1;
         var tCurve = vis.dir > 0 ? u : (1 - u);
         vis.curve.getPointAt(tCurve, p.position);
         p.visible = true;
@@ -1950,14 +2927,14 @@
         selRing.visible = true;
         termWorldPos(selectedTerm, selRing.position);
         selRing.lookAt(camera.position);
-        var pulse = 1 + 0.12 * Math.sin(tNow * 6);
+        var pulse = 1 + 0.08 * Math.sin(tNow * 5);
         selRing.scale.set(pulse, pulse, 1);
       } else selRing.visible = false;
     }
   }
 
   /* =====================================================================
-   * 6. 透视、字轮滚动与视觉刷新
+   * 6. 透视、机械字轮联动、2D 工程引线标注层与负载视觉刷新
    * ===================================================================== */
   function applyXray(on) {
     xrayOn = !!on;
@@ -1966,96 +2943,326 @@
     shellItems.forEach(function (it) {
       it.mesh.material = xrayOn ? it.fadeMat : it.origMat;
     });
-    innerLight.intensity = xrayOn ? 4.5 : 0;
+    if (xrayGroup) xrayGroup.visible = xrayOn;
+    xrayHideList.forEach(function (m) { m.visible = !xrayOn; });
+    wheelMeshes.forEach(function (w) { w.visible = !xrayOn; });
+    if (innerLight) innerLight.intensity = xrayOn ? 4.8 : 1.6;
     updateInnerLabelsVisibility();
+    if (renderer) renderer.shadowMap.needsUpdate = true;
     requestRender();
   }
 
   function updateInnerLabelsVisibility() {
-    innerLabelSprites.forEach(function (sp) { sp.visible = xrayOn && showInnerLabels; });
+    if (innerLight) innerLight.intensity = xrayOn ? 4.8 : 1.6;
+    requestRender();
   }
 
   function updateTermLabels() {
-    Object.keys(termLabelSprites).forEach(function (k) {
-      if (termLabelSprites[k]) termLabelSprites[k].visible = showTermLabels;
-    });
     $('chk-term-labels').checked = showTermLabels;
     $('desk-label-btn').textContent = showTermLabels ? '🏷 隐藏接线标签' : '🏷 显示接线标签';
-  }
-
-  function smoothstep(a, b, x) {
-    var t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-  }
-
-  // 机械字轮位置：末位（十分位）连续滚动；整数高位只在末位 9.85~10.0 窗口进位
-  function wheelPosition(valueKwh, placeIdxFromRight) {
-    // placeIdxFromRight: 0=十分位(末位红轮), 1=个位, 2=十位, 3=百位, 4=千位
-    if (placeIdxFromRight === 0) return valueKwh * 10;
-    var unit = Math.pow(10, placeIdxFromRight - 1);
-    var scaled = valueKwh / unit;
-    var base = Math.floor(scaled + 1e-9);
-    var frac = scaled - base;
-    return base + smoothstep(0.85, 1.0, frac);
+    requestRender();
   }
 
   function updateWheelsAndDisk() {
-    // wheelMeshes 从左到右是千、百、十、个、十分位
-    var order = [4, 3, 2, 1, 0];
+    var order = [4, 3, 2, 1, 0]; // 左到右：千、百、十、个、十分位
     for (var i = 0; i < 5; i++) {
       var pos = wheelPosition(core.E_kwh, order[i]);
-      wheelMeshes[i].rotation.x = pos * (Math.PI * 2 / 10);
+      // rotation.x = -pos*36°：数字随示数增大从下方滚入中央（与真实计数器一致）
+      wheelMeshes[i].rotation.x = -pos * (Math.PI * 2 / 10);
     }
-    // 铝盘角度：与累计转数一致（每圈 2π）
     rotorGroup.rotation.y = -core.revTotal * Math.PI * 2;
     gearMeshes.forEach(function (g) {
-      g.mesh.rotation.y = core.revTotal * Math.PI * 2 * g.ratio * 0.2;
+      g.group.rotation.z = core.revTotal * Math.PI * 2 * g.ratio;
     });
+    if (ratchetPawl) {
+      var targetPawl = core.blocked ? 0.12 : -0.32;
+      var jitter = core.blocked ? Math.sin(performance.now() * 0.06) * 0.025 : 0;
+      ratchetPawl.rotation.z += ((targetPawl + jitter) - ratchetPawl.rotation.z) * 0.25;
+    }
   }
 
   var lastPanelText = '';
   function updateSourceLoadVisuals() {
     var s = core.sol || core.recompute();
-    if (switchLever) switchLever.rotation.x = core.switchOn ? 0 : -0.95;
-    if (switchLampMat) switchLampMat.color.setHex(core.switchOn ? 0x22c55e : 0xef4444);
-    var uLoad = Math.abs(s.U_load);
-    var pReal = s.P_load_real;
-    var lit = core.switchOn && uLoad > 20 && pReal > 1;
-    if (loadLampMat) {
-      var inten = lit ? Math.min(2.4, 0.25 + pReal / 600) : 0;
-      loadLampMat.emissiveIntensity = inten;
-      loadLampMat.color.setHex(lit ? 0xfef3c7 : 0x64748b);
+    var targetRot = core.switchOn ? 0 : 0.96;
+    if (switchLever) {
+      switchLever.rotation.x += (targetRot - switchLever.rotation.x) * 0.26;
+      if (Math.abs(targetRot - switchLever.rotation.x) > 0.004) requestRender();
     }
-    var key = [lit, Math.round(uLoad), Math.round(pReal), core.loadLabel(), s.I_line.toFixed(1)].join('|');
+    if (switchLampMat) {
+      switchLampMat.color.setHex(core.switchOn ? 0x22c55e : 0xb91c1c);
+      switchLampMat.emissive.setHex(core.switchOn ? 0x22c55e : 0xef4444);
+      switchLampMat.emissiveIntensity = core.switchOn ? 1.5 : 0.25;
+    }
+    var uLoad = Math.abs(s.U_load), pReal = s.P_load_real;
+    var lit = core.switchOn && uLoad > 20 && pReal > 1;
+    var glowF = lit ? Math.min(1, 0.25 + pReal / 900) * Math.min(1, (uLoad / 220) * (uLoad / 220)) : 0;
+    if (loadLampMat) {
+      loadLampMat.emissiveIntensity = glowF * 0.16;
+      loadLampMat.opacity = lit ? 0.24 : 0.20;
+    }
+    if (filamentMat) {
+      filamentMat.emissiveIntensity = lit ? 3.2 + glowF * 4.2 : 0;
+      filamentMat.color.setHex(lit ? 0xfff4d0 : 0x5c4b3c);
+    }
+    if (bulbGlow) bulbGlow.material.opacity = glowF * 0.40;
+    if (bulbLight) bulbLight.intensity = glowF * 1.6;
+
+    var key = [lit, Math.round(uLoad * 10), Math.round(pReal), core.loadLabel(), s.I_line.toFixed(2), s.I_coil.toFixed(1)].join('|');
     if (key !== lastPanelText && loadPanelTex) {
       lastPanelText = key;
       var ctx = loadPanelTex.ctx, w = loadPanelTex.canvas.width, h = loadPanelTex.canvas.height;
-      ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = lit ? '#34d399' : '#334155'; ctx.lineWidth = 5;
-      roundRectPath(ctx, 8, 8, w - 16, h - 16, 20); ctx.stroke();
-      ctx.fillStyle = lit ? '#6ee7b7' : '#94a3b8';
-      ctx.font = 'bold 32px "PingFang SC", sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(lit ? '● 用电器正在工作' : '○ 用电器未工作', w / 2, 58);
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 54px "Arial", sans-serif';
-      ctx.fillText(Math.round(pReal) + ' W', w / 2, 134);
-      ctx.font = '600 26px "PingFang SC", sans-serif';
-      ctx.fillStyle = '#93c5fd';
-      ctx.fillText('两端电压 ' + uLoad.toFixed(1) + ' V', w / 2, 184);
-      ctx.font = '500 23px "PingFang SC", sans-serif';
-      ctx.fillStyle = '#cbd5e1';
-      var lbl = core.loadLabel();
-      if (lbl.length > 13) lbl = lbl.slice(0, 13) + '…';
-      ctx.fillText(lbl, w / 2, 228);
-      if (s.I_line > 40 && core.switchOn) {
+      // 工业液晶黑绿底
+      var bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, '#13201e'); bg.addColorStop(1, '#0c1514');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#273a37'; ctx.lineWidth = 3; ctx.strokeRect(6, 6, w - 12, h - 12);
+
+      ctx.fillStyle = lit ? '#5eead4' : '#64748b';
+      ctx.font = 'bold 26px "PingFang SC", sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText(lit ? '● 运行中 RUN' : '○ 停止 STOP', 28, 48);
+      ctx.textAlign = 'right'; ctx.fillStyle = '#94a3b8'; ctx.font = '600 22px "Arial", sans-serif';
+      ctx.fillText('AC 50Hz', w - 26, 48);
+
+      // 数码管风格大读数
+      ctx.textAlign = 'left';
+      ctx.fillStyle = lit ? '#5eead4' : '#475569';
+      ctx.font = 'bold 86px "Arial", "Consolas", monospace';
+      ctx.fillText((Math.round(pReal * 10) / 10).toFixed(pReal >= 1000 ? 0 : 1), 26, 156);
+      ctx.font = 'bold 34px "Arial", sans-serif';
+      ctx.fillText('W', 285, 156);
+
+      // 右侧电压电流两栏
+      ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 32px "Arial", sans-serif';
+      ctx.fillText(uLoad.toFixed(1) + ' V', 360, 108);
+      ctx.fillText(Math.abs(s.I_line).toFixed(2) + ' A', 360, 152);
+      ctx.fillStyle = '#94a3b8'; ctx.font = '600 18px "PingFang SC", sans-serif';
+      ctx.fillText('负载电压', 520, 106); ctx.fillText('火线电流', 520, 150);
+
+      // 负载名称与功率条
+      ctx.fillStyle = '#94a3b8'; ctx.font = '600 23px "PingFang SC", sans-serif'; ctx.textAlign = 'left';
+      var lbl = core.loadLabel(); if (lbl.length > 14) lbl = lbl.slice(0, 14) + '…';
+      ctx.fillText('当前负载：' + lbl, 28, 202);
+      ctx.fillStyle = '#1e293b'; roundRectPath(ctx, 28, 222, w - 56, 24, 6); ctx.fill();
+      var bw = Math.min(1, pReal / 9000) * (w - 56);
+      if (bw > 2) { ctx.fillStyle = s.I_line > 40 ? '#ef4444' : '#14b8a6'; roundRectPath(ctx, 28, 222, bw, 24, 6); ctx.fill(); }
+
+      if (core.switchOn && s.I_line > 40) {
         ctx.fillStyle = '#ef4444'; ctx.font = 'bold 26px "PingFang SC", sans-serif';
-        ctx.fillText('⚠ 过载 ' + s.I_line.toFixed(1) + 'A > 40A', w / 2, 282);
+        ctx.fillText('⚠ 过载警报：' + s.I_line.toFixed(1) + ' A ＞ 40 A' + (core.autoTrip ? '（超时将跳闸）' : ''), 28, 292);
       } else {
         ctx.fillStyle = '#64748b'; ctx.font = '500 22px "PingFang SC", sans-serif';
-        ctx.fillText('火线电流 ' + s.I_line.toFixed(1) + ' A', w / 2, 282);
+        ctx.fillText('额定最大电流 40 A · 短路保护已' + (core.autoTrip ? '启用' : '关闭'), 28, 292);
+      }
+      if (core.switchOn && pReal < 1 && !core.shortFault) {
+        ctx.fillStyle = '#94a3b8'; ctx.font = '500 20px "PingFang SC", sans-serif';
+        ctx.fillText(core.wires.length < 4 ? '提示：接线回路未闭合或导线不足' : '提示：未勾选负载或回路开路', 28, 332);
       }
       loadPanelTex.tex.needsUpdate = true;
     }
+  }
+
+  /* ---------------- 2D 工程引线标注层（锐利、防碰撞、帧同步） ---------------- */
+  function drawOverlay() {
+    if (!overlayCtx) return;
+    var ctx = overlayCtx;
+    ctx.clearRect(0, 0, OV_W, OV_H);
+    if (!camera || !meterGroup) return;
+    camera.updateMatrixWorld(true);
+    meterGroup.updateMatrixWorld(true);
+
+    var W = OV_W, H = OV_H;
+    var compact = W < 680;
+    var cardRect = currentViewName === 'wiring' ? (function () { var sc = Math.min(1, (W - 24) / 310); return { x: W - 310 * sc - (W < 680 ? 10 : 14), y: H - 192 * sc - (W < 680 ? 72 : 64), w: 310 * sc, h: 192 * sc }; })() : null;
+    function projWorld(v3) {
+      var p = v3.clone().project(camera);
+      return { x: (p.x * 0.5 + 0.5) * W, y: (-p.y * 0.5 + 0.5) * H, ok: p.z > -1 && p.z < 1 };
+    }
+    function pill(x, y, text, dotColor, highlight, align) {
+      ctx.font = compact ? '700 11px "PingFang SC", "Microsoft YaHei", sans-serif' : '600 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      var tw = ctx.measureText(text).width;
+      var padL = dotColor ? (compact ? 15 : 20) : (compact ? 7 : 9);
+      var pw = tw + padL + (compact ? 8 : 11), ph = compact ? 21 : 23;
+      var rx = align === 'left' ? x : align === 'right' ? x - pw : x - pw / 2;
+      var ry = y - ph / 2;
+      ctx.fillStyle = highlight ? 'rgba(58,42,12,0.95)' : 'rgba(24,29,36,0.88)';
+      roundRectPath(ctx, rx, ry, pw, ph, ph / 2); ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = highlight ? 'rgba(251,191,36,0.9)' : 'rgba(255,255,255,0.2)';
+      ctx.stroke();
+      if (dotColor) {
+        ctx.fillStyle = dotColor;
+        ctx.beginPath(); ctx.arc(rx + (compact ? 7.5 : 11), y, compact ? 2.8 : 3.3, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = '#f8fafc'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, rx + padL, y + 0.5);
+      ctx.textBaseline = 'alphabetic';
+      return { x: rx, y: ry, w: pw, h: ph };
+    }
+
+    // 1. 接线柱工程引线标签（合并成一个序列做最小间距重排，杜绝两组标签互相压盖）
+    if (showTermLabels) {
+      var longMap = { t1: '1 火线进', t2: '2 火线出', t3: '3 零线进', t4: '4 零线出', srcL: '市电 L', srcN: '市电 N', ldL: '负载 L′', ldN: '负载 N′' };
+      var shortMap = { t1: '1', t2: '2', t3: '3', t4: '4', srcL: 'L', srcN: 'N', ldL: 'L′', ldN: 'N′' };
+      var colMap = { t1: '#f87171', t2: '#f87171', t3: '#60a5fa', t4: '#60a5fa', srcL: '#f87171', srcN: '#60a5fa', ldL: '#f87171', ldN: '#60a5fa' };
+      var ids = ['srcL', 't1', 't2', 't3', 't4', 'srcN', 'ldL', 'ldN'];
+      ctx.font = compact ? '700 11px "PingFang SC", sans-serif' : '600 11.5px "PingFang SC", sans-serif';
+      var list = [];
+      ids.forEach(function (id) {
+        if (!termAnchors[id]) return;
+        var p = projWorld(termWorldPos(id));
+        if (!p.ok) return;
+        var text = compact ? shortMap[id] : longMap[id];
+        var padL = compact ? 15 : 20;
+        var pw = ctx.measureText(text).width + padL + (compact ? 8 : 11);
+        list.push({ id: id, t: text, c: colMap[id], ax: p.x, ay: p.y, pw: pw, px: p.x, py: p.y });
+      });
+      list.sort(function (a, b) { return a.ax - b.ax; });
+      function spread() {
+        for (var i = 1; i < list.length; i++) {
+          var minSep = (list[i - 1].pw + list[i].pw) / 2 + (compact ? 5 : 7);
+          if (list[i].px - list[i - 1].px < minSep) list[i].px = list[i - 1].px + minSep;
+        }
+      }
+      spread();
+      if (list.length) {
+        var overL = (list[0].pw / 2 + 8) - list[0].px;
+        if (overL > 0) list.forEach(function (r) { r.px += overL; });
+        var overR = list[list.length - 1].px - (W - 8 - list[list.length - 1].pw / 2);
+        if (overR > 0) list.forEach(function (r) { r.px -= overR; });
+        spread();
+        var overL2 = (list[0].pw / 2 + 6) - list[0].px;
+        if (overL2 > 0) list.forEach(function (r) { r.px += overL2; });
+        var overR2 = list[list.length - 1].px - (W - 6 - list[list.length - 1].pw / 2);
+        if (overR2 > 0) list.forEach(function (r) { r.px -= overR2; });
+        list.forEach(function (r) { r.px = Math.max(r.pw / 2 + 4, Math.min(W - r.pw / 2 - 4, r.px)); });
+      }
+      list.forEach(function (r) {
+        r.py = Math.max(38, Math.min(H - (compact ? 72 : 76), r.ay + (compact ? 26 : 31)));
+        if (cardRect && (r.px + r.pw / 2 > cardRect.x - 3) && (r.px - r.pw / 2 < cardRect.x + cardRect.w + 3) && (r.py + 13 > cardRect.y) && (r.py - 13 < cardRect.y + cardRect.h)) return;
+        var edgeY = r.py + (r.py >= r.ay ? -10.5 : 10.5);
+        ctx.strokeStyle = 'rgba(226,232,240,0.52)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(r.ax, r.ay); ctx.lineTo(r.px, edgeY); ctx.stroke();
+        ctx.fillStyle = r.c; ctx.beginPath(); ctx.arc(r.ax, r.ay, 2.4, 0, Math.PI * 2); ctx.fill();
+        pill(r.px, r.py, r.t, r.c, selectedTerm === r.id, 'center');
+      });
+    }
+
+    // 2. 透视内部部件工程引线（放在机身两侧留白处，折线引出，不压在机械上）
+    if (xrayOn && showInnerLabels) {
+      var mCenter = projWorld(new THREE.Vector3(0, METER_Y, 0.5));
+      var defs = [
+        { t: compact ? '电压线圈' : '电压线圈（并联 220V）', v: new THREE.Vector3(-0.30, 0.15, 0.16), side: -1, slot: 0 },
+        { t: compact ? '铝盘' : '铝盘转盘（感应驱动）', v: new THREE.Vector3(-0.42, PLATE.diskY + 0.03, 0.42), side: -1, slot: 1 },
+        { t: compact ? '电流线圈' : '电流线圈（串联火线）', v: new THREE.Vector3(-0.97, -0.68, 0.18), side: -1, slot: 2 },
+        { t: compact ? '制动磁钢' : '制动磁钢（电磁阻尼）', v: new THREE.Vector3(1.12, PLATE.diskY, 0.04), side: 1, slot: 0 },
+        { t: compact ? '减速齿轮' : '蜗杆与减速齿轮组', v: new THREE.Vector3(0.62, -1.40, 0.04), side: 1, slot: 1 }
+      ];
+      var sideSlots = { '-1': [], '1': [] };
+      defs.forEach(function (d) {
+        var wp = d.v.clone().applyMatrix4(meterGroup.matrixWorld);
+        var sp = projWorld(wp);
+        var slotBase = mCenter.y + (d.slot - 1) * 66 + (d.side === 1 ? (d.slot - 0.5) * 48 : 0);
+        sideSlots[String(d.side)].push({ d: d, sx: sp.x, sy: sp.y, ty: slotBase });
+      });
+      [-1, 1].forEach(function (sgn) {
+        var list2 = sideSlots[String(sgn)];
+        list2.sort(function (a, b) { return a.ty - b.ty; });
+        for (var i = 1; i < list2.length; i++) if (list2[i].ty - list2[i - 1].ty < 34) list2[i].ty = list2[i - 1].ty + 34;
+        list2.forEach(function (it) {
+          it.ty = Math.max(44, Math.min(H - 82, it.ty));
+          var pillX = mCenter.x + sgn * Math.min(W * 0.36, 330);
+          var align = sgn === -1 ? 'right' : 'left';
+          ctx.font = compact ? '700 11px "PingFang SC", sans-serif' : '600 11.5px "PingFang SC", sans-serif';
+          var pw = ctx.measureText(it.d.t).width + (compact ? 23 : 31);
+          if (align === 'right') pillX = Math.max(pw + 8, Math.min(W - 8, pillX));
+          else pillX = Math.max(8, Math.min(W - pw - 8, pillX));
+          var edgeX = pillX;
+          var elbowX = edgeX - sgn * 14;
+          ctx.strokeStyle = 'rgba(253,224,71,0.65)'; ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(it.sx, it.sy);
+          ctx.lineTo(it.sx + sgn * 12, it.sy);
+          ctx.lineTo(elbowX, it.ty);
+          ctx.lineTo(edgeX, it.ty);
+          ctx.stroke();
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath(); ctx.arc(it.sx, it.sy, 2.5, 0, Math.PI * 2); ctx.fill();
+          pill(pillX, it.ty, it.d.t, '#facc15', false, align);
+        });
+      });
+    }
+
+    if (currentViewName === 'wiring') drawWiringInsetCard(ctx, W, H);
+  }
+
+
+  // 「端子与接线图」视角专属高清 2D 原理卡（2D 绘制不受透视距离影响，永远锐利清晰）
+  function drawWiringInsetCard(ctx, W, H) {
+    var sCard = Math.min(1, (W - 24) / 310);
+    var cw = 310 * sCard, ch = 192 * sCard;
+    var cx = W - cw - (W < 680 ? 10 : 14), cy = H - ch - (W < 680 ? 72 : 64);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(sCard, sCard);
+    ctx.fillStyle = 'rgba(20, 25, 33, 0.93)';
+    roundRectPath(ctx, 0, 0, 310, 192, 12); ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.38)'; ctx.lineWidth = 1.2; ctx.stroke();
+
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#f8fafc'; ctx.font = '700 14px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText('接线原理卡', 14, 25);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#fca5a5'; ctx.font = '700 11.5px "PingFang SC", sans-serif';
+    ctx.fillText('1、3 进', 232, 25);
+    ctx.fillStyle = '#93c5fd';
+    ctx.fillText('2、4 出', 296, 25);
+
+    var xs = [40, 110, 192, 262], yT = 104, yB = 152;
+    var tags = [['L进', '#f87171'], ['L出', '#f87171'], ['N进', '#60a5fa'], ['N出', '#60a5fa']];
+    tags.forEach(function (t, i) {
+      ctx.fillStyle = t[1]; ctx.font = '700 11px "PingFang SC", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(t[0], xs[i], 68);
+    });
+
+    // 电流线圈 1–2
+    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(xs[0], yT); ctx.lineTo(64, yT); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(88, yT); ctx.lineTo(xs[1], yT); ctx.stroke();
+    for (var c = 0; c < 4; c++) {
+      ctx.beginPath(); ctx.arc(68 + c * 6.5, yT, 3.2, Math.PI, 0, false); ctx.stroke();
+    }
+    ctx.fillStyle = '#fca5a5'; ctx.font = '700 11px "PingFang SC", sans-serif';
+    ctx.fillText('电流线圈（串联火线）', (xs[0] + xs[1]) / 2, 88);
+
+    // 零线直通 3–4
+    ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.moveTo(xs[2], yT); ctx.lineTo(xs[3], yT); ctx.stroke();
+    ctx.fillStyle = '#93c5fd'; ctx.font = '700 11px "PingFang SC", sans-serif';
+    ctx.fillText('零线直通', (xs[2] + xs[3]) / 2, 94);
+
+    // 电压线圈并联支路 1–3
+    ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(xs[0], yT); ctx.lineTo(xs[0], yB); ctx.lineTo(118, yB); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(162, yB); ctx.lineTo(xs[2], yB); ctx.lineTo(xs[2], yT); ctx.stroke();
+    ctx.fillStyle = '#141921';
+    roundRectPath(ctx, 118, yB - 10, 44, 20, 4); ctx.fill();
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2;
+    roundRectPath(ctx, 118, yB - 10, 44, 20, 4); ctx.stroke();
+    ctx.fillStyle = '#fde68a'; ctx.font = '700 10.5px "PingFang SC", sans-serif';
+    ctx.fillText('电压线圈（并）', 140, yB - 16);
+
+    xs.forEach(function (x, i) {
+      ctx.fillStyle = '#f8fafc'; ctx.strokeStyle = i < 2 ? '#ef4444' : '#3b82f6'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(x, yT, 12.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#0f172a'; ctx.font = '800 14px "Arial", sans-serif'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(i + 1), x, yT + 1);
+      ctx.textBaseline = 'alphabetic';
+    });
+
+    ctx.textAlign = 'left'; ctx.fillStyle = '#94a3b8'; ctx.font = '500 10.5px "PingFang SC", sans-serif';
+    ctx.fillText('口诀：1、3 进，2、4 出；火线穿电流圈', 14, 179);
+    ctx.restore();
   }
 
   /* =====================================================================
@@ -2150,7 +3357,7 @@
     if (selectedTerm) {
       txt.textContent = '已选中「' + termLabel(selectedTerm) + '」——请点击另一个接线柱完成连线（再点它取消）';
     } else if (mode === 'wiring') {
-      txt.textContent = '点击一个接线柱再点另一个即可连线；再点已连线的一对可拆线。参考下方端钮盒接线图';
+      txt.textContent = '点击接线柱两两连线/拆线；可对照左侧立放的端钮盖接线图（1、3 进，2、4 出，点击图盖可放大）';
     } else if (mode === 'read') {
       txt.textContent = '读数：前 4 位黑色字轮为整数位，最后 1 位红色字轮是小数点后第一位';
     } else if (mode === 'power') {
@@ -2612,9 +3819,8 @@
     if (!core.switchOn) setSwitch(true, false);
     var pick = CHALLENGES[Math.floor(Math.random() * CHALLENGES.length)];
     core.wires = [];
-    var palette = ['#ef4444', '#f97316', '#3b82f6', '#06b6d4', '#a855f7'];
-    pick.build.forEach(function (pair, i) {
-      core.wires.push({ id: core.nextWireId++, a: pair[0], b: pair[1], color: palette[i % palette.length] });
+    pick.build.forEach(function (pair) {
+      core.wires.push({ id: core.nextWireId++, a: pair[0], b: pair[1], color: core.wireColorFor(pair[0], pair[1]) });
     });
     challengeType = pick.name;
     core.loadIds = ['rice'];
@@ -2644,7 +3850,7 @@
 
   var resetConfirmUntil = 0;
   function resetAll() {
-    core.clearWires();
+    core.autoWire();
     core.loadIds = ['rice'];
     core.N_CONST = 720;
     core.speed = 10;
@@ -2686,7 +3892,8 @@
     setMode('wiring');
     refreshAllUI();
     requestRender();
-    toast('已恢复全部默认参数、清空接线与数据、重置电能示数为 125.4 kW·h', 'ok');
+    syncWireMeshes();
+    toast('已恢复标准接线与默认参数（125.4 kW·h）', 'ok');
   }
 
   function syncSpeedButtons() {
@@ -2890,11 +4097,16 @@
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    // 未手动拖动视角时，根据纵横比保持横向构图完整
-    if (Math.abs(ORBIT.tTarget.x) < 0.01 && ORBIT.tTarget.y > 1.5 && Math.abs(ORBIT.tTarget.z) < 0.2) {
-      var base = 13.6;
-      var factor = camera.aspect < 1.5 ? Math.pow(1.5 / camera.aspect, 0.82) : 1;
-      ORBIT.tDist = base * Math.min(2.1, factor);
+    if (overlayCanvas && overlayCtx) {
+      var dpr = renderer.getPixelRatio() || 1;
+      overlayCanvas.width = Math.round(w * dpr);
+      overlayCanvas.height = Math.round(h * dpr);
+      overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      OV_W = w; OV_H = h;
+    }
+    if (!ORBIT.userZoomed && typeof presetBaseDist === 'function') {
+      var pr = presetBaseDist(currentViewName || 'perspective');
+      ORBIT.tDist = computePresetDist(pr[0], pr[1]);
     }
     requestRender();
     renderNow();
@@ -2904,87 +4116,125 @@
     if (!renderer || !scene || !camera) return;
     updateWheelsAndDisk();
     renderer.render(scene, camera);
+    drawOverlay();
     renderCount++;
     needRenderFlag = false;
   }
 
+  function addContactShadow(x, z, sx, sz, opacity) {
+    var m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), new THREE.MeshBasicMaterial({
+      map: SHADOW_TEX, color: 0x000000, transparent: true, opacity: opacity, depthWrite: false
+    }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.004, z);
+    m.renderOrder = 1;
+    scene.add(m);
+  }
+
   function initThree() {
     if (typeof THREE === 'undefined') throw new Error('THREE 未加载');
-    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true, preserveDrawingBuffer: false });
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
 
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x07182b);
-    camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
+    scene.background = new THREE.Color('#22262c');
+    scene.fog = new THREE.Fog(0x22262c, 24, 58);
+    camera = new THREE.PerspectiveCamera(37, 1, 0.08, 120);
 
-    var hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.45);
+    // PMREM 摄影棚柔光箱环境（金属第一功臣），玻璃观察窗另配条形高光环境
+    METAL_ENV = makeStudioEnv('metal');
+    GLASS_ENV = makeStudioEnv('glass');
+    scene.environment = METAL_ENV;
+    buildMaterials();
+
+    var hemi = new THREE.HemisphereLight(0xe6edf5, 0x232830, 0.62);
     scene.add(hemi);
-    var dir = new THREE.DirectionalLight(0xffffff, 2.4);
-    dir.position.set(4.5, 10, 7);
-    dir.castShadow = true;
-    dir.shadow.mapSize.set(2048, 2048);
-    dir.shadow.camera.left = -9; dir.shadow.camera.right = 9;
-    dir.shadow.camera.top = 9; dir.shadow.camera.bottom = -9;
-    dir.shadow.camera.near = 1; dir.shadow.camera.far = 30;
-    dir.shadow.bias = -0.0004;
-    scene.add(dir);
-    var fill = new THREE.DirectionalLight(0x7dd3fc, 0.85);
-    fill.position.set(-7, 4, 4); scene.add(fill);
-    var rim = new THREE.DirectionalLight(0xa78bfa, 0.6);
-    rim.position.set(0, 6, -8); scene.add(rim);
+    var key = new THREE.DirectionalLight(0xfff7ec, 2.25);
+    key.position.set(5.5, 11.5, 8.5);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.camera.left = -10; key.shadow.camera.right = 10;
+    key.shadow.camera.top = 10; key.shadow.camera.bottom = -10;
+    key.shadow.camera.near = 1; key.shadow.camera.far = 34;
+    key.shadow.bias = -0.00018;
+    key.shadow.normalBias = 0.018;
+    key.shadow.radius = 3;
+    scene.add(key);
+    var rim = new THREE.DirectionalLight(0xbfd8ff, 0.95);
+    rim.position.set(-7, 7, -7); scene.add(rim);
+    var fill = new THREE.DirectionalLight(0xffffff, 0.42);
+    fill.position.set(-6.5, 4.5, 7.5); scene.add(fill);
 
-    // 桌面与工作台
-    var desk = new THREE.Mesh(
-      new THREE.BoxGeometry(17, 0.24, 8.4),
-      new THREE.MeshStandardMaterial({ color: 0x0f2036, roughness: 0.72, metalness: 0.18 })
-    );
-    desk.position.set(0, -0.13, 0.4);
+    // 深炭灰哑光实验台（无赛博蓝网格，远处雾融入背景）
+    var desk = new THREE.Mesh(rboxGeo(38, 0.6, 26, 0.2, 0.06), new THREE.MeshStandardMaterial({
+      color: '#2d323a', roughness: 0.80, metalness: 0.12, envMapIntensity: 0.35
+    }));
+    desk.position.set(0, -0.30, 0.6);
     desk.receiveShadow = true;
     scene.add(desk);
-    var grid = new THREE.GridHelper(16, 32, 0x1e3a5f, 0x132a44);
-    grid.position.set(0, -0.005, 0.4);
-    scene.add(grid);
+    // 细哑光前沿金属压边条
+    var lip = new THREE.Mesh(rboxGeo(37.8, 0.035, 0.05, 0.02, 0.006), MAT.satinSteel);
+    lip.position.set(0, -0.025, 13.58); scene.add(lip);
+
+    addContactShadow(0, 0.25, 4.8, 3.6, 0.88);
+    addContactShadow(-4.35, 0.1, 3.4, 2.9, 0.82);
+    addContactShadow(4.35, 0.1, 3.4, 2.9, 0.82);
 
     wiresGroup = new THREE.Group();
     particlesGroup = new THREE.Group();
     scene.add(wiresGroup); scene.add(particlesGroup);
 
     buildMeter();
+    // 关键：机芯局部坐标系就是 meterGroup 局部坐标系，必须挂到 meterGroup 下而不是 scene 下
+    meterGroup.add(xrayGroup);
+    xrayGroup.visible = false;
     buildSourceAndLoad();
     buildSelectionRing();
+
+    overlayCanvas = $('kwh-overlay');
+    overlayCtx = overlayCanvas ? overlayCanvas.getContext('2d') : null;
+
     initOrbitControls();
     setViewPreset('perspective');
-    ORBIT.theta = ORBIT.tTheta; ORBIT.phi = ORBIT.tPhi; ORBIT.dist = ORBIT.tDist; ORBIT.target.copy(ORBIT.tTarget);
+    ORBIT.theta = ORBIT.tTheta; ORBIT.phi = ORBIT.tPhi; ORBIT.dist = ORBIT.tDist;
+    ORBIT.target.copy(ORBIT.tTarget);
     ORBIT.applyNow();
     handleResize();
     updateInnerLabelsVisibility();
+    renderer.shadowMap.needsUpdate = true;
   }
 
-  var lastFrame = 0;
+  var lastFrame = 0, lastWireSig = '';
   function frame(now) {
     if (!lastFrame) lastFrame = now;
     var dtReal = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
     lastFrame = now;
 
-    var prevRev = core.revTotal;
-    var prevSw = core.sw.t;
     if (dtReal > 0) core.step(dtReal * core.speed);
 
+    var wSig = '';
+    for (var wi = 0; wi < core.wires.length; wi++) wSig += core.wires[wi].id + ',';
+    if (wSig !== lastWireSig) { lastWireSig = wSig; syncWireMeshes(); }
+
     var camMoved = orbitStep();
-    var physicsMoving = Math.abs(core.omegaRev) > 1e-4 || core.sw.running || core.overloadSec > 0;
-    var visualAnimating = core.wires.some(function (w) { return Math.abs(core.sol.wireI[core.wires.indexOf(w)]) > 0.05; }) && showCurrent && core.switchOn;
+    var physicsMoving = Math.abs(core.omegaRev) > 1e-5 || core.sw.running || core.overloadSec > 0 || core.blocked;
+    var visualAnimating = showCurrent && core.switchOn && core.wires.some(function (w, idx) { return Math.abs(core.sol.wireI[idx] || 0) > 0.05; });
+    var leverMoving = switchLever && Math.abs((core.switchOn ? 0 : 0.96) - switchLever.rotation.x) > 0.012;
+    if (leverMoving && renderer) renderer.shadowMap.needsUpdate = true;
 
     updateWheelsAndDisk();
     updateSourceLoadVisuals();
     updateWireVisuals(dtReal);
     updateFastHUD();
 
-    if (physicsMoving || visualAnimating || camMoved || needRenderFlag) renderNow();
+    if (physicsMoving || visualAnimating || camMoved || leverMoving || needRenderFlag) renderNow();
     requestAnimationFrame(frame);
   }
 
@@ -2999,6 +4249,8 @@
     stageEl.insertAdjacentHTML('beforeend', '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fca5a5;background:rgba(2,6,23,.9);padding:20px;text-align:center;z-index:30">3D 渲染初始化失败：' + escapeHtml(bootError) + '</div>');
   }
 
+  core.autoWire();
+  syncWireMeshes();
   renderLoadChips();
   updateTermLabels();
   bindEvents();
@@ -3060,7 +4312,33 @@
     bootError: function () { return bootError; },
     shellCount: function () { return shellItems.length; },
     plateIsShell: function () {
-      return shellItems.some(function (it) { return it.mesh.material === it.fadeMat && it.origMat.alphaTest === 0.5; });
+      return shellItems.some(function (it) { return it.mesh.userData.isNameplate === true && it.mesh.material === it.fadeMat; });
+    },
+    nameplateDataUrl: function () { return plateTexObj ? plateTexObj.canvas.toDataURL('image/png') : null; },
+    switchScreenPos: function () {
+      if (!switchLever) return null;
+      var v = new THREE.Vector3(0, 0.62, 0.06);
+      switchLever.localToWorld(v);
+      v.project(camera);
+      var rect = canvas.getBoundingClientRect();
+      return { x: rect.left + (v.x + 1) * 0.5 * rect.width, y: rect.top + (1 - v.y) * 0.5 * rect.height };
+    },
+    camOk: function () {
+      return !!(camera && isFinite(camera.position.x) && isFinite(camera.position.y) && isFinite(camera.position.z) &&
+        isFinite(ORBIT.dist) && ORBIT.dist > 0 && isFinite(ORBIT.phi) && isFinite(ORBIT.theta));
+    },
+    stats: function () {
+      var ri = renderer ? renderer.info.render : { calls: 0, triangles: 0 };
+      var overlaps = [];
+      return {
+        drawCalls: ri.calls, triangles: ri.triangles,
+        camPos: camera ? [camera.position.x, camera.position.y, camera.position.z] : null,
+        xray: xrayOn, view: currentViewName, wireCount: core.wires.length,
+        shellCount: shellItems.length, xrayChildren: xrayGroup ? xrayGroup.children.length : 0,
+        xrayParentIsMeter: !!(xrayGroup && meterGroup && xrayGroup.parent === meterGroup),
+        diskTilt: rotorGroup ? [rotorGroup.rotation.x, rotorGroup.rotation.z] : null,
+        overlaps: overlaps
+      };
     },
     examSubmitValue: function (val) {
       setMode('exam');
