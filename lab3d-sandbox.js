@@ -14,6 +14,12 @@ import { CATALOG, buildRheostat, buildSwitch, buildBattery, buildBulb, buildMete
   buildStorageBattery, buildResistor, buildPower,
   buildResistanceBox, buildRheoboard, buildLed, buildJoule, buildCalorimeter,
   buildPotentiometer, RBOARD_WIRES, DIM } from './lab3d-kit.js?build=32';
+// Pro 器材库：重做的高精度器材 + 4 件新增器材（灵敏电流计 / 单刀双掷 / 插入式电阻箱 / 小电动机）
+import { PRO_BUILDERS, PRO_ITEMS } from './lab3d-kit-pro.js?build=1';
+const CATALOG_ALL = CATALOG.map((c) => {
+  const k = c.key || c.type;
+  return PRO_BUILDERS[k] ? Object.assign({}, c, { build: PRO_BUILDERS[k] }) : c;
+}).concat(PRO_ITEMS);
 
 const $ = (id) => document.getElementById(id);
 
@@ -69,33 +75,55 @@ if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorS
 // 用 ACES 把高光压下来，墙面才有层次。
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.02;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 // 参考站风格：纯深灰背景（无房间墙面 / 柜子 / 窗户 / 地砖），器材直接摆在深色台面上。
-scene.background = new THREE.Color(0x262626);
-scene.fog = new THREE.Fog(0x262626, 3600, 6800);
+scene.background = new THREE.Color(0x17191d);
+scene.fog = new THREE.Fog(0x17191d, 4200, 8200);
 
 const camera = new THREE.PerspectiveCamera(40, 1.6, 1, 12000);
 
-// 环境反射：金属件（滑杆 / 滚花柱 / 绕线）没有环境贴图会发黑
+// 环境反射：自建 PMREM 摄影棚柔光箱（渐变穹顶 + 4 条高亮灯带 + 暖色地面反弹），
+// 金属件（滑杆 / 滚花柱 / 绕线 / 铜片）才有真正的条形高光反射。
 (function buildEnv() {
   try {
-    const cv = document.createElement('canvas');
-    cv.width = 256; cv.height = 128;
-    const g = cv.getContext('2d');
-    const lg = g.createLinearGradient(0, 0, 0, 128);
-    lg.addColorStop(0.00, '#9db2cc');
-    lg.addColorStop(0.40, '#33445c');
-    lg.addColorStop(0.56, '#121b28');
-    lg.addColorStop(1.00, '#070c14');
-    g.fillStyle = lg; g.fillRect(0, 0, 256, 128);
-    g.fillStyle = 'rgba(255,255,255,.6)';
-    g.beginPath(); g.ellipse(64, 28, 40, 15, 0, 0, Math.PI * 2); g.fill();
-    const tex = new THREE.CanvasTexture(cv);
-    tex.mapping = THREE.EquirectangularReflectionMapping;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    scene.environment = tex;
-  } catch (e) { /* 只是观感 */ }
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const env = new THREE.Scene();
+    // 渐变穹顶（顶点色）
+    const domeGeo = new THREE.SphereGeometry(30, 32, 20);
+    const pos = domeGeo.attributes.position, col = new Float32Array(pos.count * 3);
+    const cTop = new THREE.Color(0xdfe8f5), cMid = new THREE.Color(0x3b4250), cBot = new THREE.Color(0x111316);
+    const tmpC = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const t = Math.max(0, Math.min(1, pos.getY(i) / 30 * 0.5 + 0.5));
+      if (t > 0.55) tmpC.copy(cMid).lerp(cTop, (t - 0.55) / 0.45);
+      else tmpC.copy(cBot).lerp(cMid, t / 0.55);
+      col[i * 3] = tmpC.r; col[i * 3 + 1] = tmpC.g; col[i * 3 + 2] = tmpC.b;
+    }
+    domeGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    env.add(new THREE.Mesh(domeGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+    // 柔光箱灯带（toneMapped:false 的高亮片）
+    const boxMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(7.5, 7.8, 8.4), toneMapped: false, side: THREE.DoubleSide });
+    const warmMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(6.4, 5.4, 4.2), toneMapped: false, side: THREE.DoubleSide });
+    const coolMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.2, 5.2, 6.6), toneMapped: false, side: THREE.DoubleSide });
+    const addBox = (w, h, mat, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      m.position.set(x, y, z); m.lookAt(0, 1.2, 0); env.add(m);
+    };
+    addBox(14, 2.2, boxMat, 0, 10, 3);
+    addBox(10, 1.6, warmMat, -11, 5.5, 4);
+    addBox(10, 1.6, coolMat, 11, 5.5, -3);
+    addBox(12, 1.4, coolMat, 0, 4.5, -12);
+    addBox(9, 1.2, boxMat, -4, 7.5, -8);
+    // 地面暖反弹
+    const bounce = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.16, 0.145, 0.12) }));
+    bounce.rotation.x = -Math.PI / 2; bounce.position.y = -4; env.add(bounce);
+    const rt = pmrem.fromScene(env, 0.035, 0.1, 100);
+    scene.environment = rt.texture;
+    try { pmrem.dispose(); } catch (_) {}
+  } catch (e) { console.warn('[lab3d] env', e); }
 })();
 
 // ============================================================
@@ -138,8 +166,10 @@ const matGlass = new THREE.MeshPhysicalMaterial({
   side: THREE.DoubleSide, depthWrite: false,
 });
 const matWood = new THREE.MeshStandardMaterial({ color: 0x9a7452, roughness: 0.62, metalness: 0.06 });
-const matTop = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.78, metalness: 0.06 });
-const matRim = new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.7, metalness: 0.08 });
+const matTop = new THREE.MeshStandardMaterial({
+  color: 0x1e2227, roughness: 0.72, metalness: 0.1, envMapIntensity: 0.38,
+});
+const matRim = new THREE.MeshStandardMaterial({ color: 0x131518, roughness: 0.68, metalness: 0.15, envMapIntensity: 0.35 });
 const matLeg = new THREE.MeshStandardMaterial({ color: 0x7c8895, roughness: 0.42, metalness: 0.62 });
 const matLamp = new THREE.MeshBasicMaterial({ color: 0xfff6e2 });
 
@@ -180,6 +210,7 @@ function buildTable() {
   const W = DESK.w, D = DESK.d;
   const top = new THREE.Mesh(new THREE.BoxGeometry(W, TABLE_T, D), matTop);
   top.position.y = -TABLE_T / 2;
+  top.receiveShadow = true;
   top.userData.role = 'deskTop';
   tableGroup.add(top);
   // 深色包边（一圈，比台面高一点点）
@@ -223,16 +254,25 @@ function resizeDesk(w, d) {
   return true;
 }
 
-// 灯光：中性柔和主光 + 弱补光，避免偏蓝冷调，贴近参考站的棚拍观感。
-scene.add(new THREE.HemisphereLight(0xf2f2f2, 0x2a2a2a, 0.62));
-const key = new THREE.DirectionalLight(0xffffff, 1.15);
-key.position.set(900, 1700, 1100);
+// 灯光：暖白主光（带 2048 软阴影）+ 半球环境 + 冷补光 + 轮廓光
+const hemi = new THREE.HemisphereLight(0xf3f5fa, 0x2c2a27, 0.42);
+scene.add(hemi);
+const key = new THREE.DirectionalLight(0xfff4e6, 1.8);
+key.position.set(760, 1500, 980);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -1500; key.shadow.camera.right = 1500;
+key.shadow.camera.top = 1300; key.shadow.camera.bottom = -1300;
+key.shadow.camera.near = 200; key.shadow.camera.far = 4200;
+key.shadow.bias = -0.0006;
+key.shadow.normalBias = 1.2;
+key.shadow.radius = 4;
 scene.add(key);
-const fill = new THREE.DirectionalLight(0xe8ecf2, 0.34);
-fill.position.set(-1100, 900, 800);
+const fill = new THREE.DirectionalLight(0xcfdcf2, 0.38);
+fill.position.set(-1100, 820, 760);
 scene.add(fill);
-const rim = new THREE.DirectionalLight(0xffffff, 0.28);
-rim.position.set(200, 700, -1200);
+const rim = new THREE.DirectionalLight(0xffffff, 0.55);
+rim.position.set(180, 760, -1250);
 scene.add(rim);
 
 // ============================================================
@@ -247,10 +287,10 @@ const cam = {
 // 视角只描述「从哪看」，距离一律由 fitDistance() 按桌面尺寸现算 ——
 // 桌面会随器材增长，写死 dist 的话加几件器材桌子就出画了。
 const VIEWS = {
-  persp:   { yaw: -0.34, pitch: 0.40, k: 1.00, target: [0, 80, 0] },
-  front:   { yaw: 0,     pitch: 0.20, k: 0.98, target: [0, 130, 0] },
-  top:     { yaw: 0,     pitch: 1.06, k: 0.98, target: [0, 40, 0] },
-  closeup: { yaw: -0.26, pitch: 0.34, k: 0.66, target: [0, 40, 0] },
+  persp:   { yaw: -0.42, pitch: 0.39, k: 1.00, target: [0, 0, 0] },
+  front:   { yaw: 0,     pitch: 0.19, k: 0.98, target: [0, 0, 0] },
+  top:     { yaw: 0,     pitch: 1.05, k: 0.98, target: [0, 0, 0] },
+  closeup: { yaw: -0.32, pitch: 0.33, k: 0.72, target: [0, 0, 0] },
 };
 // 取景：把 DESK 完整框进【没被器材箱挡住的那块画幅】里。
 // 🔴 器材箱是舞台内的浮层（全屏里也在），它压着画面左侧约 210 px。
@@ -258,21 +298,42 @@ const VIEWS = {
 //    所以可用宽度要扣掉这一段，再把桌子在画面上整体往右推半个被挡宽度。
 const KIT_PX = 210;
 function kitFrac() {
+  const kb = $('kitbox');
+  if (kb && kb.classList.contains('hide')) return 0.015;   // 器材箱收起 / 手机小屏：不再预留左侧宽度
   const cw = Math.max(620, canvas.clientWidth || 1200);
   return Math.min(0.26, KIT_PX / cw);
+}
+function itemsExtent() {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, maxH = 0;
+  items.forEach((it) => {
+    const b = boundsOf(it);
+    const x = it.group.position.x, z = it.group.position.z;
+    minX = Math.min(minX, x - b.hw); maxX = Math.max(maxX, x + b.hw);
+    minZ = Math.min(minZ, z - b.hd); maxZ = Math.max(maxZ, z + b.hd);
+    const ty = ((it.api && it.api.topY) || 120) * (it.scale || KIT_SCALE);
+    maxH = Math.max(maxH, ty);
+  });
+  if (!items.length) return { cx: 0, cz: 0, w: 720, d: 460, h: 230 };
+  return {
+    cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2,
+    w: Math.max(440, maxX - minX), d: Math.max(300, maxZ - minZ),
+    h: Math.max(170, maxH),
+  };
 }
 function fitFrame(pitch, k) {
   const fovV = (camera.fov * Math.PI) / 180;
   const f = kitFrac();
-  // 🔴 spanW 必须 ≥ 整张桌面宽度：器材是铺满桌面排的，只框 74% 的话最右那件
-  //    一定出画（实测「电流表被裁掉一半」）。这里取 1.04 留一点点呼吸边。
-  const spanW = (DESK.w * 1.04) / Math.max(0.5, 1 - f);
-  const spanH = Math.max(420, DESK.d * Math.sin(Math.max(0.12, pitch)) + 340);
+  const ex = itemsExtent();
+  // 取景按【器材群】而不是整张桌面：只有一台变阻器时也要占画面 1/3 以上。
+  const spanW = Math.max(430, ex.w * 1.06) / Math.max(0.5, 1 - f);
+  const spanH = Math.max(300, ex.d * Math.sin(Math.max(0.12, pitch)) + ex.h * 0.9 + 155);
   const dW = (spanW / 2) / (Math.tan(fovV / 2) * Math.max(0.45, camera.aspect));
   const dH = (spanH / 2) / Math.tan(fovV / 2);
   return {
-    dist: Math.max(dW, dH) * 1.02 * (k || 1),
-    tx: -DESK.w * f * 0.72,
+    dist: Math.max(dW, dH) * 1.03 * (k || 1),
+    tx: ex.cx - (ex.w + 260) * f * 0.55,
+    tz: ex.cz,
+    ty: ex.h * 0.36,
   };
 }
 function applyView(name) {
@@ -281,17 +342,19 @@ function applyView(name) {
   const fr = fitFrame(v.pitch, v.k);
   cam.yawT = v.yaw; cam.pitchT = v.pitch;
   cam.distT = fr.dist;
-  cam.targetT.set(fr.tx + (v.target[0] || 0), v.target[1], v.target[2]);
+  cam.targetT.set(fr.tx + (v.target[0] || 0), fr.ty + (v.target[1] || 0), fr.tz + (v.target[2] || 0));
   document.querySelectorAll('[data-view]').forEach((b) => {
     b.classList.toggle('on', b.dataset.view === name);
   });
 }
-// 桌面长大 / 画幅变化 ⇒ 当前视角重新取一次景（不跳视角，只拉远）
+// 器材变化 / 画幅变化 ⇒ 重新按器材群取景（平滑缓动，不跳视角）
 function fitToDesk() {
   const v = VIEWS[state.view] || VIEWS.persp;
   const fr = fitFrame(v.pitch, v.k);
   cam.distT = fr.dist;
   cam.targetT.x = fr.tx + (v.target[0] || 0);
+  cam.targetT.y = fr.ty + (v.target[1] || 0);
+  cam.targetT.z = fr.tz + (v.target[2] || 0);
 }
 function updateCamera() {
   cam.yaw += (cam.yawT - cam.yaw) * 0.18;
@@ -346,7 +409,7 @@ const BUILDERS = {
 // 🔴 卡片键（key）≠ 物理类型（type）：蓄电池、干电池组在 circuit-core 里都是
 //    `battery`，但外观完全不同 ⇒ 器材库按 key 建卡片、求解按 type 认元件。
 const META = {};
-CATALOG.forEach((c) => { META[c.key || c.type] = c; });
+CATALOG_ALL.forEach((c) => { META[c.key || c.type] = c; });
 const metaOf = (it) => META[it.key || it.type] || META[it.type] || { label: it.type };
 
 // ── 有序排布 ──────────────────────────────────────────────────
@@ -362,45 +425,44 @@ function relayoutAuto() {
   const autos = items.filter((it) => it.auto !== false);
   if (!autos.length) return;
   const bs = autos.map((o) => boundsOf(o));
-  const totalW = bs.reduce((s, b) => s + b.hw * 2, 0) + ROW_GAP * (autos.length - 1);
-  // ① 桌面宽度：装得下就一行摆完，最多 ROW_MAX_W
-  const padX = EDGE * 2 + 60;
-  resizeDesk(Math.min(ROW_MAX_W, totalW) + padX, DESK.d);
-  // ② 分组
+  const gap = 52;
+  const sumW = bs.reduce((s, b) => s + b.hw * 2, 0);
+  // 目标行宽：器材多时自动折成 2~3 行紧凑矩阵（不再是 3600mm 的一字长蛇），
+  // 器材群聚在画面中央，每件都能看清细节。
+  let rowMax = Math.min(1160, Math.max(540, Math.sqrt(Math.max(1, sumW) * 430 * 1.5)));
+  if (autos.length <= 2) rowMax = Math.max(rowMax, sumW + gap);
   const rows = [];
-  let row = [], rowW = 0;
-  const usable = placeArea().x * 2;
+  let row = [], rowW = 0, rowH = 0;
   autos.forEach((o, i) => {
-    const w = bs[i].hw * 2;
-    if (row.length && rowW + ROW_GAP + w > usable) {
-      rows.push({ items: row, w: rowW, i0: i - row.length, bs: bs.slice(i - row.length, i) });
-      row = []; rowW = 0;
+    const b = bs[i], w = b.hw * 2, h = b.hd * 2;
+    if (row.length && rowW + gap + w > rowMax) {
+      rows.push({ items: row, w: rowW, h: rowH });
+      row = []; rowW = 0; rowH = 0;
     }
-    if (row.length) rowW += ROW_GAP;
-    row.push(o); rowW += w;
+    if (row.length) rowW += gap;
+    row.push(o); rowW += w; rowH = Math.max(rowH, h);
   });
-  if (row.length) rows.push({ items: row, w: rowW, i0: autos.length - row.length, bs: bs.slice(autos.length - row.length) });
-  // ③ 桌深：行高之和 + 边距
-  const need = rows.reduce((s, r) => s + Math.max(...r.bs.map((b) => b.hd)) * 2 + ROW_GAP, 0) + EDGE * 2 + 100;
-  resizeDesk(DESK.w, need);
-  // ④ 逐行居中摆（居中就好 —— 「避开器材箱」由相机 target 负责，见 fitFrame 的 tx：
-  //    器材和桌面同中心，取景按桌面算就一定装得下，不会出现「偏右那件被裁掉」）
-  const a = placeArea();
-  let z = a.zFront;
+  if (row.length) rows.push({ items: row, w: rowW, h: rowH });
+  const widest = Math.max(...rows.map((r) => r.w));
+  const totalD = rows.reduce((s, r) => s + r.h, 0) + gap * (rows.length - 1);
+  const deskW = Math.max(DESK_MIN.w, widest + EDGE * 2 + 140);
+  const deskD = Math.max(DESK_MIN.d, totalD + EDGE * 2 + 180);
+  resizeDesk(deskW, deskD);
+  let zc = -totalD / 2;
   rows.forEach((r) => {
-    const maxHd = Math.max(...r.bs.map((b) => b.hd));
+    const maxHd = Math.max(...r.items.map((o) => boundsOf(o).hd));
     let cx = -r.w / 2;
     r.items.forEach((o, i) => {
-      const b = r.bs[i];
-      // 夹进桌面：右移让位后，最右那件可能压到桌沿外（自检 onTable 会红）
+      const b = boundsOf(o);
       const lim = limitOf(o);
       o.group.position.x = Math.max(-lim.x, Math.min(lim.x, cx + b.hw));
-      o.group.position.z = z - maxHd;
-      cx += b.hw * 2 + ROW_GAP;
+      o.group.position.z = Math.max(-lim.z, Math.min(lim.z, zc + maxHd + (r.h / 2 - maxHd)));
+      cx += b.hw * 2 + gap;
       refreshWiresFor(o);
     });
-    z -= maxHd * 2 + ROW_GAP;
+    zc += r.h + gap;
   });
+  applyView(state.view || 'persp');
 }
 
 // 器材「变宽」以后可能压到邻居身上（电池 2 节→3 节）：
@@ -467,7 +529,16 @@ function addItemRaw(key, worldPos) {
   // 器材统一缩放：1:1 建模时变阻器只有 130 mm，放在 1680 mm 的桌上只剩一小截；
   // 放大 2.2 倍又显得「桌子小、元件大」。KIT_SCALE 取中间值，比例才对得上真实实验台。
   g.scale.setScalar(KIT_SCALE);
+  // 真实投影：金属/胶木都投下软阴影；玻璃与接触影平面不投影
+  g.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.userData.role === 'shadow') { o.castShadow = false; o.receiveShadow = false; return; }
+    const m = o.material;
+    const glass = (m && m.userData && m.userData.proGlass) || (m && m.transparent && m.opacity < 0.4);
+    o.castShadow = !glass; o.receiveShadow = !glass;
+  });
   scene.add(g);
+  if (api.shadow) api.shadow.visible = state.shadow;
 
   itemSeq += 1;
   // 拖放过来的器材位置由用户定（auto=false，不参与自动重排）；点卡片放的由 relayoutAuto 摆。
@@ -486,6 +557,7 @@ function addItemRaw(key, worldPos) {
   select(item);
   syncUI();
   recompute();
+  if (!worldPos) fitToDesk();
   if (!historyPaused) toast('放上了 ' + (meta ? meta.label : physType));
   return item;
 }
@@ -516,6 +588,7 @@ function removeItemRaw(item) {
   if (state.focusMeter === item) state.focusMeter = null;   // 放大表盘的那件被拿走了就退出放大
   syncUI();
   recompute();
+  fitToDesk();
 }
 
 function clearAll() {
@@ -535,7 +608,8 @@ function select(item) {
   state.selected = item || null;
   // 🔴 点了器材就把参数面板摊开：用户要的是「点一下就能看到它的参数」，
   //    面板默认收起时，点器材只是高亮，参数藏在右上角一个小药丸后面，等于没有。
-  if (item) setParamsOpen(true);
+  const smallScr = typeof matchMedia === 'function' && matchMedia('(max-width:760px)').matches;
+  if (item && !smallScr) setParamsOpen(true);
   syncUI();
 }
 
@@ -647,9 +721,9 @@ const WIRE_COLORS = [
 // 导线长度三档（参考站：短 150 / 中 270 / 长 400 mm）。
 // 本地用松弛弧幅近似：档越长，桌面段中间的自然弧度越大。
 const WIRE_LENGTHS = [
-  { id: 'short', label: '短', mm: 150, bulge: 0.35 },
-  { id: 'mid', label: '中', mm: 270, bulge: 1.0 },
-  { id: 'long', label: '长', mm: 400, bulge: 1.7 },
+  { id: 'short', label: '短', mm: 150, bulge: 0.22 },
+  { id: 'mid', label: '中', mm: 270, bulge: 0.62 },
+  { id: 'long', label: '长', mm: 400, bulge: 1.05 },
 ];
 const wireMats = {}, wireMatsSel = {};
 WIRE_COLORS.forEach((c) => {
@@ -952,16 +1026,16 @@ function previewToPointer(from, clientX, clientY, hit) {
 //
 //    于是同一台表两根柱之间的短线，就是「贴着接线板走的一小段弧」，
 //    长线则是「下桌 → 绕过别的器材 → 上来」，从任何角度看都是对的。
-const WIRE_R = 3.0;
-const WIRE_G = 5.6;           // 桌面段离台面的高度（≈ 导线半径 ×1.9：
+const WIRE_R = 1.9;
+const WIRE_G = 3.5;           // 桌面段离台面的高度（≈ 导线半径 ×1.9：
                               // CatmullRom 在两端会下冲一点，抬到 5.6 才不会陷进台面）
-const WIRE_PAD = WIRE_R + 12; // 绕行时离别的器材轮廓至少留 12 mm（软线不会贴着壳走）
+const WIRE_PAD = WIRE_R + 7; // 绕行时离别的器材轮廓留 7 mm（软线不贴着壳走，也不把桌面切成迷宫）
 const WIRE_STEP = 6;          // 折线重采样步长（mm）：y 的过渡要靠它来铺开
 const WIRE_SLOPE = 1.0;       // 导线允许的最大爬升斜率（1 = 45°，软线不会更陡）
 // 电流流动粒子：沿线移动的琥珀色小珠
-const beadGeo = new THREE.SphereGeometry(WIRE_R * 0.95, 12, 8);
+const beadGeo = new THREE.SphereGeometry(WIRE_R * 0.92, 12, 8);
 const beadMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
-const BEADS_PER_WIRE = 3;
+const BEADS_PER_WIRE = 4;
 // 某个桌面位置上「至少要抬到多高」才能从器材上面跨过去（给自由端预览用）。
 function clearanceAt(x, z, skipA, skipB, skipPts) {
   let y = 0;
@@ -1119,42 +1193,147 @@ function smoothWireY(pts, step, slope) {
   for (let i = 0; i < pts.length; i++) if (pts[i].y < WIRE_G) pts[i].y = WIRE_G;
 }
 
-// 桌面上的可见性图最短路：节点 = 起终点 + 各障碍矩形的 4 个角，边不许穿矩形
+// 桌面网格 A* 寻路：18 mm 栅格、8 邻域（禁止斜穿障碍角）。
+// 旧版可见性图在重叠障碍矩形边界上会沿角点连续折返，导线绕成弹簧；
+// 栅格 A* 得到的是真正干净的最短折线，再压成转折点 + 倒圆即可。
 function wireRouteOnTable(s, g, rects) {
-  const nodes = [{ x: s.x, z: s.z }, { x: g.x, z: g.z }];
-  rects.forEach((r) => {
-    nodes.push({ x: r.minX, z: r.minZ }, { x: r.maxX, z: r.minZ },
-               { x: r.maxX, z: r.maxZ }, { x: r.minX, z: r.maxZ });
-  });
-  const N = nodes.length;
-  const dist = new Array(N).fill(Infinity);
-  const prev = new Array(N).fill(-1);
-  const used = new Array(N).fill(false);
-  dist[0] = 0;
-  const clear = (a, b) => {
-    const na = nodes[a], nb = nodes[b];
+  const STEP = 18;
+  // 直线可通就直连（最常见，零开销）
+  const straightClear = (() => {
     for (let i = 0; i < rects.length; i++) {
-      if (segCrossRect(na.x, na.z, nb.x, nb.z, rects[i])) return false;
+      if (segCrossRect(s.x, s.z, g.x, g.z, rects[i], 1)) return false;
     }
     return true;
-  };
-  for (let step = 0; step < N; step++) {
-    let u = -1, bd = Infinity;
-    for (let i = 0; i < N; i++) if (!used[i] && dist[i] < bd) { bd = dist[i]; u = i; }
-    if (u < 0 || u === 1) break;
-    used[u] = true;
-    for (let v = 0; v < N; v++) {
-      if (used[v] || v === u) continue;
-      if (!clear(u, v)) continue;
-      const w = Math.hypot(nodes[u].x - nodes[v].x, nodes[u].z - nodes[v].z);
-      if (dist[u] + w < dist[v] - 1e-6) { dist[v] = dist[u] + w; prev[v] = u; }
+  })();
+  if (straightClear) return [{ x: s.x, z: s.z }, { x: g.x, z: g.z }];
+
+  let minX = Math.min(s.x, g.x), maxX = Math.max(s.x, g.x);
+  let minZ = Math.min(s.z, g.z), maxZ = Math.max(s.z, g.z);
+  rects.forEach((r) => {
+    minX = Math.min(minX, r.minX); maxX = Math.max(maxX, r.maxX);
+    minZ = Math.min(minZ, r.minZ); maxZ = Math.max(maxZ, r.maxZ);
+  });
+  const padG = STEP * 2;
+  minX -= padG; maxX += padG; minZ -= padG; maxZ += padG;
+  const W = Math.max(2, Math.ceil((maxX - minX) / STEP) + 1);
+  const H = Math.max(2, Math.ceil((maxZ - minZ) / STEP) + 1);
+  if (W * H > 9000) return [{ x: s.x, z: s.z }, { x: g.x, z: g.z }]; // 极端情况兜底
+  const gx = (x) => Math.max(0, Math.min(W - 1, Math.round((x - minX) / STEP)));
+  const gz = (z) => Math.max(0, Math.min(H - 1, Math.round((z - minZ) / STEP)));
+  const wx = (ix) => minX + ix * STEP, wz = (iz) => minZ + iz * STEP;
+  // 0 = 可走，1 = 障碍
+  const blocked = new Uint8Array(W * H);
+  for (let iz = 0; iz < H; iz++) {
+    for (let ix = 0; ix < W; ix++) {
+      const x = wx(ix), z = wz(iz);
+      for (let k = 0; k < rects.length; k++) {
+        const r = rects[k];
+        if (x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ) { blocked[iz * W + ix] = 1; break; }
+      }
     }
   }
-  if (!isFinite(dist[1])) return null;
+  const sx = gx(s.x), sz = gz(s.z), tx = gx(g.x), tz = gz(g.z);
+  blocked[sz * W + sx] = 0; blocked[tz * W + tx] = 0;
+  // 起终点所在格若压在障碍里，把周围一格也清开，避免出不去
+  const openNear = (cx, cz) => {
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const ix = cx + dx, iz = cz + dz;
+      if (ix >= 0 && ix < W && iz >= 0 && iz < H && !blocked[iz * W + ix]) return [ix, iz];
+    }
+    return null;
+  };
+  const sN = openNear(sx, sz), tN = openNear(tx, tz);
+  if (!sN || !tN) return [{ x: s.x, z: s.z }, { x: g.x, z: g.z }];
+  const S = sN[1] * W + sN[0], T = tN[1] * W + tN[0];
+  const N = W * H;
+  const gScore = new Float32Array(N).fill(Infinity);
+  const fScore = new Float32Array(N).fill(Infinity);
+  const came = new Int32Array(N).fill(-1);
+  const closed = new Uint8Array(N);
+  const open = [S];
+  gScore[S] = 0;
+  const heur = (i) => {
+    const ix = i % W, iz = (i - ix) / W;
+    const dx = Math.abs(ix - tN[0]), dz = Math.abs(iz - tN[1]);
+    return Math.max(dx, dz) + 0.4142 * Math.min(dx, dz);
+  };
+  fScore[S] = heur(S);
+  const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142]];
+  let found = false, guard = 0;
+  while (open.length && guard++ < 12000) {
+    // 线性取最小 f（规模小，够快）
+    let bi = 0;
+    for (let k = 1; k < open.length; k++) if (fScore[open[k]] < fScore[open[bi]]) bi = k;
+    const cur = open[bi]; open[bi] = open[open.length - 1]; open.pop();
+    if (cur === T) { found = true; break; }
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+    const cx = cur % W, cz = (cur - cx) / W;
+    for (const [dx, dz, cost] of DIRS) {
+      const nx = cx + dx, nz = cz + dz;
+      if (nx < 0 || nx >= W || nz < 0 || nz >= H) continue;
+      const ni = nz * W + nx;
+      if (blocked[ni] || closed[ni]) continue;
+      // 斜走不许穿过两个直角邻格都是障碍的角
+      if (dx && dz) {
+        if (blocked[cz * W + nx] || blocked[nz * W + cx]) continue;
+      }
+      const ng = gScore[cur] + cost;
+      if (ng < gScore[ni] - 1e-6) {
+        gScore[ni] = ng; fScore[ni] = ng + heur(ni); came[ni] = cur;
+        open.push(ni);
+      }
+    }
+  }
+  if (!found) return [{ x: s.x, z: s.z }, { x: g.x, z: g.z }];
   const chain = [];
-  let k = 1;
-  while (k !== -1) { chain.push(nodes[k]); k = prev[k]; }
-  return chain.reverse();
+  for (let k = T; k !== -1; k = came[k]) {
+    const ix = k % W, iz = (k - ix) / W;
+    chain.push({ x: wx(ix), z: wz(iz) });
+    if (k === S) break;
+  }
+  chain.reverse();
+  // 起点/终点用真实坐标替换栅格点
+  chain[0] = { x: s.x, z: s.z };
+  chain[chain.length - 1] = { x: g.x, z: g.z };
+  // 只保留真正的转折点（共线点全部丢掉）
+  const turns = [chain[0]];
+  for (let i = 1; i < chain.length - 1; i++) {
+    const a = turns[turns.length - 1], b = chain[i], c = chain[i + 1];
+    const ax = b.x - a.x, az = b.z - a.z, bx = c.x - b.x, bz = c.z - b.z;
+    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+    if (la < 1e-3 || lb < 1e-3) continue;
+    const cross = (ax * bz - az * bx) / (la * lb);
+    const dot = (ax * bx + az * bz) / (la * lb);
+    if (Math.abs(cross) > 0.22 || dot < 0) turns.push(b);
+  }
+  turns.push(chain[chain.length - 1]);
+  return turns;
+}
+
+// 去掉共线点与极短折返：可见性图在重叠障碍角点之间会给出很多碎折点，
+// 不化简的话每个折点都倒一次圆，导线就会绕成弹簧。
+function simplifyXZ(pts, minSeg = 6, minTurnDeg = 16) {
+  if (!pts || pts.length < 3) return pts || [];
+  const out = [pts[0]];
+  const cosLim = Math.cos(minTurnDeg * Math.PI / 180);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i], last = out[out.length - 1];
+    if (Math.hypot(p.x - last.x, p.z - last.z) < minSeg) continue;
+    let j = i + 1;
+    while (j < pts.length && Math.hypot(pts[j].x - p.x, pts[j].z - p.z) < minSeg) j++;
+    if (j >= pts.length) break;
+    const q = pts[j];
+    const ax = last.x - p.x, az = last.z - p.z, bx = q.x - p.x, bz = q.z - p.z;
+    const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1;
+    const cosT = (ax * bx + az * bz) / (la * lb);
+    if (cosT < cosLim) out.push(p);     // 只有真的拐弯才保留
+  }
+  const lastPt = pts[pts.length - 1];
+  const tail = out[out.length - 1];
+  if (!tail || Math.hypot(lastPt.x - tail.x, lastPt.z - tail.z) >= 0.01) out.push(lastPt);
+  else out[out.length - 1] = lastPt;
+  return out;
 }
 
 // 折线拐角倒圆（二次贝塞尔，控制点就是拐点）：导线不会走直角
@@ -1247,7 +1426,8 @@ function wireGeoFor(p1, p2, side, skipA, skipB, dir1, dir2, opts) {
     // 两端被器材围死、绕不出去 ⇒ 退回直连，靠 y 的兜底抬高（很少见）
     flat = [{ x: a1.x, z: a1.z }, { x: a2.x, z: a2.z }];
   }
-  flat = wireRoundCorners(flat, 24);
+  flat = simplifyXZ(flat, 8, 18);
+  flat = wireRoundCorners(flat, 22);
   const dense = resampleXZ(flat, WIRE_STEP);
 
   // 长度档：档越长，桌面段中间的自然横向弧度越大（端点钉死在柱上不动）。
@@ -1443,7 +1623,8 @@ function paramsOf(it) {
   if (it.type === 'resistor') return it.api.getParams();
   if (it.type === 'power') return it.api.getParams();
   if (it.type === 'resistancebox' || it.type === 'rheoboard' || it.type === 'led' ||
-      it.type === 'joule' || it.type === 'calorimeter' || it.type === 'potentiometer') {
+      it.type === 'joule' || it.type === 'calorimeter' || it.type === 'potentiometer' ||
+      it.type === 'galvanometer' || it.type === 'spdt' || it.type === 'plugbox' || it.type === 'motor') {
     return it.api.getParams();
   }
   return {};
@@ -1484,9 +1665,10 @@ function recompute() {
       it.api.setActiveSide(hasA && hasB ? 'AB' : (hasB ? 'B' : 'A'));
     }
     if (it.type === 'bulb' && it.api.setLit) it.api.setLit(rec);
-    if ((it.type === 'ammeter' || it.type === 'voltmeter') && it.api.setReading) {
+    if ((it.type === 'ammeter' || it.type === 'voltmeter' || it.type === 'galvanometer') && it.api.setReading) {
       it.api.setReading(rec);
     }
+    if (it.type === 'motor' && it.api.setSpin) it.api.setSpin(rec);
     if (it.type === 'led' && it.api.setLit) it.api.setLit(rec);
     if (it.type === 'calorimeter' && it.api.setTemp) it.api.setTemp(rec);
     if (it.type === 'joule' && it.api.setBox && rec && rec.boxes) {
@@ -1498,7 +1680,8 @@ function recompute() {
   wires.forEach((w) => {
     const ra = results && results.components ? results.components[w.a.item.id] : null;
     const rb = results && results.components ? results.components[w.b.item.id] : null;
-    w.energized = !!((ra && Math.abs(ra.i || 0) > 1e-3) || (rb && Math.abs(rb.i || 0) > 1e-3));
+    w.flow = Math.max(Math.abs((ra && ra.i) || 0), Math.abs((rb && rb.i) || 0));
+    w.energized = w.flow > 1e-3;
   });
   syncResultsUI();
 }
@@ -1647,10 +1830,12 @@ function pick(clientX, clientY) {
   const targets = items.map((i) => i.group)
     .concat(wires.filter((w) => w.mesh.visible).map((w) => w.mesh));
   const hits = raycaster.intersectObjects(targets, true);
+  let wireHit = null;          // 先记下最近的导线命中，但不让它挡住紧贴其后的器材
   for (const h of hits) {
-    // 导线：直接按 mesh 认
+    // 导线：记下最近一根，继续往后找有没有紧贴着的器材
     if (h.object.userData && h.object.userData.wireId) {
-      return { item: null, wireId: h.object.userData.wireId, point: h.point };
+      if (!wireHit) wireHit = h;
+      continue;
     }
     let o = h.object;
     let item = null;
@@ -1677,17 +1862,25 @@ function pick(clientX, clientY) {
       if (qz.userData && qz.userData.role === 'zeroKnob') { onZeroKnob = true; break; }
       qz = qz.parent;
     }
+    // 点中的是不是刀闸/单刀双掷的转动部分？（刀片、手柄、转轴）
+    let onBlade = false;
+    if (item.api && item.api.pivot) {
+      let qb = h.object;
+      while (qb) { if (qb === item.api.pivot) { onBlade = true; break; } qb = qb.parent; }
+    }
     // 点中的是不是接线柱？kit 里给柱子的 mesh 打了 termId
     let r = h.object, term = null;
     while (r) {
       if (r.userData && r.userData.termId) { term = r.userData.termId; break; }
       r = r.parent;
     }
+    // 刀片/手柄、表盘、调零旋钮区域命中时，绝不能因为「离柱子近」被抢判成点柱子
+    const skipTermFallback = onBlade || onZeroKnob || onFace;
     // 🔴 兜底：柱子 mesh 没打 termId 的器材（新增器材极容易漏，实测定值电阻、
     //    蓄电池、学生电源、电阻箱、导线板、LED、焦耳、电热瓶、电位器九件全漏 ⇒
     //    「两个接线柱接不上线」）。这里按「命中点离端子锚点多近」再判一次，
     //    锚点就是 termLocal 转成世界坐标的那个点。
-    if (!term && item.api.termLocal) {
+    if (!term && !skipTermFallback && item.api.termLocal) {
       let best = null, bestD = 14;
       Object.keys(item.api.termLocal).forEach((k) => {
         const d = termWorld(item, k).distanceTo(h.point);
@@ -1698,7 +1891,7 @@ function pick(clientX, clientY) {
     // 🔴 再兜底一层：柱子在器材壳【后面】时（干电池组的负极端就是这样），
     //    射线先打到壳，命中点离柱子锚点很远 ⇒ 上面那层也救不回来。
     //    这时改判「射线有没有从柱子的球里穿过」，有就算点中这个柱。
-    if (!term && item.api.termLocal) {
+    if (!term && !skipTermFallback && item.api.termLocal) {
       let best = null, bestD = Infinity;
       const hitPt = new THREE.Vector3();
       Object.keys(item.api.termLocal).forEach((k) => {
@@ -1710,8 +1903,18 @@ function pick(clientX, clientY) {
       });
       term = best;
     }
-    return { item, onSlider, onFace, onZeroKnob, term, point: h.point };
+    let qp = h.object, onPlug = false, plugIndex = -1;
+    while (qp) {
+      if (qp.userData && qp.userData.role === 'plug') { onPlug = true; plugIndex = qp.userData.plugIndex; break; }
+      qp = qp.parent;
+    }
+    // 导线在器材前面很远（>30mm）才判为点导线；贴着器材表面掠过的细线不抢点击
+    if (wireHit && h.distance - wireHit.distance > 30) {
+      return { item: null, wireId: wireHit.object.userData.wireId, point: wireHit.point };
+    }
+    return { item, onSlider, onFace, onZeroKnob, onPlug, plugIndex, onBlade, term, point: h.point };
   }
+  if (wireHit) return { item: null, wireId: wireHit.object.userData.wireId, point: wireHit.point };
   // 🔴 导线只有 6 mm 粗，鼠标点偏两三毫米就「点空」了（用户的原话是「点击导线就可以」）。
   //    这里补一层：射线到导线中心线的距离 < WIRE_HIT_R 也算点中。
   const near = nearestWire(clientX, clientY);
@@ -1836,15 +2039,16 @@ canvas.addEventListener('pointerdown', (e) => {
   if (hit && drag.mode === 'slide') {
     // 先把「滑片行程在屏幕上有多长」量出来：整段 slide 0→1 投影后的像素宽度。
     const it = hit.item;
-    const a = new THREE.Vector3(it.api.slideX(0), DIM.ROD_Y, 6);
-    const b = new THREE.Vector3(it.api.slideX(1), DIM.ROD_Y, 6);
+    const sy = (it.api.slider && it.api.slider.children.length) ? 70 : DIM.ROD_Y;
+    const a = new THREE.Vector3(it.api.slideX(0), sy, 0);
+    const b = new THREE.Vector3(it.api.slideX(1), sy, 0);
     it.group.localToWorld(a); it.group.localToWorld(b);
     const rect = canvas.getBoundingClientRect();
     const pa = a.project(camera), pb = b.project(camera);
     const px = Math.abs((pb.x - pa.x) * rect.width / 2);
     drag.slide0 = it.api.getSlide();
     drag.startX = e.clientX;
-    drag.pxPer = Math.max(30, px);
+    drag.pxPer = Math.max(44, px * 1.45);
   }
   canvas.classList.add('grabbing');
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
@@ -1988,26 +2192,44 @@ canvas.addEventListener('pointerup', (e) => {
       toast('选中一根导线（按 Delete 剪掉）');
     } else if (hit.term) {
       select(hit.item); selectWire(null); handleTermClick(hit);
-    } else if (hit.onZeroKnob && (hit.item.type === 'ammeter' || hit.item.type === 'voltmeter')) {
+    } else if (hit.onPlug && hit.item.type === 'plugbox') {
+      select(hit.item); selectWire(null);
+      const on = hit.item.api.togglePlug(hit.plugIndex);
+      recompute();
+      toast('插塞 P' + (hit.plugIndex + 1) + (on ? ' 拔出：该段电阻丝接入，R = ' + hit.item.api.getR() + ' Ω' : ' 插回：该段被短接，R = ' + hit.item.api.getR() + ' Ω'));
+    } else if (hit.onZeroKnob && (hit.item.type === 'ammeter' || hit.item.type === 'voltmeter' || hit.item.type === 'galvanometer')) {
       select(hit.item);
       selectWire(null);
       operateZeroKnob(hit.item);
-    } else if (hit.onFace && (hit.item.type === 'ammeter' || hit.item.type === 'voltmeter')) {
+    } else if (hit.onFace && (hit.item.type === 'ammeter' || hit.item.type === 'voltmeter' || hit.item.type === 'galvanometer')) {
       // 点表盘：放大 / 还原
       select(hit.item);
       selectWire(null);
       if (state.focusMeter === hit.item) unfocusMeter();
       else focusMeter(hit.item);
-    } else if (pending) {
-      // 正在等第二个接线柱：点到器材别处只是「点偏了」，别把已经选好的那个柱丢掉
-      select(hit.item);
-      toast('要接在红色接线柱上 —— 再点另一个柱');
     } else if (hit.item.type === 'switch' && !hit.onSlider) {
       // 点刀片 / 手柄 = 合闸或拉闸
+      cancelPending();
       hit.item.api.toggle();
       select(hit.item); selectWire(null);
       recompute();
       toast('开关' + (hit.item.api.isClosed() ? '闭合（通路）' : '断开（断路）'));
+    } else if (hit.item.type === 'spdt' && !hit.onSlider) {
+      cancelPending();
+      hit.item.api.trigger();
+      select(hit.item); selectWire(null);
+      recompute();
+      toast('单刀双掷开关：' + hit.item.api.stateText());
+    } else if (hit.item.type === 'motor' && !hit.onSlider) {
+      cancelPending();
+      hit.item.api.stall = !hit.item.api.stall;
+      select(hit.item); selectWire(null);
+      recompute();
+      toast('小电动机' + (hit.item.api.stall ? '被卡住：扇叶停转，电流变大' : '松开：扇叶重新转动'));
+    } else if (pending) {
+      // 正在等第二个接线柱：点到器材别处只是「点偏了」，别把已经选好的那个柱丢掉
+      select(hit.item);
+      toast('要接在红色接线柱上 —— 再点另一个柱');
     } else {
       select(hit.item); selectWire(null);
     }
@@ -2090,13 +2312,15 @@ let lastT = 0, renderCount = 0;
 let beadPhase = 0;
 function stepWires(dt) {
   const on = state.showCurrent;
-  beadPhase = (beadPhase + dt * 0.35) % 1;
   wires.forEach((w) => {
     const show = on && w.energized && w.curve && w.beads;
     if (w.beads) w.beads.visible = !!show;
     if (!show) return;
+    // 流速按电流饱和曲线：小电流也看得见，大电流不会飞成虚线
+    const spd = 0.16 + 0.62 * (1 - Math.exp(-Math.min(40, w.flow || 0) / 0.45));
+    w.phase = ((w.phase || 0) + dt * spd) % 1;
     w.beads.children.forEach((b, k) => {
-      const t = (beadPhase + k / BEADS_PER_WIRE) % 1;
+      const t = (w.phase + k / BEADS_PER_WIRE) % 1;
       b.position.copy(w.curve.getPointAt(t));
     });
   });
@@ -2173,6 +2397,13 @@ const ICONS = {
     '<circle cx="22" cy="22" r="2" fill="#334155" stroke="none"/>' +
     '<path d="M13 10q9-5 18 0" stroke="#94a3b8"/></g></svg>',
 };
+
+Object.assign(ICONS, {
+  galvanometer: '<svg viewBox="0 0 44 32"><g stroke="#334155" stroke-width="1.5" fill="none"><rect x="8" y="5" width="28" height="22" rx="3" fill="#f8fafc"/><path d="M12 21a12 12 0 0 1 20 0" stroke="#94a3b8"/><path d="M22 20l4-10" stroke="#dc2626" stroke-width="1.8"/><circle cx="22" cy="20" r="1.8" fill="#475569"/><text x="22" y="13" font-size="7" text-anchor="middle" fill="#0f172a" stroke="none">G</text></g></svg>',
+  spdt: '<svg viewBox="0 0 44 32"><g stroke="#334155" stroke-width="1.5" fill="none"><rect x="4" y="20" width="36" height="4" rx="1.5" fill="#1e293b"/><circle cx="10" cy="19" r="2.2" fill="#94a3b8"/><circle cx="34" cy="19" r="2.2" fill="#94a3b8"/><circle cx="22" cy="19" r="2.2" fill="#f59e0b"/><path d="M22 18L11 9" stroke="#475569" stroke-width="2.4" stroke-linecap="round"/></g></svg>',
+  plugbox: '<svg viewBox="0 0 44 32"><g stroke="#334155" stroke-width="1.4" fill="none"><rect x="4" y="12" width="36" height="12" rx="2.5" fill="#1e293b"/><circle cx="11" cy="18" r="2.6" fill="#f59e0b"/><circle cx="19" cy="18" r="2.6" fill="#f59e0b"/><circle cx="27" cy="18" r="2.6" fill="#94a3b8"/><circle cx="35" cy="18" r="2.6" fill="#f59e0b"/></g></svg>',
+  motor: '<svg viewBox="0 0 44 32"><g stroke="#334155" stroke-width="1.5" fill="none"><rect x="6" y="19" width="32" height="6" rx="2" fill="#1e293b"/><circle cx="22" cy="15" r="7" fill="#e2e8f0"/><path d="M22 15l7-5M22 15l-7-4M22 15l1 8" stroke="#f97316" stroke-width="2.6" stroke-linecap="round"/></g></svg>',
+});
 
 // ============================================================
 //  器材库缩略图：用一台【离屏 WebGL】把真器材拍成小图
@@ -2282,7 +2513,7 @@ function paintThumbs() {
 
 const paletteEl = $('palette');
 function buildPalette() {
-  CATALOG.forEach((c) => {
+  CATALOG_ALL.forEach((c) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'kit-card' + (c.ready ? '' : ' soon');
@@ -2730,6 +2961,84 @@ function buildParams() {
   }
 
   // ── 电流表 / 电压表：量程由「接在哪个红柱」决定，这里只显示 + 调零 + 示数
+  if (it.type === 'galvanometer') {
+    pSlideEl = pSlideOut = pRmaxEl = pRmaxOut = null;
+    const rec = results && results.components ? results.components[it.id] : null;
+    const mA = rec && rec.wired ? (rec.reading || 0) * 1000 : 0;
+    pSel.innerHTML =
+      '<div class="lab3d-field">' +
+        '<label>中心零位读数 <output>' + (rec && rec.wired ? ((mA >= 0 ? '+' : '') + mA.toFixed(1) + ' mA') : '—') + '</output></label>' +
+        '<small>零刻度在表盘中央：电流从 <b>+</b> 柱进、<b>−</b> 柱出向右偏，反接向左偏。量程 ±30 mA，内阻约 2 Ω。</small>' +
+      '</div>' +
+      '<div class="lab3d-field">' +
+        '<label>表针</label>' +
+        '<div class="lab3d-presets" style="grid-template-columns:1fr 1fr">' +
+          '<button type="button" id="pGalZero">' + (it.api.zeroed ? '✓ 已调零（再拧一下）' : '拧调零旋钮') + '</button>' +
+          '<button type="button" id="pGalShow">' + (it.api.showValue ? '隐藏数显' : '表盘显示数显') + '</button>' +
+        '</div>' +
+      '</div>';
+    $('pGalZero').addEventListener('click', () => { it.api.zero(); recompute(); buildParams(); });
+    $('pGalShow').addEventListener('click', () => { it.api.setShowValue(!it.api.showValue); buildParams(); });
+    return;
+  }
+  if (it.type === 'spdt') {
+    pSlideEl = pSlideOut = pRmaxEl = pRmaxOut = null;
+    const th = it.api.throw;
+    pSel.innerHTML =
+      '<div class="lab3d-field">' +
+        '<label>刀片投向 <output>' + it.api.stateText() + '</output></label>' +
+        '<div class="lab3d-presets" style="grid-template-columns:1fr 1fr">' +
+          '<button type="button" id="pSp1" class="' + (th === 1 ? 'primary' : '') + '">投向 1</button>' +
+          '<button type="button" id="pSp2" class="' + (th === 2 ? 'primary' : '') + '">投向 2</button>' +
+        '</div>' +
+        '<small>公共柱 <b>C</b> 与 <b>1</b> 或 <b>2</b> 接通：可做双路切换、换向或楼梯双控演示。</small>' +
+      '</div>';
+    $('pSp1').addEventListener('click', () => { it.api.setThrow(1); recompute(); buildParams(); });
+    $('pSp2').addEventListener('click', () => { it.api.setThrow(2); recompute(); buildParams(); });
+    return;
+  }
+  if (it.type === 'plugbox') {
+    pSlideEl = pSlideOut = pRmaxEl = pRmaxOut = null;
+    const st = it.api.state;
+    const COILS = [6, 6, 4, 4, 2];
+    pSel.innerHTML =
+      '<div class="lab3d-field">' +
+        '<label>接入阻值 <output>' + it.api.getR() + ' Ω</output></label>' +
+        '<div class="lab3d-presets" style="grid-template-columns:repeat(5,1fr)">' +
+          COILS.map((r, i) => '<button type="button" data-plug="' + i + '" class="' + (st[i] ? 'primary' : '') + '">P' + (i + 1) + '<br><small>' + r + 'Ω</small></button>').join('') +
+        '</div>' +
+        '<small><b>拔出</b>插塞 = 该段电阻丝接入；<b>插回</b> = 被铜塞短接。直接点桌上的铜插塞也可以拔插。</small>' +
+      '</div>';
+    pSel.querySelectorAll('[data-plug]').forEach((b) => {
+      b.addEventListener('click', () => {
+        it.api.togglePlug(+b.dataset.plug);
+        recompute(); buildParams();
+      });
+    });
+    return;
+  }
+  if (it.type === 'motor') {
+    pSlideEl = pSlideOut = pRmaxEl = pRmaxOut = null;
+    const rec = results && results.components ? results.components[it.id] : null;
+    const rpm = rec ? Math.round(Math.abs(rec.rpm || 0)) : 0;
+    pSel.innerHTML =
+      '<div class="lab3d-field">' +
+        '<label>转速 <output>' + rpm + ' r/min</output></label>' +
+        '<small>通电后扇叶按真实转速旋转；反转接法扇叶反向。点扇叶或下面的按钮可以模拟<b>卡住</b>：电流变大、扇叶停转。</small>' +
+      '</div>' +
+      '<div class="lab3d-field">' +
+        '<label>电枢电阻</label>' +
+        '<div class="lab3d-presets" style="grid-template-columns:repeat(3,1fr)">' +
+          [5, 10, 15].map((r) => '<button type="button" data-mr="' + r + '" class="' + (it.api.Rcoil === r ? 'primary' : '') + '">' + r + ' Ω</button>').join('') +
+        '</div>' +
+      '</div>' +
+      '<div class="lab3d-btnrow">' +
+        '<button type="button" id="pMotorStall">' + (it.api.stall ? '松开扇叶' : '卡住扇叶') + '</button>' +
+      '</div>';
+    pSel.querySelectorAll('[data-mr]').forEach((b) => b.addEventListener('click', () => { it.api.Rcoil = +b.dataset.mr; recompute(); buildParams(); }));
+    $('pMotorStall').addEventListener('click', () => { it.api.stall = !it.api.stall; recompute(); buildParams(); });
+    return;
+  }
   if (it.type === 'ammeter' || it.type === 'voltmeter') {
     pSlideEl = pSlideOut = pRmaxEl = pRmaxOut = null;
     const isA = it.type === 'ammeter';
@@ -2937,8 +3246,21 @@ function refreshParams() {
 function syncReadout() {
   const it = state.selected;
   if (!it) {
-    $('roR').innerHTML = '—<small>Ω</small>';
-    $('roSub').textContent = items.length ? '点一台器材看它的读数' : '桌上还没有器材';
+    const comps = results && results.components ? Object.values(results.components) : [];
+    let maxI = 0, main = null;
+    comps.forEach((c) => {
+      if (c.type === 'ammeter' || c.type === 'voltmeter' || c.type === 'galvanometer') return;
+      const ai = Math.abs(c.i || 0);
+      if (ai > maxI) { maxI = ai; main = c; }
+    });
+    if (main && maxI > 1e-4) {
+      const bulb = comps.find((c) => c.type === 'bulb');
+      $('roR').innerHTML = fmtV(maxI) + '<small>A</small>';
+      $('roSub').innerHTML = '电路已接通' + (bulb ? ' · 灯泡 ' + fmtV(bulb.v || 0) + ' V · 亮度 ' + Math.round((bulb.brightness || 0) * 100) + '%' : '');
+    } else {
+      $('roR').innerHTML = '—<small>Ω</small>';
+      $('roSub').textContent = items.length ? '点一台器材看它的读数' : '桌上还没有器材';
+    }
     return;
   }
   // 🔴 读数卡的三条分支必须【互斥且齐全】：漏一个 type，非变阻器就会掉进
@@ -3014,6 +3336,31 @@ function syncReadout() {
       (r ? ' · I = ' + fmtV(Math.abs(r.i || 0)) + ' A' : '');
     return;
   }
+  if (it.type === 'galvanometer') {
+    const rec = results && results.components ? results.components[it.id] : null;
+    const mA = rec && rec.wired ? (rec.reading || 0) * 1000 : 0;
+    $('roR').innerHTML = (rec && rec.wired ? ((mA >= 0 ? '+' : '') + mA.toFixed(1)) : '0') + '<small>mA</small>';
+    const dirTxt = mA < -0.05 ? ' · <b style="color:#fca5a5">电流反向（指针向左）</b>' : (mA > 0.05 ? ' · 指针向右' : '');
+    $('roSub').innerHTML = '灵敏电流计 · 中心零位' + dirTxt + cur;
+    return;
+  }
+  if (it.type === 'spdt') {
+    $('roR').innerHTML = it.api.throw === 1 ? '1—<small>C</small>' : '2—<small>C</small>';
+    $('roSub').innerHTML = '单刀双掷开关 · ' + it.api.stateText() + ' · 导线 ' + wires.length + ' 根' + cur;
+    return;
+  }
+  if (it.type === 'plugbox') {
+    $('roR').innerHTML = it.api.getR() + '<small>Ω</small>';
+    $('roSub').innerHTML = '插入式电阻箱 · 拔出 ' + it.api.state.filter(Boolean).length + ' 只插塞' + cur;
+    return;
+  }
+  if (it.type === 'motor') {
+    const rec = results && results.components ? results.components[it.id] : null;
+    const rpm = rec ? Math.round(Math.abs(rec.rpm || 0)) : 0;
+    $('roR').innerHTML = rpm + '<small>r/min</small>';
+    $('roSub').innerHTML = '小电动机' + (it.api.stall ? ' · <b>卡住</b>' : '') + (rec && rec.reversed ? ' · 反转' : '') + cur;
+    return;
+  }
   if (it.type === 'ammeter' || it.type === 'voltmeter') {
     const isA = it.type === 'ammeter';
     const unit = isA ? 'A' : 'V';
@@ -3079,13 +3426,13 @@ function syncCtl() {
 
 function syncRoad() {
   const road = $('road');
-  const ready = CATALOG.filter((c) => c.ready).length;
-  road.innerHTML = CATALOG.map((c) =>
+  const ready = CATALOG_ALL.filter((c) => c.ready).length;
+  road.innerHTML = CATALOG_ALL.map((c) =>
     '<li class="' + (c.ready ? 'done' : '') + '"><span class="dot"></span>' +
     '<span>' + c.label + '</span>' +
     '<span class="tag">' + (c.ready ? '已加入' : '待开发') + '</span></li>'
   ).join('');
-  $('roadPill').textContent = ready + ' / ' + CATALOG.length;
+  $('roadPill').textContent = ready + ' / ' + CATALOG_ALL.length;
   $('kitCount').textContent = ready + ' 件';
 }
 
@@ -3513,11 +3860,58 @@ layout();
 applyView('persp');
 window.addEventListener('resize', () => {
   layout();
-  // 画幅一变（手机竖屏 ↔ 桌面横屏、拉窗口）就重新取景：桌面必须始终铺满画面
+  // 进入窄屏（手机竖屏 / 窗口拉窄）：自动收起器材箱与参数面板，把画面让给 3D 舞台
+  if (typeof matchMedia === 'function' && matchMedia('(max-width:760px)').matches) {
+    if (!$('kitbox').classList.contains('hide')) setKitOpen(false);
+    if (!paramsBox.classList.contains('collapsed')) setParamsOpen(false);
+  }
+  // 画幅一变（手机竖屏 ↔ 桌面横屏、拉窗口）就重新取景：器材群始终完整落在可见区
   fitToDesk();
 });
 syncRoad();
-addItemRaw('rheostat', null);        // 一进来桌上就有一台，不用先找器材库（初始摆放不入撤销栈）
+if (typeof matchMedia === 'function' && matchMedia('(max-width:760px)').matches) setKitOpen(false);
+// 首屏演示电路：电源(2 节) — 开关 — 滑动变阻器 — 电流表 — 小灯泡 串联，
+// 电压表并联在灯泡两端。一打开就是通电工作态：灯亮、表偏、电流粒子在流动。
+function loadDemoCircuit() {
+  historyPaused = true;
+  try {
+    const pos = {
+      battery: [-350, -150], switch: [-175, -150], rheostat: [0, -150], ammeter: [195, -150], bulb: [360, -150],
+      voltmeter: [300, 95],
+    };
+    const it = {};
+    Object.keys(pos).forEach((k) => {
+      it[k] = addItemRaw(k, { x: pos[k][0], z: pos[k][1] });
+    });
+    if (it.battery && it.battery.api.setCells) {
+      it.battery.api.setCells(3);
+      measureSolid(it.battery);
+    }
+    if (it.rheostat && it.rheostat.api.setSlide) it.rheostat.api.setSlide(0.35);
+    if (it.switch && it.switch.api.setClosed) it.switch.api.setClosed(true);
+    const T = (o, t) => ({ item: o, term: t });
+    const W = (a, b, c) => addWireRaw(a, b, c);
+    if (it.battery && it.switch) W(T(it.battery, '+'), T(it.switch, 'A'), 'red');
+    if (it.switch && it.rheostat) W(T(it.switch, 'B'), T(it.rheostat, 'A'), 'red');
+    if (it.rheostat && it.ammeter) W(T(it.rheostat, 'C'), T(it.ammeter, '0.6'), 'red');
+    if (it.ammeter && it.bulb) W(T(it.ammeter, '-'), T(it.bulb, 'a'), 'red');
+    if (it.bulb && it.battery) W(T(it.bulb, 'b'), T(it.battery, '-'), 'black');
+    if (it.voltmeter && it.bulb) {
+      W(T(it.voltmeter, '3'), T(it.bulb, 'a'), 'blue');
+      W(T(it.voltmeter, '-'), T(it.bulb, 'b'), 'black');
+    }
+    items.forEach((o) => { measureSolid(o); });
+    wires.forEach((w) => { rebuildWire(w); });
+    recompute();
+    select(null); selectWire(null);
+    setParamsOpen(false);
+  } catch (e) { console.warn('[lab3d] demo', e); }
+  historyPaused = false;
+  undoStack.length = 0; redoStack.length = 0; syncHistoryButtons();
+  const tt = $('toast'); if (tt) tt.classList.remove('show');
+}
+loadDemoCircuit();
+applyView('persp');
 requestAnimationFrame(loop);
 setTimeout(() => { if (renderCount === 0) { layout(); render(); } }, 1200);
 
@@ -3525,7 +3919,7 @@ setTimeout(() => { if (renderCount === 0) { layout(); render(); } }, 1200);
 //  自检钩子
 // ============================================================
 window.__lab = {
-  THREE, scene, camera, renderer, items, state, cam, DIM, CATALOG,
+  THREE, scene, camera, renderer, items, state, cam, DIM, CATALOG: CATALOG_ALL,
   addItem, removeItem, clearAll, select, rotateSelected, recompute, relayoutAuto,
   cancelPending, measureSolid, selectWire, updateWireX, thumbDataUrl,
   paintThumbsNow() { paintThumbs(); },
@@ -3580,6 +3974,8 @@ window.__lab = {
             p: +(b2.p || 0).toFixed(4), wired: b2.wired,
           })) : undefined,
           levels: r.levels,
+          rpm: r.rpm, omega: r.omega, stalled: r.stalled, Rset: r.Rset,
+          throw: r.throw, closed: r.closed, outs: r.outs, centerZero: r.centerZero, R: r.R,
         };
       }),
     };
@@ -3809,10 +4205,11 @@ window.__lab = {
   // 滑片在屏幕上的位置（拖滑片用）
   projectSlider(i) {
     const it = items[i || 0];
-    if (!it) return null;
-    // 滑片手柄的世界位置：从 slider 自己往上量（它的 matrixWorld 已经含 inner 的缩放与抬升）
-    const v = new THREE.Vector3(0, DIM.ROD_Y + 4, 6);
-    it.api.slider.localToWorld(v);
+    if (!it || !it.api.slider) return null;
+    // 滑片手柄的世界位置：直接取滑块组的真实世界包围盒中心（新旧变阻器通用）
+    it.group.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(it.api.slider);
+    const v = box.getCenter(new THREE.Vector3());
     const rect = canvas.getBoundingClientRect();
     const p = v.project(camera);
     return {
