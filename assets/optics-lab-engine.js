@@ -14,7 +14,7 @@
   'use strict';
 
   const DEG = Math.PI / 180;
-  const BEAM_Y = 72;
+  let BEAM_Y = 72;
 
   // ---------------------------------------------------------------------------
   // 公共 CSS（仅在引擎启动时注入一次）
@@ -236,6 +236,44 @@
         .ol-hud { max-width: calc(100% - 166px); }
         .ol-read-grid { grid-template-columns: 1fr 1fr; }
       }
+
+      /* ===== 2026-12 地毯体检修复：补齐自定义面板类名样式与右栏防重叠布局 ===== */
+      .ol-stage { height: clamp(500px, calc(100vh - 218px), 800px) !important; }
+      .ol-ctrl-card { display: flex; flex-direction: column; position: sticky; top: 8px; height: calc(clamp(500px, calc(100vh - 218px), 800px) + 50px); max-height: calc(clamp(500px, calc(100vh - 218px), 800px) + 50px); overflow: hidden; }
+      .ol-tabs { flex: 0 0 auto; }
+      .ol-tab-body { flex: 1 1 auto; min-height: 80px; max-height: none !important; overflow-y: auto !important; overflow-x: hidden; padding-bottom: 14px; scrollbar-width: thin; scrollbar-color: rgba(125,211,252,.45) rgba(15,23,42,.5); }
+      .ol-tab-body::-webkit-scrollbar { width: 6px; display: block; }
+      .ol-tab-body::-webkit-scrollbar-track { background: rgba(15,23,42,.5); border-radius: 3px; }
+      .ol-tab-body::-webkit-scrollbar-thumb { background: rgba(125,211,252,.45); border-radius: 3px; }
+      .ol-tab-body::-webkit-scrollbar-thumb:hover { background: rgba(125,211,252,.75); }
+      .ol-readings { flex: 0 0 auto; max-height: 34%; overflow-y: auto; margin: 0; padding: 9px 12px 11px; border-top: 1px solid rgba(148,176,220,.18); background: rgba(10,17,28,.55); scrollbar-width: thin; }
+      .ol-readings h4 { margin: 0 0 6px; font-size: 12px; }
+      .ol-reading-note { font-size: 11.5px; line-height: 1.5; margin: 7px 0 0; }
+      .ol-ctl-group { border: 1px solid rgba(148,176,220,.14); background: rgba(255,255,255,.028); border-radius: 12px; padding: 10px 11px 8px; margin-bottom: 10px; }
+      .ol-ctl-group-t { font-size: 12px; font-weight: 700; color: #7dd3fc; letter-spacing: .4px; margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
+      .ol-ctl-block { margin: 0 0 11px; }
+      .ol-ctl-block:last-child { margin-bottom: 4px; }
+      .ol-ctl-label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; color: #e2e8f0; margin-bottom: 3px; line-height: 1.35; }
+      .ol-ctl-label b { color: #7dd3fc; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; }
+      .ol-ctl-tip { font-size: 11px; color: #94a3b8; line-height: 1.45; margin-top: 2px; }
+      #olCustomPanel input[type=range][data-bind], #olCustomPanel input[type=range] { width: 100% !important; display: block; accent-color: #38bdf8; height: 22px; margin: 0; cursor: pointer; }
+      #olCustomPanel select[data-bind] { width: 100%; padding: 7px 10px; background: #182438; color: #e2e8f0; border: 1px solid rgba(148,176,220,.24); border-radius: 8px; font-size: 12.5px; outline: none; }
+      .ol-ctl-check { display: flex !important; align-items: center; gap: 8px; font-size: 12.5px; color: #dbe7f7; margin: 6px 0 !important; cursor: pointer; line-height: 1.4; }
+      .ol-ctl-check input[type=checkbox] { width: 15px; height: 15px; accent-color: #38bdf8; margin: 0; flex: 0 0 auto; }
+      .ol-ctl-btns, #olCustomPanel .ol-btn-grid, #olCustomPanel .ol-ctl-btns { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 6px 0 10px; }
+      .ol-ctl-btns.cols3, #olCustomPanel .ol-ctl-btns.cols3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .ol-ctl-btns.cols1, #olCustomPanel .ol-ctl-btns.cols1 { grid-template-columns: minmax(0, 1fr); }
+      .ol-ctl-btns .ol-btn, #olCustomPanel .ol-btn-grid .ol-btn { justify-content: center; text-align: center; white-space: normal; padding: 6px 6px; font-size: 12px; min-height: 32px; }
+      .ol-quiz { border: 1px solid rgba(52,211,153,.3); background: rgba(16,185,129,.08); border-radius: 10px; padding: 9px 10px; margin: 4px 0 10px; font-size: 12px; line-height: 1.5; }
+      .ol-quiz-q { color: #d1fae5; font-weight: 600; margin-bottom: 7px; }
+      .ol-quiz-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+      .ol-quiz-fb { margin-top: 7px; font-size: 11.5px; color: #fde68a; line-height: 1.45; min-height: 16px; }
+      @media (max-width: 980px) {
+        .ol-ctrl-card { position: static; max-height: none; overflow: visible; }
+        .ol-tab-body { max-height: none !important; overflow: visible !important; }
+        .ol-readings { max-height: none; }
+        .ol-stage { height: 430px !important; }
+      }
     `;
     document.head.appendChild(st);
   }
@@ -300,6 +338,7 @@
       document.addEventListener('DOMContentLoaded', () => start(cfg), { once: true });
       return null;
     }
+    if (cfg && cfg.beamY && Number.isFinite(cfg.beamY)) BEAM_Y = cfg.beamY;
     if (typeof THREE === 'undefined' || !window.OpticsKit || !window.OpticsSandboxPhysics || !window.OpticsModelsExt) {
       console.error('[OpticsLab] 缺少依赖脚本（Three / OpticsKit / Physics / ModelsExt）');
       return null;
@@ -335,7 +374,7 @@
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#131b29');
-    scene.fog = new THREE.Fog('#131b29', 2400, 5200);
+    scene.fog = new THREE.Fog('#131b29', 4500, 13500);
 
     let envMetal = null, envGlass = null;
     try {
@@ -374,17 +413,17 @@
     const deskTex = K.canvasTex(deskTexCanvas, true);
     deskTex.wrapS = deskTex.wrapT = THREE.RepeatWrapping;
     deskTex.repeat.set(3, 2);
-    const deskMat = new THREE.MeshStandardMaterial({ color: '#cfd8e6', map: deskTex, roughness: 0.86, metalness: 0.08 });
-    K.mesh(K.rboxGeo(2400, 40, 1700, 18, 6), deskMat, 0, -20, 0, scene);
-    K.mesh(K.rboxGeo(2408, 8, 1708, 8, 4), mats.satinNickel || mats.brightAlu || deskMat, 0, -33, 0, scene);
+    const deskMat = new THREE.MeshStandardMaterial({ color: '#5b6678', map: deskTex, roughness: 0.88, metalness: 0.06 });
+    K.mesh(K.rboxGeo(6000, 40, 4800, 18, 6), deskMat, 0, -20, 0, scene);
+    K.mesh(K.rboxGeo(6012, 8, 4812, 8, 4), mats.satinNickel || mats.brightAlu || deskMat, 0, -33, 0, scene);
 
     const faintGrid = (function buildFaintGrid() {
       const pts = [];
-      for (let x = -1100; x <= 1100; x += 50) pts.push(x, 0.06, -800, x, 0.06, 800);
-      for (let z = -800; z <= 800; z += 50) pts.push(-1100, 0.06, z, 1100, 0.06, z);
+      for (let x = -2600; x <= 2600; x += 50) pts.push(x, 0.06, -2000, x, 0.06, 2000);
+      for (let z = -2000; z <= 2000; z += 50) pts.push(-2600, 0.06, z, 2600, 0.06, z);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-      const m = new THREE.LineBasicMaterial({ color: '#475569', transparent: true, opacity: 0.2, depthWrite: false });
+      const m = new THREE.LineBasicMaterial({ color: '#dbeafe', transparent: true, opacity: 0.13, depthWrite: false });
       const seg = new THREE.LineSegments(g, m);
       scene.add(seg);
       return seg;
@@ -496,6 +535,13 @@
     whiteTubeMesh.renderOrder = 14;
     scene.add(whiteTubeMesh);
 
+    const glowTubeMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.19, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const glowTubeMesh = new THREE.InstancedMesh(tubeGeo, glowTubeMat, TUBE_MAX);
+    glowTubeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    glowTubeMesh.frustumCulled = false; glowTubeMesh.count = 0; glowTubeMesh.renderOrder = 8;
+    scene.add(glowTubeMesh);
+    glowTubeMesh.setColorAt(0, new THREE.Color('#ffffff'));
+
     const _tubeDummy = new THREE.Object3D();
     const _tubeXAxis = new THREE.Vector3(1, 0, 0);
     const _tubeDir = new THREE.Vector3();
@@ -584,6 +630,8 @@
     function syncItemsFromBuilder(forceTempReset) {
       if (typeof cfg.buildItems !== 'function') return;
       const prevItems = Array.isArray(state.items) ? state.items : [];
+      const prevById = {};
+      prevItems.forEach(o => { if (o && o.id) prevById[o.id] = o; });
       const tempMap = {};
       prevItems.forEach(o => {
         if (o && (o.type === 'thermoDigital' || o.type === 'thermoRed') && o._temp != null) {
@@ -598,6 +646,16 @@
             const reset = forceTempReset || labState._resetTempOnNext;
             if (!reset && tempMap[k] != null) { o._temp = tempMap[k]; o.tempC = tempMap[k]; }
             else if (o._temp == null) { o._temp = (o.tempC != null ? o.tempC : 22.0); }
+          }
+        });
+        arr.forEach(o => {
+          if (!o || !o.id) return;
+          const prev = prevById[o.id];
+          if (!forceTempReset && prev && prev._userMoved) {
+            o.x = prev.x; o.z = prev.z; o.angle = prev.angle;
+            o._userMoved = true;
+          } else if (forceTempReset) {
+            delete o._userMoved;
           }
         });
         state.items = arr;
@@ -677,25 +735,31 @@
 
       let segCount = 0;
       _coreLineCount = 0;
-      let tubeN = 0, wTubeN = 0;
+      let tubeN = 0, wTubeN = 0, glowN = 0;
+      const mainTubeOn = cfg.mainBeamsTube !== false;
 
       for (const p of trace.paths) {
         const tag = p.kindTag || '';
         const isTorch = tag === 'torchSpot' || tag === 'flashBeam' || tag.indexOf('torch') === 0;
-        if (!p.is3D && !isTorch && !p.invisible) continue;
+        const isAux = tag.indexOf('fFan') === 0 || tag.indexOf('fCone') === 0 || tag.indexOf('candle') === 0 || isTorch || tag.indexOf('omni') >= 0 || tag.indexOf('Omni') >= 0 || tag.indexOf('Scatter') >= 0 || tag.indexOf('torch') >= 0;
+        const drawMainTube = !p.is3D && !p.invisible && !isAux && mainTubeOn;
+        if (!p.is3D && !p.invisible && !drawMainTube) continue;
         if (p.invisible && !labState.showInvisible) continue;
         let rad = 1.05, gain = 1.0;
-        if (p.is3D && tag.indexOf('eye') >= 0) { rad = (p.radiusMm || 0.58); gain = 0.95; }
-        else if (p.is3D) { rad = 1.15; gain = 1.0; }
-        else if (tag === 'torchSpot') { rad = 0.32; gain = 0.62; }
-        else if (tag === 'flashBeam' || isTorch) { rad = 0.65; gain = 0.3; }
+        if (p.is3D && tag.indexOf('eye') >= 0) { rad = (p.radiusMm || 0.8); gain = 0.95; }
+        else if (p.is3D) { rad = p.tubeRad || 1.45; gain = 1.05; }
+        else if (drawMainTube) { rad = p.tubeRad || 1.5; gain = 1.06; }
         else if (p.invisible) { rad = 0.9; gain = 0.5; }
+        const itemsY0 = p.sourceId && itemsY[p.sourceId] ? itemsY[p.sourceId] : 0;
         for (let i = 0; i < p.pts.length - 1; i++) {
           const a = p.pts[i], b = p.pts[i + 1];
-          const ay = a.y != null ? a.y : BEAM_Y, by = b.y != null ? b.y : BEAM_Y;
+          const ay = (a.y != null ? a.y : BEAM_Y) + (!p.is3D ? itemsY0 : 0), by = (b.y != null ? b.y : BEAM_Y) + (!p.is3D ? itemsY0 : 0);
           const inten = p.segIntens && p.segIntens[i] != null ? p.segIntens[i] : (p.intensity != null ? p.intensity : 1);
           const g = gain * Mth.clamp(0.35 + Math.sqrt(Math.max(0, inten)) * 0.85, 0.25, 1.35);
           tubeN = writeTubeSeg(tubeMesh, tubeN, a.x, ay, a.z, b.x, by, b.z, rad, p.colorHex || '#ff2a1a', g);
+          if (drawMainTube || (p.is3D && !isAux && p.softGlow !== false)) {
+            glowN = writeTubeSeg(glowTubeMesh, glowN, a.x, ay, a.z, b.x, by, b.z, rad * 3.1, p.colorHex || '#ff2a1a', 0.7);
+          }
         }
       }
 
@@ -709,6 +773,9 @@
       tubeMesh.count = tubeN;
       tubeMesh.instanceMatrix.needsUpdate = true;
       if (tubeMesh.instanceColor) tubeMesh.instanceColor.needsUpdate = true;
+      glowTubeMesh.count = glowN;
+      glowTubeMesh.instanceMatrix.needsUpdate = true;
+      if (glowTubeMesh.instanceColor) glowTubeMesh.instanceColor.needsUpdate = true;
       whiteTubeMesh.count = wTubeN;
       whiteTubeMesh.instanceMatrix.needsUpdate = true;
 
@@ -805,6 +872,16 @@
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#101827';
       ctx.fillRect(0, 0, W, H);
+      if (typeof cfg.screenViewRenderer === 'function' || labState._forceCustomSW) {
+        if (typeof cfg.screenViewRenderer === 'function') {
+          try {
+            ctx.save();
+            cfg.screenViewRenderer(ctx, api, W, H, labState.lastTrace || {}, scr, (t, c) => { if (swSub) swSub.textContent = t; if (c) ctx.fillStyle = c; });
+            ctx.restore();
+          } catch (e) { console.warn('[optics-lab] screenViewRenderer error', e); }
+          return;
+        }
+      }
       if (!scr) {
         ctx.fillStyle = '#94a3b8';
         ctx.font = '14px sans-serif';
@@ -827,7 +904,8 @@
       ctx.globalCompositeOperation = 'lighter';
       // 光斑（彩虹由 renderHits 在三维屏画连续带；观察窗画彩色光斑叠加自然形成彩虹带）
       for (const h of visibleHits) {
-        const px = cx + (h.localZ || 0) * scale;
+        // 正对光屏正面（局部 +X 法线）观察时，局部 +Z 在观察者左手侧（画面左方），与三维屏 renderHits 一致
+        const px = cx - (h.localZ || 0) * scale;
         const py = cy - (h.localY || 0) * scale;
         const col = h.colorHex || '#ff3b30';
         const baseR = h.kindTag === 'pinholeSpot' ? (h.rMm || 3) : (h.rMm || (h.kindTag && h.kindTag.indexOf('fsource') >= 0 ? 5 : 4.2));
@@ -947,6 +1025,7 @@
     }
 
     function drawBuiltInOverlay() {
+      if (cfg.disableBuiltinOverlay) return;
       if (!labState.lastTrace) return;
       const tr = labState.lastTrace;
       // 反射法线与两角弧（去重、最多标 3 组避免密恐）
@@ -1051,6 +1130,7 @@
           const it = (state.items || []).find(x => x.id === inp.dataset.id);
           if (!it) return;
           it[inp.dataset.dev] = Number(inp.value);
+          it._userMoved = true;
           api.rebuild({ light: true, skipBuildItems: true });
           const lbl = inp.parentNode;
           const t = lbl.childNodes[0];
@@ -1121,7 +1201,10 @@
           labState.statusTone = btn.dataset.tone || '';
           syncBindInputs();
           api.rebuild();
-          if (btn.dataset.view) setView(btn.dataset.view);
+          if (btn.dataset.view) {
+            if (btn.dataset.view.charAt(0) === '{') { try { setView(JSON.parse(btn.dataset.view)); } catch (_) { setView(btn.dataset.view); } }
+            else setView(btn.dataset.view);
+          }
         });
       });
     }
@@ -1151,10 +1234,10 @@
         return;
       }
       const f = computeFitRadius(mode === 'top' ? 0.98 : 1.08);
-      if (mode === 'top') rig.setView({ tx: f.cx, ty: 0, tz: f.cz, r: f.r * 1.08, phi: 0.02, theta: 0 }, immediate !== false);
-      else if (mode === 'front') rig.setView({ tx: f.cx, ty: BEAM_Y, tz: f.cz, r: f.r, phi: 1.52, theta: 0 }, immediate !== false);
-      else if (mode === 'side') rig.setView({ tx: f.cx, ty: 50, tz: f.cz, r: f.r, phi: 1.35, theta: Math.PI / 2 }, immediate !== false);
-      else rig.setView({ tx: f.cx, ty: 36, tz: f.cz, r: f.r, phi: 0.9, theta: -0.42 }, immediate !== false);
+      if (mode === 'top') rig.setView({ tx: f.cx, ty: 0, tz: f.cz, r: f.r * 1.05, phi: 0.10, theta: 0 }, immediate !== false);
+      else if (mode === 'front') rig.setView({ tx: f.cx, ty: BEAM_Y, tz: f.cz, r: f.r, phi: 1.48, theta: 0 }, immediate !== false);
+      else if (mode === 'side') rig.setView({ tx: f.cx, ty: 50, tz: f.cz, r: f.r, phi: 1.32, theta: Math.PI / 2 }, immediate !== false);
+      else rig.setView({ tx: f.cx, ty: 42, tz: f.cz, r: f.r * 0.96, phi: 0.76, theta: -0.32 }, immediate !== false);
       document.querySelectorAll('[data-view-btn]').forEach(b => b.classList.toggle('active', b.dataset.viewBtn === mode));
     }
 
@@ -1257,17 +1340,25 @@
       K, P, EK, ME, THREE, mats, scene, camera, rig, renderer,
       state, cfg, labState,
       get trace() { return labState.lastTrace; },
+      drawScreenWindow() { drawScreenWindow(); },
+      setView(m, im) { setView(m, im); },
       get computeResult() { return labState.lastCompute; },
       instances,
       extraGroup,
       rebuild(opts) {
         opts = opts || {};
-        if (!opts.skipBuildItems) syncItemsFromBuilder(opts.resetThermo === true);
+        const resetT = opts.resetThermo === true;
+        if (resetT) labState._resetTempOnNext = true;
+        if (!opts.skipBuildItems) syncItemsFromBuilder(resetT);
+        runTraceAndCompute(resetT, true);
         syncModels();
         rebuildExtra3D();
-        labState.dirty = true;
-        labState.thermoDirty = true;
-        labState._resetTempOnNext = opts.resetThermo === true;
+        labState.dirty = false;
+        labState.thermoDirty = false;
+        labState._resetTempOnNext = false;
+        renderTable();
+        renderHud();
+        drawScreenWindow();
         if (document.getElementById('olDevicePanel').style.display !== 'none') buildDevicePanel();
       },
       refreshReadingsOnly() { updateReadingsOnly(); },
@@ -1384,12 +1475,58 @@
       if (note) note.innerHTML = r.note || '';
     }
 
-    function runTraceAndCompute(resetTemp) {
-      if (typeof cfg.buildItems === 'function') syncItemsFromBuilder(resetTemp === true);
-      // 温度计温升：若指定重置温度则先归零到室温；其他时候先对已有 _temp 继续积分到当前状态
-      const trace = P.traceScene(state.items || [], { beamY: BEAM_Y, boundX: 2600, boundZ: 2100, maxSegments: 6500, maxPaths: 3200 });
+    function runTraceAndCompute(resetTemp, skipRebuildItems) {
+      if (!skipRebuildItems && typeof cfg.buildItems === 'function') syncItemsFromBuilder(resetTemp === true);
+      const trace = P.traceScene(state.items || [], { beamY: BEAM_Y, boundX: cfg.traceBoundX || 1250, boundZ: cfg.traceBoundZ || 860, maxSegments: 6500, maxPaths: 3200 });
+      if (cfg.pureCustomTrace) {
+        trace.paths = [];
+        trace.screenHits = {};
+        trace.spotHits = [];
+      }
+      trace.custom = {};
+      if (typeof cfg.buildExtraTrace === 'function') {
+        try {
+          const ext = cfg.buildExtraTrace(state, api) || {};
+          trace.custom = ext.custom || {};
+          const mkP = (raw, k) => {
+            if (!raw) return null;
+            const arr = Array.isArray(raw) ? raw : (raw.pts || []);
+            const pts = arr.map(q => Array.isArray(q) ? { x: q[0], y: q.length > 2 ? q[1] : BEAM_Y, z: q.length > 2 ? q[2] : q[1] } : { x: q.x, y: q.y != null ? q.y : BEAM_Y, z: q.z });
+            if (pts.length < 2) return null;
+            const nSeg = pts.length - 1;
+            const is3 = !Array.isArray(raw) ? (raw.is3D !== false) : true;
+            return {
+              pts,
+              is3D: is3,
+              invisible: !Array.isArray(raw) ? !!raw.invisible : false,
+              colorHex: (!Array.isArray(raw) && raw.colorHex) || '#ff2a1a',
+              intensity: (!Array.isArray(raw) && raw.intensity != null) ? raw.intensity : 1,
+              kindTag: (!Array.isArray(raw) && raw.kindTag) || ('extraTrace' + k),
+              tubeRad: (!Array.isArray(raw) && raw.tubeRad) || undefined,
+              softGlow: (!Array.isArray(raw) && raw.softGlow === false) ? false : undefined,
+              segSurface: (!Array.isArray(raw) && raw.segSurface) || new Array(nSeg).fill({ kind: 'custom' }),
+              segIntens: (!Array.isArray(raw) && raw.segIntens) || null
+            };
+          };
+          (ext.paths || []).forEach((raw, k) => {
+            const np = mkP(raw, k);
+            if (np) trace.paths.push(np);
+          });
+          (ext.spotHits || []).forEach(h => { (trace.spotHits = trace.spotHits || []).push(h); });
+          if (ext.screenHits) {
+            Object.keys(ext.screenHits).forEach(sid => {
+              if (!trace.screenHits[sid]) trace.screenHits[sid] = [];
+              ext.screenHits[sid].forEach(h => trace.screenHits[sid].push(h));
+            });
+          }
+        } catch (e) { console.warn('[optics-lab] buildExtraTrace error', e); }
+      }
+      if (typeof cfg.postTraceFilter === 'function') { try { cfg.postTraceFilter(state, trace, api); } catch (err) { console.warn('postTraceFilter', err); } }
       labState.lastTrace = trace;
       rebuildBeams(trace);
+      if (typeof cfg.computeCustom !== 'function') {
+        // 兼容：extraTrace 更新屏幕命中后重贴光屏光斑已在 rebuildBeams 中完成
+      }
       if (typeof cfg.compute === 'function') {
         labState.lastCompute = cfg.compute(state, trace, api) || {};
       } else labState.lastCompute = { readings: [], row: [1] };
@@ -1605,11 +1742,65 @@
     if (typeof cfg.onMount === 'function') cfg.onMount(api);
 
     // 暴露全局供自动化验收测试调用
+    // ---- 自动机位：按真实舞台尺寸拟合器材与光路的包围盒（页面初始化后调用一次） ----
+    function frameBoxPoints() {
+      const pts = [];
+      const b = new THREE.Box3();
+      const tmp = new THREE.Box3();
+      const perItem = [];
+      let any = false;
+      instances.forEach(e => {
+        if (!e.api || !e.api.group) return;
+        e.api.group.updateWorldMatrix(true, true);
+        const ib = new THREE.Box3();
+        const ibStart = ib.clone();
+        e.api.group.traverse(o => {
+          if (!o || !o.isMesh || o.visible === false) return;
+          const g = o.geometry;
+          if (!g) return;
+          if (!g.boundingBox) { try { g.computeBoundingBox(); } catch (err) { return; } }
+          if (!g.boundingBox) return;
+          tmp.copy(g.boundingBox).applyMatrix4(o.matrixWorld);
+          const dx = tmp.max.x - tmp.min.x, dy = tmp.max.y - tmp.min.y, dz = tmp.max.z - tmp.min.z;
+          // 剔除光晕/天空盒类超大辅助面片
+          if (Math.max(dx, dy, dz) > 340) return;
+          b.union(tmp); ib.union(tmp); any = true;
+        });
+        if (!ib.isEmpty()) perItem.push(ib);
+      });
+      // 关键：逐器材取包围盒再合并，避免「全局 AABB 的八个空角」把画面撑大
+      perItem.forEach(bx => {
+        for (let i = 0; i < 8; i++) {
+          pts.push([i & 1 ? bx.max.x : bx.min.x, i & 2 ? bx.max.y : bx.min.y, i & 4 ? bx.max.z : bx.min.z]);
+        }
+      });
+      if (any && !perItem.length) {
+        for (let i = 0; i < 8; i++) {
+          pts.push([i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z]);
+        }
+      }
+      const tracePts = [];
+      const tr = labState.lastTrace;
+      if (tr && tr.paths) {
+        for (const p of tr.paths) {
+          if (p && p.hidden === true) continue;
+          if (p && p.intensity != null && p.intensity < 0.12) continue;
+          const q = (p && p.pts) || [];
+          for (const v of q) {
+            if (v && isFinite(v.x) && isFinite(v.z)) tracePts.push([v.x, v.y == null ? BEAM_Y : v.y, v.z]);
+          }
+        }
+      }
+      return { items: pts, trace: tracePts };
+    }
+
     window.__opticsLab = {
       api, cfg, state, labState,
       runPositive, runNegative, runReset,
       setView, faceScreenView,
       getTrace: () => labState.lastTrace,
+      getFramePoints: () => frameBoxPoints(),
+      getStageSize: () => ({ w: stageW, h: stageH }),
       getReadings: () => (labState.lastCompute && labState.lastCompute.readings) || [],
       getRows: () => labState.rows.slice(),
       rebuildNow: () => { syncModels(); rebuildExtra3D(); runTraceAndCompute(true); renderTable(); renderHud(); }
@@ -1643,9 +1834,20 @@
         th._temp = nextT;
         th.tempC = nextT;
       }
+      let animRebuild = false;
+      if (typeof cfg.animate === 'function') {
+        try {
+          const ret = cfg.animate(state, labState.lastTrace, api, tSec, dt);
+          if (ret === true) animRebuild = true;
+        } catch (e) {}
+      }
       if (labState._resetTempOnNext) {
         labState._resetTempOnNext = false;
-        runTraceAndCompute(true);
+        api.rebuild({ resetThermo: true, skipBuildItems: !animRebuild });
+        animRebuild = false;
+      } else if (labState.dirty || animRebuild) {
+        labState.dirty = false;
+        api.rebuild({ skipBuildItems: !animRebuild });
       }
 
       // 每帧模型轻量更新（火焰跳动、水滴/游鱼、显示屏）
@@ -1653,9 +1855,6 @@
         if (entry.api.update) {
           try { entry.api.update(entry.it, tSec); } catch (e) {}
         }
-      }
-      if (typeof cfg.animate === 'function') {
-        try { cfg.animate(state, labState.lastTrace, api, tSec, dt); } catch (e) {}
       }
       if (thermoChanged) {
         state._drawAcc = (state._drawAcc || 0) + dt;

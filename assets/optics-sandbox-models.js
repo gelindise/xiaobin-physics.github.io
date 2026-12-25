@@ -453,16 +453,16 @@
           const [px, py] = toPx(h.localZ, h.localY);
           const rmm = h.rMm != null ? h.rMm : (h.kindTag && h.kindTag.indexOf('fsource') >= 0 ? 8 : (4 + K.clamp(h.intensity, 0, 1) * 4));
           if (h.kindTag === 'pinholeSpot') {
-            // 真实弥散圆盘能量叠加：半径 rBlur 内近似均匀受光，边缘柔化（孔小边缘锐利、孔大弥散模糊）
-            const rpx = Math.max(2.2, rmm * pxPerMmX * 1.25);
+            // 弥散圆盘能量叠加：单物点主光线一一映射，像点处亮度需足够强才能在三维光屏上形成明亮自发光实像
+            const rpx = Math.max(2.4, rmm * pxPerMmX * 1.3);
             lctx.save();
-            const gl = lctx.createRadialGradient(px, py, rpx * 0.18, px, py, rpx);
-            gl.addColorStop(0, 'rgba(235,168,48,0.22)'); gl.addColorStop(0.62, 'rgba(225,150,36,0.14)'); gl.addColorStop(1, 'rgba(225,150,36,0)');
+            const gl = lctx.createRadialGradient(px, py, rpx * 0.15, px, py, rpx);
+            gl.addColorStop(0, 'rgba(255,196,74,0.92)'); gl.addColorStop(0.6, 'rgba(248,178,52,0.58)'); gl.addColorStop(1, 'rgba(240,160,40,0)');
             lctx.fillStyle = gl; lctx.beginPath(); lctx.arc(px, py, rpx, 0, Math.PI * 2); lctx.fill();
             lctx.restore();
             mctx.save();
             const gm = mctx.createRadialGradient(px, py, rpx * 0.1, px, py, rpx);
-            gm.addColorStop(0, 'rgba(255,255,255,0.18)'); gm.addColorStop(0.7, 'rgba(255,255,255,0.1)'); gm.addColorStop(1, 'rgba(255,255,255,0)');
+            gm.addColorStop(0, 'rgba(255,255,255,0.86)'); gm.addColorStop(0.65, 'rgba(255,255,255,0.52)'); gm.addColorStop(1, 'rgba(255,255,255,0)');
             mctx.fillStyle = gm; mctx.beginPath(); mctx.arc(px, py, rpx, 0, Math.PI * 2); mctx.fill();
             mctx.restore();
           } else {

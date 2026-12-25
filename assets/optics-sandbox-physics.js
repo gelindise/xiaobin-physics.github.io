@@ -318,11 +318,17 @@
           break;
         }
         case 'pinhole': {
-          // 小孔板：中央小孔透光，两侧挡板吸光（局部 x=0 平面）
-          const hw = (it.wMm || 90) / 2, hr = (it.holeMm || 5) / 2;
+          // 小孔板：支持单孔或 2×2 四孔（沿 z 横向排列开孔位置供水平 2D 光线通过）
+          const hw = (it.wMm || 110) / 2, hr = clamp((it.holeMm != null ? it.holeMm : 5) / 2, 0.6, 20);
           const n = dirFromAngle(it.angle || 0);
-          addSeg(localToWorld(it, 0, -hw), localToWorld(it, 0, -hr), { kind: 'blocker', itemId: it.id, label: '小孔板左挡片', nx: n.x, nz: n.z });
-          addSeg(localToWorld(it, 0, hr), localToWorld(it, 0, hw), { kind: 'blocker', itemId: it.id, label: '小孔板右挡片', nx: n.x, nz: n.z });
+          const holesZ = it.holeCount === 4 ? [-(it.holeSep || 20), (it.holeSep || 20)] : [0];
+          const sortedZ = holesZ.slice().sort((a, b) => a - b);
+          let prevZ = -hw;
+          for (const cz of sortedZ) {
+            if (cz - hr > prevZ) addSeg(localToWorld(it, 0, prevZ), localToWorld(it, 0, cz - hr), { kind: 'blocker', itemId: it.id, label: '小孔板遮光板', nx: n.x, nz: n.z });
+            prevZ = cz + hr;
+          }
+          if (prevZ < hw) addSeg(localToWorld(it, 0, prevZ), localToWorld(it, 0, hw), { kind: 'blocker', itemId: it.id, label: '小孔板遮光板', nx: n.x, nz: n.z });
           break;
         }
         case 'roughBoard': {
@@ -423,7 +429,7 @@
           // 半圆透镜：圆心 O 在局部 (0,0)，平边在局部 x=0（lz ∈ [-R, +R]），圆弧朝局部 +X 凸出
           const R = clamp((it.wMm || 100) / 2, 20, 130);
           const nIn = it.n || 1.5;
-          const NSEG = 40;
+          const NSEG = 180;
           const poly = [];
           for (let i = 0; i <= NSEG; i++) {
             const th = -Math.PI / 2 + Math.PI * (i / NSEG);
@@ -433,7 +439,7 @@
             const a = localToWorld(it, poly[i].lx, poly[i].lz), b = localToWorld(it, poly[i + 1].lx, poly[i + 1].lz);
             let nx = (a.x + b.x) / 2 - it.x, nz = (a.z + b.z) / 2 - it.z;
             const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
-            addSeg(a, b, { kind: 'glassInterface', mediumId: it.id, nInside: nIn, nOutside: 1.0, iface: 'arc', R: 0, itemId: it.id, label: '半圆砖圆弧面', nx, nz });
+            addSeg(a, b, { kind: 'glassInterface', mediumId: it.id, nInside: nIn, nOutside: 1.0, iface: 'arc', R: 0, itemId: it.id, label: '半圆砖圆弧面', nx, nz, exactArcNormal: true, centerX: it.x, centerZ: it.z });
           }
           const fa = localToWorld(it, 0, -R), fb = localToWorld(it, 0, R);
           const nFlat = dirFromAngle(it.angle || 0);
@@ -597,7 +603,7 @@
 
       else if (it.type === 'key3Source' && it.on !== false) {
         // 白色三线光源盒：3 路红色船型开关独立控制 ch0/ch1/ch2（默认全开）
-        const spacing = clamp(it.spacing || 16, 8, 24);
+        const spacing = clamp(it.spacing != null ? it.spacing : 16, 6, 48);
         const c = colorObj(it.color || 'red');
         const offs = [-spacing, 0, spacing];
         for (let ch = 0; ch < 3; ch++) {
@@ -622,7 +628,7 @@
           }
         } else {
           const spDeg = clamp(it.spreadDeg != null ? it.spreadDeg : 9, 0.5, 26);
-          const rings = [[1, 0, 0], [6, 0.48, 0], [12, 1.0, Math.PI / 12]];
+          const rings = it.slim ? [[1, 0, 0], [8, 1.0, 0]] : [[1, 0, 0], [6, 0.48, 0], [12, 1.0, Math.PI / 12]];
           for (const [nR, rFrac, phase] of rings) {
             for (let m = 0; m < nR; m++) {
               const phi = phase + (m / nR) * Math.PI * 2;
@@ -670,6 +676,22 @@
    *   stats: { pathCount, segmentCount, truncated }
    * }
    */
+  /**
+   * 精确非偏振光菲涅尔功率反射率 R = (Rs + Rp) / 2（含全反射 R=1 处理）
+   * cosi 为入射角余弦（0~1），n1 入射侧折射率，n2 透射侧折射率
+   */
+  function fresnelUnpol(cosi, n1, n2) {
+    const c = clamp(cosi, 0, 1);
+    n1 = Math.max(1e-3, n1 || 1); n2 = Math.max(1e-3, n2 || 1);
+    const sinT2 = (n1 / n2) * (n1 / n2) * Math.max(0, 1 - c * c);
+    if (sinT2 >= 1) return 1;
+    const cost = Math.sqrt(Math.max(0, 1 - sinT2));
+    const denS = n1 * c + n2 * cost, denP = n1 * cost + n2 * c;
+    const rs = denS > 1e-9 ? (n1 * c - n2 * cost) / denS : 1;
+    const rp = denP > 1e-9 ? (n1 * cost - n2 * c) / denP : 1;
+    return clamp(0.5 * (rs * rs + rp * rp), 0, 1);
+  }
+
   function traceScene(items, options) {
     const opts = options || {};
     const maxDepth = opts.maxDepth || 10;
@@ -822,6 +844,10 @@
 
         if (col.kind === 'glassInterface') {
           let nx = col.nx, nz = col.nz;
+          if (col.exactArcNormal) {
+            nx = best.x - col.centerX; nz = best.z - col.centerZ;
+            const anl = Math.hypot(nx, nz) || 1; nx /= anl; nz /= anl;
+          }
           if (dx * nx + dz * nz > 0) { nx = -nx; nz = -nz; } // N 指向入射侧
           const mid = col.mediumId || col.itemId;
           const insideNow = (curMedium === mid);
@@ -835,12 +861,12 @@
           const cosi = clamp(-(dx * nx + dz * nz), -1, 1);
           const dRefl = reflect2(dx, dz, nx, nz);
           const dRefr = refract2(dx, dz, nx, nz, n1, n2);
-          const R = col.R != null ? col.R : 0;
+          const R = (col.R != null && col.R > 0) ? Math.min(1, col.R) : fresnelUnpol(cosi, n1, n2);
 
           if (!dRefr) {
             // 全反射：光仍在原介质内弹回（mediumId 与 nCur 不变！）
             glassEvents.push({ type: 'tir', itemId: col.itemId, x: best.x, z: best.z, angleDeg: Math.acos(cosi) / DEG, n1, n2 });
-            inten *= 0.97;
+            inten *= 0.995;
             dx = dRefl.x; dz = dRefl.z;
             px = best.x + dx * 0.2; pz = best.z + dz * 0.2;
             if (inten < minIntensity || r.depth + localBounces >= maxDepth) break;
@@ -1244,24 +1270,34 @@
 
     for (const ph of pinholes) {
       const pLocal = localToWorld(ph, 0, 0);
-      const C = { x: pLocal.x, y: beamY, z: pLocal.z };
       const pn = dirFromAngle(ph.angle || 0); // 小孔板正面局部 +X 法线
-      const hr = clamp((ph.holeMm != null ? ph.holeMm : 5) / 2, 0.6, 40);
-      // 找可能成像的光屏（小孔板下游或任意朝向合适的光屏）
+      const hr = clamp((ph.holeMm != null ? ph.holeMm : 5) / 2, 0.6, 22);
+      const shape = ph.holeShape || 'circle'; // 'circle' | 'square' | 'tri'
+      // 孔心在板平面内的偏移（局部 (lx=0, ly, lz)）：单孔在光轴中心，四孔在 (±sep, ±sep)
+      const sep = itClampSep(ph.holeSep, hr);
+      function itClampSep(v, r) { return Math.max(r * 3.2, Math.min(38, v != null ? v : 20)); }
+      const holeCenters = ph.holeCount === 4
+        ? [{ lz: -sep, ly: sep }, { lz: sep, ly: sep }, { lz: -sep, ly: -sep }, { lz: sep, ly: -sep }]
+        : [{ lz: 0, ly: 0 }];
+      // 单孔面内取样偏移（局部 u_h 横向 z、v_h 纵向 y），主光线仍精确过孔心以保证像的位置仅由中心投影决定；
+      // 采样孔内多点模拟小孔口径内的光束散开（孔越大散开越大、像越亮越模糊；方孔/三角孔散射轮廓边缘带对应形状特征）
+      let subOffsets;
+      if (shape === 'square') subOffsets = [[0, 0], [-0.72, -0.72], [0.72, -0.72], [0.72, 0.72], [-0.72, 0.72]];
+      else if (shape === 'tri') subOffsets = [[0, -0.68], [-0.64, 0.52], [0.64, 0.52], [0, 0]];
+      else subOffsets = [[0, 0]];
       const screens = items.filter(it => it && !it.deleted && (it.type === 'screen' || it.type === 'deskScreen'));
-      // 选光源：F 光源在小孔前方（沿局部 +X 或 -X 两侧皆可——只要光源正面朝向小孔）
+
       for (const fs of items) {
         if (!fs || fs.deleted || fs.type !== 'fsource' || fs.on === false) continue;
         const fsOrigin = localToWorld(fs, 0, 0);
         const fsDir = dirFromAngle(fs.angle || 0);
-        const vx = C.x - fsOrigin.x, vz = C.z - fsOrigin.z;
+        const vx = pLocal.x - fsOrigin.x, vz = pLocal.z - fsOrigin.z;
         const pDist = Math.hypot(vx, vz);
         if (pDist < 25 || pDist > 1200) continue;
-        // 光源中心轴朝向小孔（夹角余弦 > 0.6 即 ±53° 视场内）
         const cosF = (vx * fsDir.x + vz * fsDir.z) / pDist;
         if (cosF < 0.6) continue;
 
-        const uSrcDir = { x: Math.sin((fs.angle || 0) * DEG), z: Math.cos((fs.angle || 0) * DEG) }; // 光源局部 +Z 方向
+        const uSrcDir = { x: Math.sin((fs.angle || 0) * DEG), z: Math.cos((fs.angle || 0) * DEG) };
         const imgScreensInfo = [];
         for (const scr of screens) {
           const sOrigin = localToWorld(scr, 0, 0);
@@ -1269,88 +1305,105 @@
           const sw = scr.wMm || (scr.big ? 200 : (scr.type === 'deskScreen' ? 80 : 100));
           const sh = scr.hMm || (scr.big ? 132 : (scr.type === 'deskScreen' ? 90 : 112));
           const cy = scr.cxY || beamY;
-          const toScrX = sOrigin.x - C.x, toScrZ = sOrigin.z - C.z;
+          const toScrX = sOrigin.x - pLocal.x, toScrZ = sOrigin.z - pLocal.z;
           const sDist = Math.hypot(toScrX, toScrZ);
-          // 光屏中心须在小孔相对于光源的另一侧（物—孔—屏次序），且光屏正面迎向小孔来光
           if ((toScrX * vx + toScrZ * vz) <= 0) continue;
-          // 局部 u 对应屏上的横向轴：光屏局部 +Z 方向为 (sin a, cos a)
           const latS = { x: Math.sin((scr.angle || 0) * DEG), z: Math.cos((scr.angle || 0) * DEG) };
           imgScreensInfo.push({ scr, sOrigin, sn, sw, sh, cy, sDist, latS });
         }
+        if (!imgScreensInfo.length) continue;
+        const mainScrInfo = imgScreensInfo.slice().sort((a, b) => a.sDist - b.sDist)[0];
 
-        let onScreenCount = 0, sumLocalZ = 0;
-        for (const op of objPts) {
-          // 物点在光源局部坐标 (lx=0, lz=u)：F 光源面向 +X 发光，观察者的左对应局部 +Z 或 -Z 均可，关键是投影几何一致
-          // 用 P_obj = fsOrigin + u*uSrcDir，高度 y = beamY + v
-          const Ox = fsOrigin.x + op.u * uSrcDir.x, Oy = beamY + op.v, Oz = fsOrigin.z + op.u * uSrcDir.z;
-          // 主光线 O -> C（小孔圆心）方向
-          let dx = C.x - Ox, dy = C.y - Oy, dz = C.z - Oz;
-          const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
-          // 若物点在小孔平面后方（经过小孔中心反向延长线背向某屏则跳过该屏）
-          for (const si of imgScreensInfo) {
-            const denom = dx * si.sn.x + dz * si.sn.z;
-            if (Math.abs(denom) < 1e-4) continue;
-            // 光屏正面法线指向迎着来光的一侧：sn 为局部 +X，若 (d·sn) > 0 表示从光屏背面射来，不接收
-            if (denom >= -0.05) continue;
-            // 交点 Q = O + d * tQ，其中 (Q - sOrigin)·sn = 0 -> tQ = ((sOrigin - O)·sn) / denom
-            const tQ = ((si.sOrigin.x - Ox) * si.sn.x + (si.sOrigin.z - Oz) * si.sn.z) / denom;
-            if (tQ <= pDist * 0.15) continue;
-            const Qx = Ox + dx * tQ, Qy = Oy + dy * tQ, Qz = Oz + dz * tQ;
-            const relX = Qx - si.sOrigin.x, relZ = Qz - si.sOrigin.z;
-            const lz = relX * si.latS.x + relZ * si.latS.z;
-            const ly = Qy - si.cy;
-            if (Math.abs(lz) > si.sw * 0.5 - 1 || Math.abs(ly) > si.sh * 0.5 - 1) continue;
+        const fluxPerPt = clamp(((hr * hr) / 16) * (subOffsets.length === 1 ? 1 : 0.55), 0.04, 1.3);
+        let onScreenCount = 0, sumLocalZ = 0, minLz = Infinity, maxLz = -Infinity, minLy = Infinity, maxLy = -Infinity;
 
-            // 孔径弥散圆半径：R_blur = r_h * (L1 + L2) / L1，其中 L1 为物点到小孔距离，L2 为小孔到像点距离
-            const L1 = pDist, L2 = Math.hypot(si.sOrigin.x - C.x, si.sOrigin.z - C.z) * (tQ / Math.hypot(tQ * dx, tQ * dz) || 1);
-            const L2flat = Math.hypot(Qx - C.x, Qz - C.z);
-            const rBlur = hr * (L1 + L2flat) / L1;
-            // 单物点透过小孔的光通量 ∝ 圆孔面积 π r_h^2（相对参考孔径 4mm 归一化，上限 1.4）
-            const fluxRel = clamp((hr * hr) / 16, 0.05, 1.4);
-            const hKey = si.scr.id;
-            if (!screenHitsAdd[hKey]) screenHitsAdd[hKey] = [];
-            screenHitsAdd[hKey].push({
-              x: Qx, y: Qy, z: Qz, localZ: lz, localY: ly,
-              intensity: 0.30 * fluxRel,
-              colorHex: '#ffc24a', rgbScale: { r: 1, g: 0.78, b: 0.3 },
-              kindTag: 'pinholeSpot', sourceId: fs.id, rMm: Math.max(1.15, rBlur)
-            });
-            onScreenCount++;
-            sumLocalZ += lz;
+        // 每个小孔中心独立成像（四孔 => 四个独立倒立实像）
+        for (const hc of holeCenters) {
+          const Cw = local3ToWorld(ph, 0, beamY + hc.ly, hc.lz); // Cw 为世界坐标 (x, y, z)
+          const C = { x: Cw.x, y: Cw.y != null ? Cw.y : (beamY + hc.ly), z: Cw.z };
+          // 注意 local3ToWorld(item,lx,ly,lz) 的 ly 直接是世界高度
+          C.y = beamY + hc.ly;
+
+          // 屏幕光斑：中心孔心投影决定倒立像位置，孔内采样点产生弥散圆盘（圆/方/三角）
+          const subCount = subOffsets.length;
+          const useObjPts = subCount === 1 ? objPts : objPts; // 全物点都走中心+边缘叠加（靠 rMm 弥散圆与多子光斑表现形状）
+          for (const op of useObjPts) {
+            const Ox = fsOrigin.x + op.u * uSrcDir.x, Oy = beamY + op.v, Oz = fsOrigin.z + op.u * uSrcDir.z;
+            // 对中心孔心精确定位 + 若为非圆孔附加子孔径投影点（降低主物点密度以控制数量）
+            const projThrough = (Cx0, Cy0, Cz0, useSpread) => {
+              let dx = Cx0 - Ox, dy = Cy0 - Oy, dz = Cz0 - Oz;
+              const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
+              for (const si of imgScreensInfo) {
+                const denom = dx * si.sn.x + dz * si.sn.z;
+                if (Math.abs(denom) < 1e-4 || denom >= -0.05) continue;
+                const tQ = ((si.sOrigin.x - Ox) * si.sn.x + (si.sOrigin.z - Ox) * 0 + (si.sOrigin.z - Oz) * si.sn.z) / denom;
+                if (tQ <= pDist * 0.15) continue;
+                const Qx = Ox + dx * tQ, Qy = Oy + dy * tQ, Qz = Oz + dz * tQ;
+                const relX = Qx - si.sOrigin.x, relZ = Qz - si.sOrigin.z;
+                const lz = relX * si.latS.x + relZ * si.latS.z;
+                const ly = Qy - si.cy;
+                if (Math.abs(lz) > si.sw * 0.5 - 1 || Math.abs(ly) > si.sh * 0.5 - 1) continue;
+                const L2flat = Math.hypot(Qx - Cx0, Qz - Cz0);
+                const rBlur = hr * (pDist + L2flat) / pDist;
+                const hKey = si.scr.id;
+                if (!screenHitsAdd[hKey]) screenHitsAdd[hKey] = [];
+                screenHitsAdd[hKey].push({
+                  x: Qx, y: Qy, z: Qz, localZ: lz, localY: ly,
+                  intensity: (useSpread ? 0.16 : 0.32) * fluxPerPt * (subCount > 1 ? 1.8 : 1),
+                  colorHex: '#ffc24a', rgbScale: { r: 1, g: 0.78, b: 0.3 },
+                  kindTag: 'pinholeSpot', sourceId: fs.id,
+                  rMm: useSpread ? Math.max(1.4, rBlur * 0.72) : Math.max(1.05, rBlur * 0.85)
+                });
+                onScreenCount++;
+                sumLocalZ += lz;
+                if (lz < minLz) minLz = lz; if (lz > maxLz) maxLz = lz;
+                if (ly < minLy) minLy = ly; if (ly > maxLy) maxLy = ly;
+              }
+            };
+            projThrough(C.x, C.y, C.z, false);
+            // 非圆孔形状：每隔 2 个物点额外发射孔内顶点采样光线，使弥散斑轮廓呈现方孔/三角孔特征
+            if (subCount > 1) {
+              for (let k = 1; k < subOffsets.length; k++) {
+                const pHs = local3ToWorld(ph, 0, beamY + hc.ly + subOffsets[k][1] * hr * 0.78, hc.lz + subOffsets[k][0] * hr * 0.78);
+                projThrough(pHs.x, beamY + hc.ly + subOffsets[k][1] * hr * 0.78, pHs.z, true);
+              }
+            }
           }
-        }
 
-        // 代表性三维直线光路：物点 -> 小孔圆心（入孔段）+ 小孔圆心 -> 主像屏（出孔段）
-        const mainScrInfo = imgScreensInfo.sort((a, b) => a.sDist - b.sDist)[0];
-        for (const rp of rayKeys) {
-          const Ox = fsOrigin.x + rp.u * uSrcDir.x, Oy = beamY + rp.v, Oz = fsOrigin.z + rp.u * uSrcDir.z;
-          let dx = C.x - Ox, dy = C.y - Oy, dz = C.z - Oz;
-          const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
-          const inPath = {
-            pts: [{ x: Ox, y: Oy, z: Oz }, { x: C.x, y: C.y, z: C.z }],
-            colorHex: '#ffbf45', intensity: 0.55, lambdaNm: null, kindTag: 'pinholeRay', is3D: true, radiusMm: 0.42, sourceId: fs.id,
-            segSurface: [true, true], segIntens: [0.7], invisible: false
-          };
-          paths3D.push(inPath);
-          if (mainScrInfo) {
+          // 代表性三维光路（物点顶部/底部 -> 本小孔 -> 光屏，展示交叉直线传播与倒立实像成因）
+          const featIdx = [0, Math.floor(objPts.length * 0.28), Math.floor(objPts.length * 0.65), objPts.length - 1];
+          for (const fi of featIdx) {
+            const rp = objPts[fi]; if (!rp) continue;
+            const Ox = fsOrigin.x + rp.u * uSrcDir.x, Oy = beamY + rp.v, Oz = fsOrigin.z + rp.u * uSrcDir.z;
+            let dx = C.x - Ox, dy = C.y - Oy, dz = C.z - Oz;
+            const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
+            paths3D.push({
+              pts: [{ x: Ox, y: Oy, z: Oz }, { x: C.x, y: C.y, z: C.z }],
+              colorHex: '#ffbf45', intensity: 0.58, lambdaNm: null, kindTag: 'pinholeRay', is3D: true, tubeRad: 1.05, radiusMm: 0.42, sourceId: fs.id,
+              segSurface: [true, true], segIntens: [0.7], invisible: false
+            });
             const denom = dx * mainScrInfo.sn.x + dz * mainScrInfo.sn.z;
             if (denom < -0.05) {
               const tQ = ((mainScrInfo.sOrigin.x - C.x) * mainScrInfo.sn.x + (mainScrInfo.sOrigin.z - C.z) * mainScrInfo.sn.z) / denom;
               if (tQ > 0 && tQ < 1500) {
-                const Qx = C.x + dx * tQ, Qy = C.y + dy * tQ, Qz = C.z + dz * tQ;
-                const maxLen = 900;
-                const extT = Math.min(tQ, maxLen);
-                const ex = C.x + dx * extT, ey = C.y + dy * extT, ez = C.z + dz * extT;
+                const ex = C.x + dx * tQ, ey = C.y + dy * tQ, ez = C.z + dz * tQ;
                 paths3D.push({
                   pts: [{ x: C.x, y: C.y, z: C.z }, { x: ex, y: ey, z: ez }],
-                  colorHex: '#ffbf45', intensity: 0.6, lambdaNm: null, kindTag: 'pinholeRay', is3D: true, radiusMm: 0.42, sourceId: fs.id,
+                  colorHex: '#ffbf45', intensity: 0.62, lambdaNm: null, kindTag: 'pinholeRay', is3D: true, tubeRad: 1.05, radiusMm: 0.42, sourceId: fs.id,
                   segSurface: [true, true], segIntens: [0.75], invisible: false
                 });
               }
             }
           }
         }
-        info[ph.id] = { objDist: pDist, onScreenPoints: onScreenCount, avgLocalZ: onScreenCount ? sumLocalZ / onScreenCount : 0, holeMm: hr * 2 };
+        info[ph.id] = {
+          objDist: pDist, imgDist: Math.hypot(mainScrInfo.sOrigin.x - pLocal.x, mainScrInfo.sOrigin.z - pLocal.z),
+          mag: Math.hypot(mainScrInfo.sOrigin.x - pLocal.x, mainScrInfo.sOrigin.z - pLocal.z) / pDist,
+          onScreenPoints: onScreenCount, holeMm: hr * 2, holeCount: holeCenters.length, shape,
+          imgHeightMm: (onScreenCount > 20 && Number.isFinite(minLy)) ? (maxLy - minLy) : 0,
+          expectedImgHMm: 40 * Math.hypot(mainScrInfo.sOrigin.x - pLocal.x, mainScrInfo.sOrigin.z - pLocal.z) / pDist,
+          onScreen: onScreenCount > 30
+        };
       }
     }
     return { paths3D, screenHitsAdd, info };
@@ -1373,8 +1426,9 @@
         const aR = angleDeg * DEG;
         const lxS = Rrail * Math.sin(aR), lyS = yO + Rrail * Math.cos(aR);
         const above = lyS >= yO; // 上半圆激光笔在空气中
-        const nW = it.nWater || 1.333;
-        const n1 = above ? 1.0 : nW, n2 = above ? nW : 1.0;
+        const nTop = it.nTop != null ? it.nTop : 1.0;
+        const nBot = it.nBottom != null ? it.nBottom : (it.nWater || 1.333);
+        const n1 = above ? nTop : nBot, n2 = above ? nBot : nTop;
         // 入射方向：S -> O
         let dx = -Math.sin(aR), dy = -Math.cos(aR);
         const l0 = Math.hypot(dx, dy) || 1; dx /= l0; dy /= l0;
@@ -1447,6 +1501,273 @@ if (it.on !== false && it.laserOn !== false)           paths3D.push(packPath3([O
           focusOffsetVsRetina: tr.focusOffsetVsRetina, retinaBlurMm: tr.retinaBlurMm, sharpness: tr.sharpness,
           focusLocalX: tr.focusLocalX
         };
+      }
+
+      // ---------- 3. 三维水槽折射通用器材 waterRefract（激光入水 / 铅笔弯折 / 水中看鱼视深）----------
+      if (it.type === 'waterRefract') {
+        const tankD = it.dMm || 210;       // 局部 X 槽长（左右）
+        const tankW = it.wMm || 170;       // 局部 Z 槽宽（前后）
+        const tankH = it.tankH || 104;     // 槽体高
+        const yBot = it.floorY != null ? it.floorY : 14; // 槽内底面世界高度
+        const yRim = yBot + tankH;         // 槽口世界高度
+        const maxWH = tankH - 8;
+        const wH = clamp(it.waterH != null ? it.waterH : 68, 0, maxWH);
+        const yW = yBot + wH;              // 水面世界高度（世界 y 坐标）
+        const nW = it.nWater || 1.333;
+        const laserHex = it.color === 'green' ? '#28ff5a' : (it.color === 'blue' ? '#2e8bff' : '#ff3324');
+        it._dashLocal = [];
+        it._normLocal = [];
+
+        const L3 = (lx, ly, lz) => local3ToWorld(it, lx, ly, lz || 0);
+        const vAdd = (a, b) => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
+        const vSub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+        const vScale = (a, k) => ({ x: a.x * k, y: a.y * k, z: a.z * k });
+        const vLen = a => Math.hypot(a.x, a.y, a.z);
+        const vNorm = a => { const l = vLen(a) || 1; return { x: a.x / l, y: a.y / l, z: a.z / l }; };
+        const vDot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+
+        // 费马原理精确求水面折射点：光从水下点 S (y<yW) 经水面点 Q (y=yW) 折射后射向空气点 U (y>yW)
+        // Q 的水平投影必在 S 与 U 的水平连线上（对称性），在该线段参数 u∈(0,1) 上光程 F(u) 为严格凸函数，二分导数求精确极小
+        function refractPointOnSurface(S, U, ySurface) {
+          const dx = U.x - S.x, dz = U.z - S.z;
+          const hDist = Math.hypot(dx, dz);
+          if (hDist < 1e-6 || ySurface <= S.y + 1e-4 || ySurface >= U.y - 1e-4) {
+            const t = (ySurface - S.y) / ((U.y - S.y) || 1);
+            return { x: S.x + dx * t, y: ySurface, z: S.z + dz * t };
+          }
+          const F = u => {
+            const qx = S.x + dx * u, qz = S.z + dz * u;
+            return nW * Math.hypot(qx - S.x, ySurface - S.y, qz - S.z) + Math.hypot(U.x - qx, U.y - ySurface, U.z - qz);
+          };
+          const dF = u => { const h = 1e-5; return (F(Math.min(0.999999, u + h)) - F(Math.max(0.000001, u - h))) / (2 * h); };
+          let lo = 0.000001, hi = 0.999999;
+          for (let itn = 0; itn < 30; itn++) {
+            const mid = 0.5 * (lo + hi);
+            if (dF(mid) < 0) lo = mid; else hi = mid;
+          }
+          const u = 0.5 * (lo + hi);
+          return { x: S.x + dx * u, y: ySurface, z: S.z + dz * u };
+        }
+
+        // 求水下物点 S 的表观位置（视像点 I）：用射向瞳孔上下缘的两条空气折射光线反向延长线精确求交
+        function apparentPoint(S, EyeL, pupilR) {
+          const dh = { x: EyeL.x - S.x, y: 0, z: EyeL.z - S.z };
+          const hl = Math.hypot(dh.x, dh.z) || 1;
+          const hx = dh.x / hl, hz = dh.z / hl;
+          // 竖直平面内垂直于视线方向的向上单位向量
+          const dirSE = vNorm(vSub(EyeL, S));
+          let ux = -hx * Math.abs(dirSE.y), uy = hl > 1e-3 ? 1 : 1, uz = -hz * Math.abs(dirSE.y);
+          // 直接在平面内构造垂直于 dirSE 的向量：upP = normalize( (0,1,0) - dirSE*dirSE.y )
+          const upP = vNorm({ x: -dirSE.x * dirSE.y, y: 1 - dirSE.y * dirSE.y, z: -dirSE.z * dirSE.y });
+          const pr = pupilR || 5.0;
+          const U1 = vAdd(EyeL, vScale(upP, pr)), U2 = vSub(EyeL, vScale(upP, pr));
+          const Q1 = refractPointOnSurface(S, U1, yW), Q2 = refractPointOnSurface(S, U2, yW);
+          const D1 = vNorm(vSub(U1, Q1)), D2 = vNorm(vSub(U2, Q2));
+          // 在 (h, y) 平面坐标系解 Q1 + t*D1 = Q2 + s*D2（h 为沿 (hx,hz) 的水平投影）
+          const toPlane = P => ({ h: (P.x - S.x) * hx + (P.z - S.z) * hz, y: P.y });
+          const p1 = toPlane(Q1), p2 = toPlane(Q2);
+          const d1 = toPlane(vAdd(Q1, D1)), d2 = toPlane(vAdd(Q2, D2));
+          const v1h = d1.h - p1.h, v1y = d1.y - p1.y, v2h = d2.h - p2.h, v2y = d2.y - p2.y;
+          const det = v1h * (-v2y) - (-v2h) * v1y;
+          let I;
+          if (Math.abs(det) > 1e-6) {
+            const rh = p2.h - p1.h, ry = p2.y - p1.y;
+            const t = (rh * (-v2y) - (-v2h) * ry) / det;
+            const ih = p1.h + t * v1h, iy = p1.y + t * v1y;
+            I = { x: S.x + hx * ih, y: iy, z: S.z + hz * ih };
+          } else {
+            I = { x: (Q1.x + Q2.x) / 2, y: yW - (yW - S.y) / nW, z: (Q1.z + Q2.z) / 2 };
+          }
+          return { I, Q1, Q2, U1, U2 };
+        }
+
+        const hasWater = wH > 0.5;
+
+        if (it.mode === 'beam') {
+          // aimCenter=true（默认）：入射点固定在水面中心 E=(0,yW,0)，激光器随水位升降绕 E 转动，方便测折射角；
+          // aimCenter=false（中考注排水经典题）：激光器出光口 S_fix 与发射方向固定不动，水面升降只改变水面入射点 E！
+          const iSet = clamp(it.iDeg != null ? it.iDeg : 42, -65, 65);
+          const a = iSet * DEG, L = 178;
+          let S_l, E_l;
+          if (it.aimCenter === false) {
+            S_l = { x: -Math.sin(a) * L, y: (yBot + 68) + Math.cos(a) * L, z: 0 };
+            const cosA = Math.max(0.2, Math.cos(a));
+            const tHitE = (S_l.y - yW) / cosA;
+            const limE = tankD / 2 - 10;
+            const exRaw = S_l.x + Math.sin(a) * tHitE;
+            E_l = { x: clamp(exRaw, -limE, limE), y: yW, z: 0 };
+          } else {
+            S_l = { x: -Math.sin(a) * L, y: yW + Math.cos(a) * L, z: 0 };
+            E_l = { x: 0, y: yW, z: 0 };
+          }
+          it._wrSrcLocal = S_l;
+          it._wrEntryLocal = E_l;
+          if (it.laserOn !== false) {
+            const wS = L3(S_l.x, S_l.y, 0), wE = L3(E_l.x, E_l.y, 0);
+            paths3D.push(packPath3([wS, wE], laserHex, 1.0, 'wrAirIn', it.id));
+            // 入射光方向（若入射点被槽沿截断，按实际 S→E 方向求水平分量；正常未截断时严格为 sin(a)）
+            const inDx = E_l.x - S_l.x, inDy = E_l.y - S_l.y;
+            const inLen = Math.hypot(inDx, inDy) || 1;
+            const d0x = (it.aimCenter === false && E_l.x !== (S_l.x + Math.sin(a) * ((S_l.y - yW) / Math.max(0.2, Math.cos(a))))) ? (inDx / inLen) : Math.sin(a);
+            const d0y = -Math.sqrt(Math.max(0, 1 - d0x * d0x));
+            const n1 = 1.0, n2 = hasWater ? nW : 1.0;
+            const eta = n1 / n2;
+            const sinT2 = eta * eta * (1 - d0y * d0y);
+            const cosT = Math.sqrt(Math.max(0, 1 - sinT2));
+            const rDirX = eta * d0x, rDirY = -cosT; // rDirZ=0
+            // 求折射光与槽底 y=yBot 或槽侧壁的交点（不穿出玻璃壁）
+            let tHit = 1e9;
+            if (rDirY < -1e-4) tHit = Math.min(tHit, (yBot - yW) / rDirY);
+            if (rDirX > 1e-4) tHit = Math.min(tHit, ((tankD / 2 - 4) - E_l.x) / rDirX);
+            if (rDirX < -1e-4) tHit = Math.min(tHit, ((-tankD / 2 + 4) - E_l.x) / rDirX);
+            if (!Number.isFinite(tHit) || tHit < 0) tHit = 60;
+            const B_l = { x: E_l.x + rDirX * tHit, y: yW + rDirY * tHit, z: 0 };
+            const wB = L3(B_l.x, B_l.y, 0);
+            paths3D.push(packPath3([wE, wB], laserHex, 0.95, 'wrInWater', it.id));
+            spots3D.push({ x: wB.x, y: wB.y + 1.2, z: wB.z, intensity: 1.2, colorHex: laserHex, kind: 'waterBottomSpot', itemId: it.id });
+            it._wrSpotLocal = { x: B_l.x, y: B_l.y, z: 0 };
+
+            // 水面反射光（光在空气-水界面同时有微弱反射）
+            if (it.showRefl !== false && hasWater) {
+              const cosi = Math.cos(Math.abs(a * DEG)), R0 = Math.pow((1 - nW) / (1 + nW), 2);
+              const Rf = R0 + (1 - R0) * Math.pow(1 - cosi, 5);
+              const R_l = { x: E_l.x + d0x * 135, y: yW - d0y * 135, z: 0 };
+              const wR = L3(R_l.x, R_l.y, 0);
+              paths3D.push(packPath3([wE, wR], laserHex, clamp(0.25 + Rf * 2.2, 0.25, 0.95), 'wrSurfaceRefl', it.id));
+            }
+            // 竖直法线虚线（画在实际入射点 E 正下方/上方）
+            it._normLocal.push([[E_l.x, yW - 44, 0], [E_l.x, yW + 66, 0]]);
+            const iRealDeg = Math.acos(clamp(Math.abs(d0y), 0, 1)) / DEG;
+            const rRealDeg = hasWater ? (Math.asin(clamp(Math.abs(eta * d0x), 0, 1)) / DEG) : iRealDeg;
+            info.waterTank3D[it.id] = {
+              mode: 'beam', aimCenter: it.aimCenter !== false, waterH: wH, yW, hasWater, nWater: hasWater ? nW : 1.0,
+              iDeg: iRealDeg, rDeg: rRealDeg, spotX: B_l.x, entryX: E_l.x,
+              spotLocal: B_l, srcLocal: S_l, entryLocal: E_l
+            };
+          } else {
+            it._wrSpotLocal = null;
+            info.waterTank3D[it.id] = { mode: 'beam', off: true, waterH: wH, yW, srcLocal: S_l, entryLocal: E_l };
+            info.waterTank3D[it.id] = { mode: 'beam', off: true, waterH: wH, yW };
+          }
+        } else if (it.mode === 'pencil') {
+          // 铅笔：笔尖抵槽底 P0，笔身斜搭在右杯沿外侧接触点，橡皮尾自然伸出槽外
+          const xEdge = tankD / 2 - 2.0; // 右内壁外侧杯沿位置
+          const pxTip = clamp(it.pencilX != null ? it.pencilX : -34, -tankD / 2 + 22, xEdge - 60);
+          const P0 = { x: pxTip, y: yBot, z: it.pencilZ || 0 };
+          const Rim = { x: xEdge, y: yRim + 3.8, z: P0.z }; // 笔中心搁在杯沿上（半径4.2mm，底面恰在槽沿）
+          const uP = vNorm(vSub(Rim, P0));
+          const Ltot = vLen(vSub(Rim, P0)) + 62;
+          const P1 = vAdd(P0, vScale(uP, Ltot));
+          // 人眼瞳孔位置（局部，可调 eyeX/eyeY/eyeZ）
+          const EyeL = { x: it.eyeX != null ? it.eyeX : 88, y: it.eyeY != null ? it.eyeY : yW + 158, z: it.eyeZ != null ? it.eyeZ : 105 };
+          const vPts = [], sampleS = [];
+          if (hasWater) {
+            // 水下段从笔尖到入水点 P_w：求铅笔轴线与 y=yW 交点
+            const sWat = (yW - P0.y) / ((P1.y - P0.y) || 1);
+            const P_wat = vAdd(P0, vScale(uP, sWat * Ltot));
+            const K = 7;
+            for (let k = 0; k < K; k++) {
+              const f = (k / (K - 1)) * 0.96; // 避开完全与水面重合点
+              const Sk = vAdd(P0, vScale(vSub(P_wat, P0), f));
+              sampleS.push(Sk);
+              const ap = apparentPoint(Sk, EyeL, 5.5);
+              vPts.push(ap.I);
+              const wS = L3(Sk.x, Sk.y, Sk.z), wQ1 = L3(ap.Q1.x, ap.Q1.y, ap.Q1.z), wQ2 = L3(ap.Q2.x, ap.Q2.y, ap.Q2.z);
+              const wU1 = L3(ap.U1.x, ap.U1.y, ap.U1.z), wU2 = L3(ap.U2.x, ap.U2.y, ap.U2.z);
+              if (it.raysOn !== false) {
+                // 画 4 组代表光线的入眼光束，避免 7*2=14 束过密成毛线团
+                if (k === 0 || k === 3 || k === 6 || k === 2 || k === 4) {
+                  const pAir1 = packPath3([wQ1, wU1], '#ffd166', 0.78, 'wrEyeAir', it.id); pAir1.softGlow = false; paths3D.push(pAir1);
+                  const pWat1 = packPath3([wS, wQ1], '#ff8a3d', 0.85, 'wrEyeWater', it.id); pWat1.softGlow = false; paths3D.push(pWat1);
+                }
+              }
+              if (it.extOn !== false) {
+                it._dashLocal.push([[ap.Q1.x, ap.Q1.y, ap.Q1.z], [ap.I.x, ap.I.y, ap.I.z]]);
+              }
+            }
+            it._vImg = {
+              mode: 'pencil',
+              tipI: vPts[0],
+              pts: vPts,
+              P0, P1, uP,
+              waterCross: (function () { const sWat = (yW - P0.y) / ((P1.y - P0.y) || 1); return vAdd(P0, vScale(uP, sWat * Ltot)); })()
+            };
+            // 视像笔尖抬升量 = 视像笔尖 y - 真实笔尖 y（按主观察光线精确算）
+            const tipLift = vPts[0].y - P0.y;
+            info.waterTank3D[it.id] = {
+              mode: 'pencil', waterH: wH, yW, tipLiftMm: tipLift,
+              apparentTipLocal: vPts[0], realTipLocal: P0, eyeLocal: EyeL,
+              submergedLen: vLen(vSub((function () { const sWat = (yW - P0.y) / ((P1.y - P0.y) || 1); return vAdd(P0, vScale(uP, sWat * Ltot)); })(), P0))
+            };
+          } else {
+            it._vImg = null;
+            info.waterTank3D[it.id] = { mode: 'pencil', waterH: 0, yW: yBot, tipLiftMm: 0, apparentTipLocal: P0, realTipLocal: P0, eyeLocal: EyeL };
+          }
+          it._pencilGeom = { P0, P1, uP, EyeL };
+        } else if (it.mode === 'fish') {
+          // 玩具鱼视深：鱼中心在水面下 fishDepth 深度处（不超过水深-10）
+          const fx = it.fishX != null ? it.fishX : -14;
+          const fz = it.fishZ != null ? it.fishZ : -4;
+          const maxD = Math.max(8, wH - 16);
+          const depth = hasWater ? clamp(it.fishDepth != null ? it.fishDepth : 48, 8, maxD) : 0;
+          const fy = yW - depth; // 鱼中心高度（有水时在表面下 depth，无水时贴槽底上方）
+          const fySafe = hasWater ? fy : Math.max(yBot + 20, yW);
+          const EyeL = { x: it.eyeX != null ? it.eyeX : 122, y: it.eyeY != null ? it.eyeY : yRim + 128, z: it.eyeZ != null ? it.eyeZ : 118 };
+          // 鱼 5 个特征点（局部）：背顶、鱼腹、鱼嘴、鱼尾尖、鱼中心
+          const relPts = {
+            top: { x: -4, y: 20, z: 0 }, bot: { x: -4, y: -16, z: 0 },
+            mouth: { x: -38, y: 2, z: 0 }, tail: { x: 46, y: 5, z: 0 },
+            mid: { x: 0, y: 0, z: 0 }
+          };
+          const imgFish = {}, realFish = {};
+          Object.keys(relPts).forEach(k => {
+            const S = { x: fx + relPts[k].x, y: fySafe + relPts[k].y, z: fz + relPts[k].z };
+            realFish[k] = S;
+            if (hasWater) {
+              const ap = apparentPoint(S, EyeL, 6.5);
+              imgFish[k] = ap.I;
+            } else {
+              imgFish[k] = { x: S.x, y: S.y, z: S.z };
+            }
+          });
+          // 画两条代表性视线的入眼光束与反向延长虚线（鱼背顶与鱼嘴），让学生看清「光线弯折入眼、反向延长交于上方」
+          if (hasWater && it.raysOn !== false) {
+            ['top', 'mouth'].forEach(k => {
+              const Sk = realFish[k];
+              const ap = apparentPoint(Sk, EyeL, 6.5);
+              const wS = L3(Sk.x, Sk.y, Sk.z), wQ1 = L3(ap.Q1.x, ap.Q1.y, ap.Q1.z), wQ2 = L3(ap.Q2.x, ap.Q2.y, ap.Q2.z);
+              const wU1 = L3(ap.U1.x, ap.U1.y, ap.U1.z), wU2 = L3(ap.U2.x, ap.U2.y, ap.U2.z);
+              const pW1 = packPath3([wS, wQ1], '#ff9f1c', 0.88, 'wrFishWater', it.id); pW1.softGlow = false; paths3D.push(pW1);
+              const pA1 = packPath3([wQ1, wU1], '#ffd166', 0.85, 'wrFishAir', it.id); pA1.softGlow = false; paths3D.push(pA1);
+              const pW2 = packPath3([wS, wQ2], '#ffb84d', 0.62, 'wrFishWater', it.id); pW2.softGlow = false; paths3D.push(pW2);
+              const pA2 = packPath3([wQ2, wU2], '#ffe08a', 0.62, 'wrFishAir', it.id); pA2.softGlow = false; paths3D.push(pA2);
+              if (it.extOn !== false) {
+                it._dashLocal.push([[ap.Q1.x, ap.Q1.y, ap.Q1.z], [ap.I.x, ap.I.y, ap.I.z]]);
+                it._dashLocal.push([[ap.Q2.x, ap.Q2.y, ap.Q2.z], [ap.I.x, ap.I.y, ap.I.z]]);
+              }
+            });
+          }
+          it._vImgFish = { real: realFish, img: imgFish, hasWater, depth };
+          // 视深：鱼嘴/鱼背顶特征点平均表观深度 = 水面 yW - 虚像中心高度
+          const imgMidY = (imgFish.top.y + imgFish.bot.y) / 2;
+          const realMidY = (realFish.top.y + realFish.bot.y) / 2;
+          info.waterTank3D[it.id] = {
+            mode: 'fish', waterH: wH, yW, hasWater, depthMm: realMidY < yW ? (yW - realMidY) : 0,
+            apparentDepthMm: hasWater ? Math.max(0, yW - imgMidY) : 0,
+            liftMm: hasWater ? Math.max(0, imgMidY - realMidY) : 0,
+            eyeLocal: EyeL, fishCenterLocal: { x: fx, y: fySafe, z: fz }, realFish, imgFish
+          };
+          // 叉鱼模拟演示：spearMode='miss' 沿视线直插虚像；'hit' 沿折射修正方向直插真鱼
+          it._spearLocal = null;
+          if (it.spearShow) {
+            const target = (it.spearMode === 'hit') ? realFish.mid : imgFish.mid;
+            // 钢叉从眼睛前上方斜插向 target（沿 EyeL->target 方向延长穿过 target 并再进深 24mm）
+            const dS = vNorm(vSub(target, EyeL));
+            const tip = vAdd(target, vScale(dS, 22));
+            const tailS = vSub(target, vScale(dS, 190));
+            it._spearLocal = { tip, tail: tailS, hit: it.spearMode === 'hit' };
+          }
+        }
       }
     }
     return { paths3D, spots3D, info };

@@ -615,77 +615,76 @@
     knob.position.set(cx + 12, 20, 26);
     group.add(knob);
 
-    // U 形青蓝软管：从环顶 (cx, by+35, 0) 向上绕弯到上方注射器出口 (cx - 12, by + 128, 0)
+    // 侧后方注水装置：软管从环体左后侧接口引出，绕到左后侧斜置支架上的注射器，完全避开正前方光路与观察视线！
+    const syrZ = -78; // 侧后方 z 偏移
     const tubePts = [
-      new THREE.Vector3(cx, by + 43, 0),
-      new THREE.Vector3(cx, by + 72, 0),
-      new THREE.Vector3(cx - 8, by + 86, 0),
-      new THREE.Vector3(cx - 26, by + 96, 0),
-      new THREE.Vector3(cx - 38, by + 112, 0),
-      new THREE.Vector3(cx - 38, by + 128, 0)
+      new THREE.Vector3(cx, by + 40, -22),
+      new THREE.Vector3(cx - 4, by + 54, -48),
+      new THREE.Vector3(cx - 12, by + 62, syrZ),
+      new THREE.Vector3(cx - 18, by + 68, syrZ)
     ];
     const curve = new THREE.CatmullRomCurve3(tubePts);
     const hose = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 48, 3.6, 14, false),
-      new THREE.MeshStandardMaterial({ color: '#22d3ee', transparent: true, opacity: 0.78, roughness: 0.2, metalness: 0.15 })
+      new THREE.TubeGeometry(curve, 40, 3.6, 14, false),
+      new THREE.MeshStandardMaterial({ color: '#22d3ee', transparent: true, opacity: 0.85, roughness: 0.2, metalness: 0.15 })
     );
     group.add(hose);
-    // 管夹（白色小夹子）
-    const clip = new THREE.Mesh(new THREE.BoxGeometry(10, 15, 10), new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.4 }));
-    clip.position.set(cx - 26, by + 96, 0);
-    clip.rotation.z = 0.7;
+    // 白色管夹
+    const clip = new THREE.Mesh(new THREE.BoxGeometry(9, 12, 9), new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.4 }));
+    clip.position.set(cx - 12, by + 62, syrZ);
     group.add(clip);
 
-    // 悬空透明注射器（沿 X 水平放置，针筒嘴在右端 cx - 38，推柄朝左）
-    const syrX = cx - 38 - 52; // 筒身中心
-    const syrY = by + 128;
+    // 斜置注射器（轴线沿 (-cos38°, sin38°, 0) 向左上倾斜，针嘴在低端 (cx-18, by+68, syrZ)）
+    const tilt = 38 * Math.PI / 180;
+    const dirT = new THREE.Vector3(-Math.cos(tilt), Math.sin(tilt), 0); // 沿针筒从针嘴指向推柄方向
+    const origRotZ = Math.PI / 2 - tilt; // CylinderGeometry 默认沿 Y 轴，旋转 z = -(π/2 - tilt)? 计算：局部 +Y 旋转 z 后 = (-sin z, cos z)，要等于 dirT=(-cos t, sin t) -> sin z = cos t 且 cos z = sin t => z = π/2 - t ✓
+    const rotZ = Math.PI / 2 - tilt;
+    function placeCyl(geo, mat, distFromTip) {
+      const mObj = new THREE.Mesh(geo, mat);
+      mObj.rotation.z = rotZ;
+      const base = new THREE.Vector3(cx - 18, by + 68, syrZ);
+      mObj.position.copy(base).addScaledVector(dirT, distFromTip);
+      group.add(mObj);
+      return mObj;
+    }
+    const syrLen = 84;
     const glassSyr = new THREE.Mesh(
-      new THREE.CylinderGeometry(10, 10, 84, 32, 1, true),
+      new THREE.CylinderGeometry(10, 10, syrLen, 32, 1, true),
       new THREE.MeshStandardMaterial({ color: '#f8fafc', transparent: true, opacity: 0.42, roughness: 0.08, side: THREE.DoubleSide, depthWrite: false })
     );
-    glassSyr.rotation.z = Math.PI / 2;
-    glassSyr.position.set(syrX, syrY, 0);
+    glassSyr.rotation.z = rotZ;
+    glassSyr.position.set(cx - 18, by + 68, syrZ).addScaledVector(dirT, syrLen / 2);
     group.add(glassSyr);
-    // 筒内蓝色水柱体积（随注水量 waterMl 变化）
     const waterInSyr = Math.max(5, Math.min(72, 48 - wlMl * 0.52));
-    const innerWater = new THREE.Mesh(
-      new THREE.CylinderGeometry(8.8, 8.8, waterInSyr, 24),
-      new THREE.MeshStandardMaterial({ color: '#38bdf8', transparent: true, opacity: 0.65, roughness: 0.15 })
-    );
-    innerWater.rotation.z = Math.PI / 2;
-    innerWater.position.set(syrX + 42 - waterInSyr / 2, syrY, 0);
-    group.add(innerWater);
-    // 蓝色胶塞
-    const plungerX = syrX + 42 - waterInSyr;
-    const plug = new THREE.Mesh(
-      new THREE.CylinderGeometry(9.2, 9.2, 6, 24),
-      new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.5 })
-    );
-    plug.rotation.z = Math.PI / 2;
-    plug.position.set(plungerX - 3, syrY, 0);
-    group.add(plug);
-    // 推杆与青色圆推柄
-    const rodLen = 34;
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, rodLen, 12), steelMat);
-    rod.rotation.z = Math.PI / 2;
-    rod.position.set(plungerX - 6 - rodLen / 2, syrY, 0);
-    group.add(rod);
-    const thumb = new THREE.Mesh(new THREE.CylinderGeometry(13, 13, 4, 28), trimMat);
-    thumb.rotation.z = Math.PI / 2;
-    thumb.position.set(plungerX - 6 - rodLen, syrY, 0);
-    group.add(thumb);
-    // 刻度标尺线（细黑环 8 道）
+    placeCyl(new THREE.CylinderGeometry(8.8, 8.8, waterInSyr, 24), new THREE.MeshStandardMaterial({ color: '#38bdf8', transparent: true, opacity: 0.68, roughness: 0.15 }), syrLen - waterInSyr / 2);
+    const plungerX = syrLen - waterInSyr;
+    placeCyl(new THREE.CylinderGeometry(9.2, 9.2, 6, 24), new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.5 }), plungerX - 3);
+    placeCyl(new THREE.CylinderGeometry(2.2, 2.2, 34, 12), steelMat, plungerX - 6 - 17);
+    placeCyl(new THREE.CylinderGeometry(13, 13, 4, 28), trimMat, plungerX - 6 - 34);
+    // 刻度环 8 道（垂直于筒轴）
     const tickMat = new THREE.MeshBasicMaterial({ color: '#1e293b', transparent: true, opacity: 0.65 });
     for (let k = 1; k <= 8; k++) {
       const tk = new THREE.Mesh(new THREE.TorusGeometry(10.15, 0.32, 6, 32), tickMat);
-      tk.rotation.y = Math.PI / 2;
-      tk.position.set(syrX + 42 - k * 9, syrY, 0);
+      // Torus 默认在 XY 平面法线 Z；需法线沿 dirT：先把法线 Z 转到 dirT 用 lookAt
+      const pos = new THREE.Vector3(cx - 18, by + 68, syrZ).addScaledVector(dirT, k * 9);
+      tk.position.copy(pos);
+      tk.lookAt(pos.clone().add(dirT));
       group.add(tk);
     }
+    // 针筒支架立柱（落地到桌面 y=14 底座高度，托住筒身中部）
+    const midP = new THREE.Vector3(cx - 18, by + 68, syrZ).addScaledVector(dirT, syrLen * 0.45);
+    const standH = Math.max(10, midP.y - 22);
+    const syrPost = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, standH, 18), steelMat);
+    syrPost.position.set(midP.x, 14 + standH / 2, syrZ);
+    group.add(syrPost);
+    const syrBaseP = new THREE.Mesh(new THREE.CylinderGeometry(18, 20, 8, 24), new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.5 }));
+    syrBaseP.position.set(midP.x, 18, syrZ);
+    group.add(syrBaseP);
 
-    // 进水小接头（环顶接口）
+    // 进水小接头（环顶后侧接口）
     const port = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 5.5, 8, 16), trimMat);
-    port.position.set(cx, by + 44, 0);
+    port.position.set(cx, by + 42, -20);
+    port.rotation.x = -0.7;
     group.add(port);
   }
 

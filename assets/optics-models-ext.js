@@ -390,7 +390,7 @@
     return {
       group,
       update(it) {
-        const spacing = K.clamp(it.spacing || 16, 8, 24);
+        const spacing = K.clamp(it.spacing != null ? it.spacing : 16, 6, 48);
         const hex = it.color === 'green' ? '#2bff5e' : (it.color === 'blue' ? '#3a8cff' : '#ff2a1a');
         const chPos = [-spacing, 0, spacing]; // 与物理 offsets = [-spacing,0,+spacing] 严格一致
         chUnits.forEach((u, idx) => {
@@ -493,6 +493,9 @@
     group.add(faceG);
     let builtW = -1, lastRough = -1;
     const faceMat = ownMat(new THREE.MeshStandardMaterial({ color: '#e8edf2', metalness: 0.85, roughness: 0.3 }));
+    const facetG = new THREE.Group();
+    faceG.add(facetG);
+    let lastFacetKey = '';
     // 生成微面凹凸贴图（固定种子可平铺）
     const bumpC = K.makeCanvas(256, 256), bctx = bumpC.getContext('2d');
     bctx.fillStyle = '#808080'; bctx.fillRect(0, 0, 256, 256);
@@ -522,6 +525,7 @@
       // 底座支撑架
       K.mesh(K.rboxGeo(10, 12, 12, 1.5, 0.5), M.castIron, -3, Math.max(10, beamY - H / 2 - 3), 0, faceG);
       K.mesh(K.rboxGeo(46, 10, wMm + 18, 3, 1.2), M.castIron, -6, Math.max(5, beamY - H / 2 - 12), 0, faceG);
+      faceG.add(facetG);
       blobShadow(faceG, 56, wMm + 26, -6, 0, 0.3);
     }
     return {
@@ -536,6 +540,26 @@
           faceMat.bumpScale = 0.02 + rough * 1.4;
           faceMat.color.set(rough > 0.5 ? '#eceae4' : '#e8eef5');
           faceMat.needsUpdate = true;
+        }
+        const fKey = rough.toFixed(3) + '|' + (it.wMm || 150);
+        if (fKey !== lastFacetKey) {
+          lastFacetKey = fKey;
+          disposeChildren(facetG);
+          const wMm = it.wMm || 150, H = 70;
+          // 在反射面顶边与表面布置一排随粗糙度倾斜的小平面微元，直观呈现「表面凹凸不平」
+          const nF = 14, span = wMm - 8, dz = span / nF;
+          for (let i = 0; i < nF; i++) {
+            const z = -span / 2 + (i + 0.5) * dz;
+            const tilt = (i % 2 === 0 ? 1 : -1) * rough * 0.62;
+            const stripM = ownMat(new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#f8fafc' : '#cbd5e1', metalness: 0.45, roughness: 0.35 + rough * 0.5 }));
+            // 顶沿棱条（镜头从上往下看最先看到的一排微斜面！）
+            const bar = K.mesh(K.rboxGeo(5.5, 2.2, dz - 0.3, 0.3, 0.1), stripM, 1.4 + rough * Math.abs(Math.sin(tilt)) * 3, beamY + H / 2 - 2.2, z, facetG);
+            bar.rotation.z = tilt;
+            // 表面竖向细棱纹，斜视与近看均能看到凹凸纹理
+            const rib = K.mesh(K.rboxGeo(2.2, 16, Math.max(1.2, rough * 4.2), 0.2, 0.1), stripM, 0.7 + rough * 1.1, beamY - 22, z, facetG);
+            const rib2 = K.mesh(K.rboxGeo(2.2, 16, Math.max(1.2, rough * 4.2), 0.2, 0.1), stripM, 0.7 + rough * 1.1, beamY + 18, z, facetG);
+            rib.rotation.z = tilt * 0.35;
+          }
         }
       }
     };
@@ -650,21 +674,22 @@
           for (const zs of [-1, 1]) K.mesh(K.rboxGeo(eT, hMm, eT, 0.2, 0.05), em, xs * (thk / 2), centerY, zs * (wMm / 2), gGlass).renderOrder = 8;
           for (const ys of [-1, 1]) K.mesh(K.rboxGeo(eT, eT, wMm, 0.2, 0.05), em, xs * (thk / 2), centerY + ys * (hMm / 2), 0, gGlass).renderOrder = 8;
         }
-        // 顶面铭牌（玻璃砖折射率）
-        const lab = plateMesh(`BIN-LAB 玻璃砖  n=${n.toFixed(2)}`, `${Math.round(wMm)}×${Math.round(thk)} mm`, Math.min(wMm - 10, 110), 20, { bg: '#f8fafc', fg: '#0f172a', border: '#94a3b8', subFg: '#475569' });
-        lab.rotation.x = -Math.PI / 2;
-        lab.position.set(0, centerY + hMm / 2 + 0.2, 0);
-        gGlass.add(lab);
-        // 底部托槽支架（两侧矮托，托住玻璃底边，光路高 beamY 距玻璃底 >28mm，绝不挡光束）
+        // 玻璃材质更通透干净，顶面不放遮挡视线的铭牌
+        gm.opacity = 0.27;
         const bottomY = centerY - hMm / 2;
-        for (const zs of [-wMm * 0.34, wMm * 0.34]) {
-          K.mesh(K.rboxGeo(thk + 24, 6, 16, 2, 0.8), M.castIron, 0, bottomY - 3, zs, gGlass);
-          K.mesh(K.rboxGeo(12, bottomY - 8, 14, 2, 0.8), M.castIron, 0, (bottomY - 6) / 2, zs, gGlass);
-          K.mesh(K.rboxGeo(36, 9, 30, 2.5, 1), M.plinthDark, 0, 4.5, zs, gGlass);
-          // 两侧小护角
-          for (const xs of [-1, 1]) K.mesh(K.rboxGeo(3, 12, 16, 0.8, 0.3), M.collarSatin, xs * (thk / 2 + 1.5), bottomY + 5, zs, gGlass);
+        const standH = Math.max(8, bottomY - 9);
+        // 落地一体黑色阳极氧化底座：紧凑落在桌面与玻璃底边之间，绝不穿到玻璃里
+        K.mesh(K.rboxGeo(thk + 30, 9, wMm + 24, 2.4, 1.1), M.plinthDark, 0, 4.5, 0, gGlass);
+        K.mesh(K.rboxGeo(thk + 8, standH, wMm - 16, 1.6, 0.7), M.castIron, 0, 9 + standH / 2, 0, gGlass);
+        K.mesh(K.rboxGeo(thk - 2, 2.5, wMm - 8, 0.4, 0.1), M.rubber, 0, bottomY - 1.2, 0, gGlass);
+        // 两端外侧银色护角（在玻璃宽度两端之外，不遮挡内部光路）
+        for (const zs of [-1, 1]) {
+          K.mesh(K.rboxGeo(thk + 6, Math.min(20, hMm * 0.26), 4, 1, 0.4), M.collarSatin, 0, bottomY + Math.min(10, hMm * 0.13), zs * (wMm / 2 + 2.2), gGlass);
         }
-        blobShadow(gGlass, thk + 40, wMm + 26, 0, 0, 0.3);
+        const lab = plateMesh(`n=${n.toFixed(2)}`, `${Math.round(wMm)}×${Math.round(thk)}`, 34, 11, { bg: '#1f252e', fg: '#e2e8f0', border: '#64748b', subFg: '#94a3b8' });
+        lab.position.set(0, 4.6, wMm / 2 + 12.1);
+        gGlass.add(lab);
+        blobShadow(gGlass, thk + 44, wMm + 36, 0, 0, 0.32);
       }
     };
   }
@@ -689,9 +714,15 @@
 
         // 与 buildColliders 完全一致的三顶点：顶角 (-2*hTri/3, 0)，底边在 +X 侧 (hTri/3, ±halfB)
         const pts = [[-2 * hTri / 3, 0], [hTri / 3, -halfB], [hTri / 3, halfB]];
-        const gm = glassMat('#e4f6f4', 0.32, 0.03);
+        const gm = glassMat('#c9eee9', 0.45, 0.11);
+        if ('envMapIntensity' in gm) gm.envMapIntensity = 0.5;
         const mesh = K.mesh(polyColumnGeo(pts, hMm, beamY), gm, 0, 0, 0, group);
         mesh.renderOrder = 5;
+        const topShape = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], -p[1])));
+        const topGeo = new THREE.ShapeGeometry(topShape);
+        topGeo.rotateX(-Math.PI / 2);
+        const topTintM = ownMat(new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.10, depthWrite: false, side: THREE.DoubleSide }));
+        K.mesh(topGeo, topTintM, 0, beamY + hMm / 2 + 0.1, 0, group).renderOrder = 6;
         // 3 条竖直棱亮线（玻璃棱角高光灵魂）
         for (const p of pts) {
           K.mesh(K.cylY(1.15, hMm, 12), M.halfGlassEdge, p[0], beamY, p[1], group).renderOrder = 9;
@@ -710,10 +741,10 @@
         }
         // 底座小托垫（不在光路内：托底在 beamY - hMm/2 下方）
         const botY = beamY - hMm / 2;
-        const pedH = Math.max(4, botY - 12);
-        K.mesh(K.cylY(halfB * 0.52, 9, 40), M.plinthDark, 0, botY - 4.5, 0, group);
-        K.mesh(K.cylY(9, pedH, 28), M.postChrome, 0, 12 + pedH / 2, 0, group);
-        K.mesh(K.cylY(halfB * 0.42, 11, 40), M.castIron, 0, 5.5, 0, group);
+        const standH = Math.max(6, botY - 7);
+        K.mesh(K.cylY(Math.max(20, halfB * 0.48), 4, 36), M.rubber, 0, botY - 2, 0, group);
+        K.mesh(K.cylY(Math.max(24, halfB * 0.56), standH, 36), M.plinthDark, 0, 6 + standH / 2, 0, group);
+        K.mesh(K.cylY(Math.max(32, halfB * 0.68), 6, 40), M.castIron, 0, 3, 0, group);
         blobShadow(group, halfB * 1.7, halfB * 1.7, 0, 0, 0.28);
       }
     };
@@ -818,6 +849,7 @@
     discTex.anisotropy = 8;
     const discMat = ownMat(new THREE.MeshBasicMaterial({ map: discTex, transparent: true, side: THREE.DoubleSide }));
 
+    let curTopText = '';
     function drawScaleDisc(iDeg, rDeg, angleDeg, tir, criticalDeg) {
       const ctx = discCanvas.getContext('2d');
       const S = 1024, cx = 512, cy = 800, rOut = 478, rIn = 224;
@@ -878,6 +910,20 @@
         ctx.fillText(`临界角 ${criticalDeg != null ? criticalDeg.toFixed(1) : '48.8'}°`, cx + (penRight ? -112 : 112), cy - 48);
       }
 
+      if (curTopText) {
+        // 介质铭牌：移到圆盘正上方的金属小牌，避免与 0° 刻度数字（y=366）重叠
+        ctx.save();
+        ctx.font = '700 26px "PingFang SC", sans-serif'; ctx.textAlign = 'center';
+        const _nw = ctx.measureText(curTopText).width + 48, _ny = 286;
+        ctx.fillStyle = 'rgba(15,23,42,0.88)';
+        if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(512 - _nw / 2, _ny - 30, _nw, 46, 12); ctx.fill(); }
+        else { ctx.fillRect(512 - _nw / 2, _ny - 30, _nw, 46); }
+        ctx.strokeStyle = 'rgba(148,163,184,0.8)'; ctx.lineWidth = 2.5;
+        if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(512 - _nw / 2, _ny - 30, _nw, 46, 12); ctx.stroke(); }
+        ctx.fillStyle = '#e5edf7';
+        ctx.fillText(curTopText, 512, _ny + 4);
+        ctx.restore();
+      }
       discTex.needsUpdate = true;
     }
     // 盘面贴在黑色半圆底盘前方、光路后方：圆心 (0, yO) 与画布 (cx, cy) 对齐
@@ -907,38 +953,106 @@
     // 发光落点光斑（在折射/反射终点显示亮斑）
 
 
+    // 下半圆刻度与介质标签盘（细刻度线刻在纯黑盘上，既保留黑底高对比光路，又能直接读折射角读数）
+    const botCanvas = K.makeCanvas(1024, 1024);
+    const botTex = K.canvasTex(botCanvas, true);
+    botTex.anisotropy = 8;
+    const botMesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * 112, 2 * 112), ownMat(new THREE.MeshBasicMaterial({ map: botTex, transparent: true, side: THREE.DoubleSide })));
+    botMesh.position.set(0, yO, zPlane - 2.65);
+    group.add(botMesh);
+
+    // 半圆介质淡色层（当上半圆不是空气 n>1.01 时显示水体/玻璃质感薄盘）
+    const topMedMat = ownMat(new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.0, roughness: 0.12, metalness: 0, depthWrite: false }));
+    const topMedGeo = new THREE.CircleGeometry(Rrail - 6, 64, 0, Math.PI);
+    const topMedMesh = new THREE.Mesh(topMedGeo, topMedMat);
+    topMedMesh.position.set(0, yO, zPlane - 2.8);
+    topMedMesh.visible = false;
+    group.add(topMedMesh);
+
+    const topDiscCanvas = discCanvas; // 已有上半圆盘
+
     let lastSig = '';
     return {
       group,
       update(it) {
         const aDeg = K.clamp(it.angleDeg != null ? it.angleDeg : 51.8, -178, 178);
-        const nW = it.nWater || 1.333;
+        const nW = it.nBottom != null ? it.nBottom : (it.nWater || 1.333);
+        const nTop = it.nTop != null ? it.nTop : 1.0;
+        const botLabel = it.bottomLabel || (Math.abs(nW - 1.333) < 0.01 ? '水' : (Math.abs(nW - 1.5) < 0.01 ? '玻璃' : (nW > 1.01 ? '介质' : '空气')));
+        const topLabel = it.topLabel || (nTop < 1.01 ? '空气' : (Math.abs(nTop - 1.333) < 0.01 ? '水' : (Math.abs(nTop - 1.5) < 0.01 ? '玻璃' : '介质')));
         const colKey = it.color || 'red';
-        const sig = `${aDeg.toFixed(2)}|${nW.toFixed(4)}|${colKey}`;
+        const sig = `${aDeg.toFixed(2)}|${nW.toFixed(4)}|${nTop.toFixed(4)}|${colKey}|${botLabel}|${topLabel}`;
         if (sig === lastSig) return;
         lastSig = sig;
 
         const aR = aDeg * K.DEG;
         const sx = Rrail * Math.sin(aR), sy = yO + Rrail * Math.cos(aR);
-        // 笔尖局部 (0,0) 精确落在圆轨 S(sx, sy, zPlane)，筒身 +Y 背离圆心（向外径向方向 (sin a, cos a)）
-        // 局部 +Y 旋转 theta 后 = (-sin theta, cos theta)；要等于 (sin a, cos a) → -sin theta = sin a 且 cos theta = cos a → theta = -a！
         penHolder.rotation.z = -aR;
         penHolder.position.set(sx, sy, zPlane);
 
         const colHex = colKey === 'green' ? '#2bff5e' : (colKey === 'blue' ? '#3a8cff' : '#ff2a1a');
         emitDotMat.color.set(colHex);
 
-
         const above = sy >= yO;
-        const n1 = above ? 1.0 : nW, n2 = above ? nW : 1.0;
-        const iDeg = above ? Math.abs(aDeg) : 180 - Math.abs(aDeg);
+        const n1 = above ? nTop : nW, n2 = above ? nW : nTop;
+        const dx = -Math.sin(aR), dy = -Math.cos(aR);
+        const Ny = above ? 1 : -1;
+        const cosi = K.clamp(-(dy * Ny), -1, 1);
+        const iDeg = Math.acos(cosi) / K.DEG;
         const sinR = Math.sin(iDeg * K.DEG) * n1 / n2;
         const tir = sinR > 1.0;
         const rDeg = tir ? null : Math.asin(K.clamp(sinR, -1, 1)) / K.DEG;
         const crit = n1 > n2 ? (Math.asin(K.clamp(n2 / n1, -1, 1)) / K.DEG) : null;
 
+        curTopText = topLabel + (nTop > 1.01 ? ' n=' + nTop.toFixed(2) : ' n=1.00');
         drawScaleDisc(iDeg, rDeg, aDeg, tir, crit);
 
+        // 下半圆刻度绘制（与上半圆镜像刻度：水平两侧 0°，正下方 90°？不：沿法线对称——下半圆法线朝下，从水平面量起的角度刻度与上半圆相同：左右端 0°、正下方 90°，并标角度弧辅助）
+        const bctx = botCanvas.getContext('2d');
+        const S = 1024, cx = 512, cy = 800, rOut = 478, rIn = 224;
+        bctx.clearRect(0, 0, S, S);
+        bctx.save();
+        bctx.beginPath(); bctx.arc(cx, cy, rOut, 0, Math.PI, false); bctx.closePath(); bctx.clip();
+        // 径向刻度线（角度定义：与上半圆完全一致，水平端 0°，往圆心正下方 90°）
+        for (let d = 0; d <= 90; d += 1) {
+          for (const sgn of [-1, 1]) {
+            const th = sgn === 1 ? d * Math.PI / 180 : Math.PI - d * Math.PI / 180;
+            const is10 = d % 10 === 0, is5 = d % 5 === 0;
+            const r0 = rOut, r1 = rOut - (is10 ? 44 : (is5 ? 28 : 16));
+            bctx.strokeStyle = is10 ? 'rgba(226,232,240,0.78)' : (is5 ? 'rgba(226,232,240,0.52)' : 'rgba(226,232,240,0.32)');
+            bctx.lineWidth = is10 ? 2.6 : 1.4;
+            bctx.beginPath();
+            bctx.moveTo(cx + Math.cos(th) * r0, cy + Math.sin(th) * r0);
+            bctx.lineTo(cx + Math.cos(th) * r1, cy + Math.sin(th) * r1);
+            bctx.stroke();
+          }
+        }
+        bctx.restore();
+        // 刻度数字（与上半圆相同位置：0,10,...80 标注在左右下弧内侧）
+        bctx.fillStyle = 'rgba(226,232,240,0.85)';
+        bctx.font = '700 26px sans-serif';
+        bctx.textAlign = 'center'; bctx.textBaseline = 'middle';
+        for (let d = 0; d <= 80; d += 10) {
+          for (const sgn of [-1, 1]) {
+            const th = sgn === 1 ? (d + 90) * Math.PI / 180 : (90 - d) * Math.PI / 180;
+            // 上半圆 0° 在水平两端 (cx ± rOut, cy)：下半圆对应 0° 也在 (cx ± rOut, cy)，故 th = d*π/180 对应正下方 90° 在 (cx, cy + rOut)
+            const th2 = sgn === 1 ? d * Math.PI / 180 : Math.PI - d * Math.PI / 180;
+            bctx.fillText(String(d), cx + Math.cos(th2) * (rOut - 72), cy + Math.sin(th2) * (rOut - 72));
+          }
+        }
+        // 介质名称与折射率标在下半圆底部偏下位置（不挡中间光路）
+        bctx.fillStyle = 'rgba(148,163,184,0.78)';
+        bctx.font = '700 32px "PingFang SC", sans-serif';
+        bctx.fillText(`${botLabel} n=${nW.toFixed(2)}`, cx, cy + rOut - 36);
+        bctx.fillStyle = 'rgba(148,163,184,0.55)';
+        bctx.font = '600 22px sans-serif';
+        bctx.fillText('下方介质区', cx, cy + rOut - 92);
+        botTex.needsUpdate = true;
+
+        // 上半圆介质层与标签：若非空气，叠一层极淡介质色（读数盘已画在上方 z 更靠前）
+        topMedMesh.visible = nTop > 1.01;
+        topMedMat.color.set(nTop > 1.42 ? '#a5f3fc' : '#7dd3fc');
+        topMedMat.opacity = 0.13;
       }
     };
   }
@@ -1627,40 +1741,520 @@
     const boardG = new THREE.Group();
     group.add(boardG);
     let builtSig = '';
+    function makeHolePath(shape, r, cx, cy) {
+      const p = new THREE.Path();
+      if (shape === 'square') {
+        p.moveTo(cx - r, cy - r); p.lineTo(cx - r, cy + r); p.lineTo(cx + r, cy + r); p.lineTo(cx + r, cy - r); p.closePath();
+      } else if (shape === 'tri') {
+        p.moveTo(cx, cy + r * 1.15); p.lineTo(cx + r, cy - r * 0.78); p.lineTo(cx - r, cy - r * 0.78); p.closePath();
+      } else {
+        p.absarc(cx, cy, r, 0, Math.PI * 2, true);
+      }
+      return p;
+    }
     return {
       group,
       update(it) {
-        const wMm = it.wMm || 90, holeMm = K.clamp(it.holeMm || 5, 2, 30);
-        const sig = `${wMm}|${holeMm}`;
+        const wMm = it.wMm || 118, holeMm = K.clamp(it.holeMm != null ? it.holeMm : 5, 1.5, 26);
+        const shape = it.holeShape || 'circle', count = it.holeCount === 4 ? 4 : 1;
+        const sep = it.holeSep != null ? it.holeSep : 21;
+        const sig = `${wMm}|${holeMm}|${shape}|${count}|${sep}`;
         if (sig !== builtSig) {
           builtSig = sig;
           disposeChildren(boardG);
-          const H = 64;
-          const sh = new THREE.Shape();
+          const H = count === 4 ? 108 : 70;
           const hw = wMm / 2, hh = H / 2;
+          const sh = new THREE.Shape();
           sh.moveTo(-hw, -hh); sh.lineTo(hw, -hh); sh.lineTo(hw, hh); sh.lineTo(-hw, hh); sh.closePath();
-          const hole = new THREE.Path();
-          hole.absarc(0, 0, holeMm / 2, 0, Math.PI * 2, true);
-          sh.holes.push(hole);
-          const eg = new THREE.ExtrudeGeometry(sh, { depth: 2.6, bevelEnabled: false, curveSegments: 40 });
-          eg.rotateY(Math.PI / 2); // shape (x,y) -> z'=? rotateY(90): x' = z_e, z' = -x_s
-          eg.translate(-1.3, beamY, 0);
+          const rHole = holeMm / 2;
+          const centers = count === 4 ? [[-sep, sep], [sep, sep], [-sep, -sep], [sep, -sep]] : [[0, 0]];
+          // shape (x_s, y_s) 经 rotateY(π/2) 后 x' = z_e, z' = -x_s：令 x_s = -lz 使世界局部 z 等于 lz
+          for (const [lz, ly] of centers) sh.holes.push(makeHolePath(shape, rHole, -lz, ly));
+          const eg = new THREE.ExtrudeGeometry(sh, { depth: 2.8, bevelEnabled: false, curveSegments: 40 });
+          eg.rotateY(Math.PI / 2);
+          eg.translate(-1.4, beamY, 0);
           eg.computeVertexNormals();
-          // 验证局部坐标：rotateY(+π/2): x' = z*1 = z_e ∈ [0,2.6] -> translate -1.3 => x ∈ [-1.3, 1.3]（关于 x=0 对称！）；
-          // 原 shape x_s 映射到 z' = -x_s（对称矩形与小圆孔不受符号影响，孔心在 z=0 精确！），y = y_s + beamY 围绕 beamY 对称 ✓
-          const plateM = ownMat(new THREE.MeshStandardMaterial({ color: '#2b313a', roughness: 0.42, metalness: 0.62 }));
+          const plateM = ownMat(new THREE.MeshStandardMaterial({ color: '#262c36', roughness: 0.4, metalness: 0.65 }));
           K.mesh(eg, plateM, 0, 0, 0, boardG);
-          // 孔边银白光圈环（让学生一眼看到小孔位置！）
-          const hr = new THREE.TorusGeometry(holeMm / 2 + 0.6, 0.55, 10, 40); hr.rotateY(Math.PI / 2);
-          K.mesh(hr, M.penSilver, 1.4, beamY, 0, boardG);
-          K.mesh(hr.clone(), M.penSilver, -1.4, beamY, 0, boardG);
+          // 精密孔圈亮银环（三角孔画细边框，圆/方孔画环/框）+ 顶面铭牌标尺
+          for (const [lz, ly] of centers) {
+            if (shape === 'circle') {
+              const hr = new THREE.TorusGeometry(rHole + 0.6, 0.55, 10, 40); hr.rotateY(Math.PI / 2);
+              K.mesh(hr, M.penSilver, 1.45, beamY + ly, lz, boardG);
+              K.mesh(hr.clone(), M.penSilver, -1.45, beamY + ly, lz, boardG);
+            } else {
+              const bPts = shape === 'square'
+                ? [[-rHole, -rHole], [-rHole, rHole], [rHole, rHole], [rHole, -rHole], [-rHole, -rHole]]
+                : [[0, rHole * 1.15], [rHole, -rHole * 0.78], [-rHole, -rHole * 0.78], [0, rHole * 1.15]];
+              const v3 = bPts.map(q => new THREE.Vector3(1.46, beamY + ly + q[1], lz + q[0]));
+              const lg = new THREE.BufferGeometry().setFromPoints(v3);
+              boardG.add(new THREE.Line(lg, ownMat(new THREE.LineBasicMaterial({ color: '#e2e8f0' }))));
+            }
+          }
+          // 板面刻度小圆点与银色顶边条
+          K.mesh(K.rboxGeo(3.4, 3, wMm + 2, 0.5, 0.2), M.satinNickel, 0, beamY + H / 2 + 1, 0, boardG);
         }
-        // 支撑立柱与底座（低于光束中心，从下方托板）
         if (!this._footBuilt) {
           this._footBuilt = true;
-          K.mesh(K.rboxGeo(46, 9, 60, 3, 1.2), M.castIron, 0, 4.5, 0, group);
-          K.mesh(new THREE.CylinderGeometry(3.5, 3.5, beamY - 40, 24), M.postChrome, 0, (beamY - 40) / 2 + 8, 0, group);
-          blobShadow(group, 56, 70, 0, 0, 0.3);
+          K.mesh(K.rboxGeo(56, 10, 80, 3, 1.2), M.castIron, 0, 5, 0, group);
+          K.mesh(K.cylY(14, 5, 24), M.plinthDark, 0, 12.5, 0, group);
+          const stemH = Math.max(10, beamY - 54);
+          K.mesh(new THREE.CylinderGeometry(3.8, 4.2, stemH, 24), M.postChrome, 0, 14 + stemH / 2, 0, group);
+          K.mesh(K.rboxGeo(14, 12, 14, 2, 0.6), M.collarSatin, 0, beamY - 38, 0, group);
+          blobShadow(group, 68, 90, 0, 0, 0.3);
+        }
+      }
+    };
+  }
+
+  // ===========================================================================
+  // 三维水槽折射通用器材模型（与物理内核 trace3DDevices 的 waterRefract 严格同源）
+  // 内置：玻璃方缸 + 实时水位水体 + 铅笔(含青色视像) / 玩具鱼(含青色视像) + 观察眼球 + 激光器 + 钢叉 + 三维虚线
+  // ===========================================================================
+  function buildWaterRefract(M, item, beamY) {
+    const group = new THREE.Group();
+    const tankG = new THREE.Group(); group.add(tankG);
+    const waterG = new THREE.Group(); group.add(waterG);
+    const bodyG = new THREE.Group(); group.add(bodyG);
+    const vImgG = new THREE.Group(); group.add(vImgG);
+    const eyeG = new THREE.Group(); group.add(eyeG);
+    const laserG = new THREE.Group(); group.add(laserG);
+    const spearG = new THREE.Group(); group.add(spearG);
+    const dashG = new THREE.Group(); group.add(dashG);
+    const normG = new THREE.Group(); group.add(normG);
+    const spotG = new THREE.Group(); group.add(spotG);
+
+    let tankSig = '', bodySig = '', eyeSig = '', laserSig = '', dashSig = '', normSig = '', spearSig = '', spotKey = '';
+
+    // 共用材质（只创建一次，避免每帧重建材质）
+    const glassWallM = glassMat('#d4f1f5', 0.19, 0.06);
+    if ('envMapIntensity' in glassWallM) glassWallM.envMapIntensity = 0.45;
+    const edgeM = ownMat(new THREE.MeshBasicMaterial({ color: '#9be7f5', transparent: true, opacity: 0.62 }));
+    const waterVolM = ownMat(new THREE.MeshPhysicalMaterial({ color: '#38bdf8', transparent: true, opacity: 0.13, roughness: 0.12, metalness: 0, depthWrite: false }));
+    const waterTopM = ownMat(new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.26, roughness: 0.08, metalness: 0.15, depthWrite: false, side: THREE.DoubleSide }));
+    const waterRimM = ownMat(new THREE.MeshBasicMaterial({ color: '#22d3ee', transparent: true, opacity: 0.85 }));
+    const floorWhiteM = ownMat(new THREE.MeshStandardMaterial({ color: '#f3f4f6', roughness: 0.85 }));
+    const pencilYellowM = ownMat(new THREE.MeshStandardMaterial({ color: '#fbbf24', roughness: 0.42, metalness: 0.06 }));
+    const woodM = ownMat(new THREE.MeshStandardMaterial({ color: '#e7c496', roughness: 0.75 }));
+    const graphiteM = ownMat(new THREE.MeshStandardMaterial({ color: '#27272a', roughness: 0.45 }));
+    const ferruleM = ownMat(new THREE.MeshStandardMaterial({ color: '#d4d8de', roughness: 0.24, metalness: 0.88 }));
+    const eraserM = ownMat(new THREE.MeshStandardMaterial({ color: '#f43f5e', roughness: 0.82 }));
+    const ghostM = ownMat(new THREE.MeshBasicMaterial({ color: '#22d3ee', transparent: true, opacity: 0.42, depthWrite: false }));
+    const ghostBrightM = ownMat(new THREE.MeshBasicMaterial({ color: '#a5f3fc', transparent: true, opacity: 0.72, depthWrite: false }));
+
+    const dashMat = new THREE.LineDashedMaterial({ color: '#f8fafc', dashSize: 6, gapSize: 4.5, transparent: true, opacity: 0.88, depthWrite: false });
+    const normMat = new THREE.LineDashedMaterial({ color: '#38bdf8', dashSize: 5, gapSize: 4, transparent: true, opacity: 0.85, depthWrite: false });
+
+    // 模板铅笔组（沿局部 +Y 延伸，单位长度 L=1 在 0..1，笔尖在 y=0）
+    function makePencilTemplate(ghost) {
+      const g = new THREE.Group();
+      const mBody = ghost ? ghostM : pencilYellowM;
+      const mWood = ghost ? ghostM : woodM;
+      const mGraph = ghost ? ghostBrightM : graphiteM;
+      const mFer = ghost ? ghostM : ferruleM;
+      const mEra = ghost ? ghostM : eraserM;
+      // 笔尖 y=0..3（石墨），木锥 y=3..16，笔杆 y=16..186，金属箍 186..198，橡皮 198..210
+      const tipCone = new THREE.ConeGeometry(1.35, 3, 12); tipCone.translate(0, 1.5, 0);
+      K.mesh(tipCone, mGraph, 0, 0, 0, g);
+      const woodCone = new THREE.ConeGeometry(5.2, 13, 6); woodCone.translate(0, 6.5, 0);
+      K.mesh(woodCone, mWood, 0, 3, 0, g);
+      const rodGeo = new THREE.CylinderGeometry(5.2, 5.2, 170, 6); rodGeo.translate(0, 85, 0);
+      K.mesh(rodGeo, mBody, 0, 16, 0, g);
+      // 笔杆上两条浅金装饰线（非 ghost 时增加精致细节）
+      if (!ghost) {
+        for (const z of [-3.2, 3.2]) K.mesh(K.rboxGeo(0.5, 150, 0.5, 0.1, 0.05), ownMat(new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.5 })), 4.7, 95, z, g);
+      }
+      const ferGeo = new THREE.CylinderGeometry(5.5, 5.5, 12, 24); ferGeo.translate(0, 6, 0);
+      K.mesh(ferGeo, mFer, 0, 186, 0, g);
+      const eraGeo = new THREE.CylinderGeometry(5.1, 5.4, 12, 24); eraGeo.translate(0, 6, 0);
+      K.mesh(eraGeo, mEra, 0, 198, 0, g);
+      return g;
+    }
+
+    // 模板玩具鱼组（鱼头朝局部 -X，身体长 ~88mm，高 ~44mm）
+    function makeFishTemplate(ghost) {
+      const g = new THREE.Group();
+      const orangeM = ownMat(new THREE.MeshStandardMaterial({ color: ghost ? '#22d3ee' : '#fb923c', emissive: ghost ? '#06b6d4' : '#000000', emissiveIntensity: ghost ? 0.45 : 0, transparent: ghost, opacity: ghost ? 0.45 : 1, roughness: 0.42, depthWrite: !ghost }));
+      const finM = ownMat(new THREE.MeshStandardMaterial({ color: ghost ? '#22d3ee' : '#f97316', emissive: ghost ? '#06b6d4' : '#000000', emissiveIntensity: ghost ? 0.45 : 0, transparent: true, opacity: ghost ? 0.38 : 0.92, roughness: 0.5, side: THREE.DoubleSide, depthWrite: !ghost }));
+      const bodyGeo = new THREE.SphereGeometry(1, 32, 22);
+      bodyGeo.scale(38, 21, 8.5);
+      K.mesh(bodyGeo, orangeM, 0, 0, 0, g);
+      if (!ghost) {
+        // 白色鱼鳞条纹带（绕身体 4 条窄弧环，做玩具鱼常见条纹外观）
+        const bandM = ownMat(new THREE.MeshStandardMaterial({ color: '#fff7ed', roughness: 0.6 }));
+        for (const bx of [-18, -6, 6, 17]) {
+          const r = Math.sqrt(Math.max(0.05, 1 - (bx / 38) * (bx / 38)));
+          const tg = new THREE.TorusGeometry(1, 0.07, 8, 36);
+          const tm = K.mesh(tg, bandM, bx, 0, 0, g);
+          tm.scale.set(1, 21 * r * 1.01, 8.5 * r * 1.02);
+          tm.rotation.y = Math.PI / 2;
+          // 上面的 torus 在 XY 平面，旋转 Y(90°) 后到 ZY 平面（环绕 X 轴横截面），尺寸缩放需对齐 Y 与 Z：
+          tm.scale.set(21 * r * 1.015, 8.5 * r * 1.06, 1);
+        }
+      }
+      // 尾鳍（双三角鳍片，尾部在 x=+34 起向后张开到 x=+50）
+      const tailShape = new THREE.Shape();
+      tailShape.moveTo(0, -3); tailShape.lineTo(18, -18); tailShape.lineTo(14, 0); tailShape.lineTo(18, 18); tailShape.lineTo(0, 3); tailShape.closePath();
+      const tailGeo = new THREE.ShapeGeometry(tailShape);
+      const tailMesh = K.mesh(tailGeo, finM, 32, 0, 0, g);
+      tailMesh.rotation.y = Math.PI / 2; // shape X -> -Z? 重新定向：让尾鳍在 XY 平面内（侧视可见三角形尾鳍！）
+      tailMesh.rotation.set(0, 0, 0);
+      // 背鳍（上方三角鳍）
+      const dorsal = new THREE.Shape();
+      dorsal.moveTo(-16, 0); dorsal.lineTo(4, 0); dorsal.lineTo(-6, 14); dorsal.closePath();
+      const dorsalMesh = K.mesh(new THREE.ShapeGeometry(dorsal), finM, 0, 18, 0, g);
+      // 腹鳍（下方小鳍）
+      const vent = new THREE.Shape();
+      vent.moveTo(-6, 0); vent.lineTo(10, 0); vent.lineTo(2, -9); vent.closePath();
+      K.mesh(new THREE.ShapeGeometry(vent), finM, 0, -18, 0, g);
+      // 眼睛（两侧）：白眼球 + 黑瞳孔 + 白高光
+      if (!ghost) {
+        const wM = ownMat(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3 }));
+        const bM = ownMat(new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.2 }));
+        for (const zs of [-1, 1]) {
+          const eg = new THREE.CircleGeometry(6.2, 24);
+          const em = K.mesh(eg, wM, -25, 5, zs * 7.6, g);
+          if (zs < 0) em.rotation.y = Math.PI;
+          const pg = new THREE.CircleGeometry(3.3, 20);
+          const pm = K.mesh(pg, bM, -26.2, 5.4, zs * 7.85, g);
+          if (zs < 0) pm.rotation.y = Math.PI;
+        }
+      } else {
+        const rimG = new THREE.TorusGeometry(5.6, 0.6, 8, 24);
+        K.mesh(rimG, ghostBrightM, -25, 5, 8.2, g);
+        K.mesh(rimG, ghostBrightM, -25, 5, -8.2, g);
+      }
+      return g;
+    }
+
+    const realPencil = makePencilTemplate(false); bodyG.add(realPencil);
+    const ghostPencil = makePencilTemplate(true); ghostPencil.traverse(o => { o.renderOrder = 11; }); vImgG.add(ghostPencil);
+    const realFish = makeFishTemplate(false); bodyG.add(realFish);
+    const ghostFish = makeFishTemplate(true); ghostFish.traverse(o => { o.renderOrder = 11; }); vImgG.add(ghostFish);
+
+    const _up = new THREE.Vector3(0, 1, 0);
+    function placeAlongY(obj, origin, dir, scaleLen) {
+      const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
+      obj.position.set(origin.x, origin.y, origin.z);
+      obj.quaternion.setFromUnitVectors(_up, new THREE.Vector3(dir.x / len, dir.y / len, dir.z / len));
+      obj.scale.set(1, scaleLen, 1);
+    }
+
+    // 激光笔实体（光束模式）：笔身出光口精确在 S_l 且轴线指向 E_l
+    const laserBodyG = new THREE.Group(); laserG.add(laserBodyG);
+    (function buildLaserPenMesh() {
+      const bodyM = ownMat(new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.34, metalness: 0.72 }));
+      const silverM = ownMat(new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.24, metalness: 0.88 }));
+      const ringM = ownMat(new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.4 }));
+      const bGeo = new THREE.CylinderGeometry(8.5, 9.5, 74, 32); bGeo.rotateZ(-Math.PI / 2); // 沿局部 +X 为出光方向，中心 0
+      K.mesh(bGeo, bodyM, -37, 0, 0, laserBodyG); // 出光嘴在 x=0，笔身向后延伸到 x=-74
+      const nozGeo = new THREE.CylinderGeometry(5.4, 6.5, 10, 24); nozGeo.rotateZ(-Math.PI / 2);
+      K.mesh(nozGeo, silverM, -5, 0, 0, laserBodyG);
+      const rGeo = new THREE.TorusGeometry(8.7, 1.2, 10, 32); rGeo.rotateY(Math.PI / 2);
+      K.mesh(rGeo, ringM, -14, 0, 0, laserBodyG);
+      const glowDot = K.mesh(new THREE.CircleGeometry(3.4, 20).rotateY(Math.PI / 2), ownMat(new THREE.MeshBasicMaterial({ color: '#ff3b2f' })), 0.2, 0, 0, laserBodyG);
+      // 可调三脚支架（立在笔后下方桌面，真实承托笔身不悬空）
+      K.mesh(K.cylY(26, 6, 32), M.plinthDark, -52, 3, 0, laserBodyG);
+      K.mesh(K.rboxGeo(6, 26, 6, 1, 0.4), M.postChrome, -52, 16, 0, laserBodyG);
+      K.mesh(K.rboxGeo(30, 6, 8, 1.2, 0.5), M.castIron, -45, 28, 0, laserBodyG);
+    })();
+    // 把激光笔组放到局部 S_l 并朝向 E_l：laserBodyG 自身 x=0 是出光点，故笔头位置为 S_l，方向指向 E_l
+    const laserPivotG = new THREE.Group(); laserG.add(laserPivotG);
+    laserG.remove(laserBodyG); laserPivotG.add(laserBodyG);
+    // 支架需落在桌面上：把支架从笔身里分离出来做成独立落地架更稳——简化：笔身中点下方竖直支柱到桌面
+    const penStandG = new THREE.Group(); laserG.add(penStandG);
+
+    // 眼球观察模型
+    function buildEyeObserver(targetLocal) {
+      eyeSig = 'built';
+      const whiteM = ownMat(new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.28 }));
+      const irisM = ownMat(new THREE.MeshStandardMaterial({ color: '#0ea5e9', roughness: 0.35 }));
+      const pupilM = ownMat(new THREE.MeshBasicMaterial({ color: '#020617' }));
+      const g = new THREE.Group();
+      K.mesh(new THREE.SphereGeometry(25, 32, 24), whiteM, 0, 0, 0, g);
+      // 虹膜与瞳孔朝局部 -X（之后整体 lookAt 目标方向）
+      const irisGeo = new THREE.SphereGeometry(25.2, 32, 16, 0, Math.PI * 2, 0, 0.52);
+      irisGeo.rotateZ(Math.PI / 2); // 转到 -X 极点
+      K.mesh(irisGeo, irisM, 0, 0, 0, g);
+      const pupGeo = new THREE.SphereGeometry(25.5, 24, 12, 0, Math.PI * 2, 0, 0.25);
+      pupGeo.rotateZ(Math.PI / 2);
+      K.mesh(pupGeo, pupilM, 0, 0, 0, g);
+      // 上方眼睑弧线高光
+      const lid = new THREE.TorusGeometry(25.6, 1.8, 10, 32, Math.PI * 1.3);
+      lid.rotateY(Math.PI / 2);
+      K.mesh(lid, ownMat(new THREE.MeshStandardMaterial({ color: '#e2b48a', roughness: 0.6 })), 0, 2, 0, g).rotation.x = -0.4;
+      eyeG.add(g);
+      eyeG.userData.ball = g;
+      // 落地支架立柱（位置根据瞳孔坐标在 update 中更新）
+      eyeG.userData.stand = new THREE.Group(); eyeG.add(eyeG.userData.stand);
+      return eyeG;
+    }
+
+    return {
+      group,
+      update(it, tSec) {
+        const mode = it.mode || 'beam';
+        const tankD = it.dMm || 210, tankW = it.wMm || 170, tankH = it.tankH || 104;
+        const yBot = it.floorY != null ? it.floorY : 14, yRim = yBot + tankH;
+        const wH = Math.max(0, Math.min(tankH - 8, it.waterH != null ? it.waterH : 68));
+        const yW = yBot + wH;
+        const hasWater = wH > 0.5;
+
+        // 1) 玻璃缸体（尺寸变化时重建）
+        const tSig = `${tankD}|${tankW}|${tankH}|${yBot}`;
+        if (tSig !== tankSig) {
+          tankSig = tSig;
+          disposeChildren(tankG);
+          const wt = 4, botT = 10, totalH = yRim;
+          // 底玻璃板 + 白底衬纸
+          K.mesh(K.rboxGeo(tankD + wt * 2, botT, tankW + wt * 2, 1.5, 0.5), glassWallM, 0, botT / 2, 0, tankG).renderOrder = 4;
+          K.mesh(K.rboxGeo(tankD, 1.2, tankW, 0.3, 0.1), floorWhiteM, 0, yBot - 0.6, 0, tankG);
+          // 四壁玻璃板（透明，渲染顺序靠后）
+          for (const xs of [-1, 1]) K.mesh(K.rboxGeo(wt, totalH - botT, tankW + wt * 2, 1, 0.4), glassWallM, xs * (tankD / 2 + wt / 2), (totalH + botT) / 2, 0, tankG).renderOrder = 6;
+          for (const zs of [-1, 1]) K.mesh(K.rboxGeo(tankD, totalH - botT, wt, 1, 0.4), glassWallM, 0, (totalH + botT) / 2, zs * (tankW / 2 + wt / 2), tankG).renderOrder = 6;
+          // 12 条亮玻璃棱边 + 顶沿包边银条（槽沿一圈细银框让杯口精致清晰）
+          const hWall = totalH - botT;
+          for (const xs of [-1, 1]) for (const zs of [-1, 1]) K.mesh(K.rboxGeo(1.2, hWall, 1.2, 0.2, 0.05), edgeM, xs * (tankD / 2 + wt / 2), (totalH + botT) / 2, zs * (tankW / 2 + wt / 2), tankG);
+          for (const ys of [botT, totalH]) {
+            for (const zs of [-1, 1]) K.mesh(K.rboxGeo(tankD + wt * 2, 1.3, 1.3, 0.2, 0.05), edgeM, 0, ys, zs * (tankW / 2 + wt / 2), tankG);
+            for (const xs of [-1, 1]) K.mesh(K.rboxGeo(1.3, 1.3, tankW + wt * 2, 0.2, 0.05), edgeM, xs * (tankD / 2 + wt / 2), ys, 0, tankG);
+          }
+          // 顶沿银色金属护边
+          for (const zs of [-1, 1]) K.mesh(K.rboxGeo(tankD + 12, 2.2, 6, 0.5, 0.2), M.satinNickel, 0, totalH + 1, zs * (tankW / 2 + 2), tankG);
+          for (const xs of [-1, 1]) K.mesh(K.rboxGeo(6, 2.2, tankW + 12, 0.5, 0.2), M.satinNickel, xs * (tankD / 2 + 2), totalH + 1, 0, tankG);
+          blobShadow(tankG, tankD + 30, tankW + 30, 0, 0, 0.3);
+        }
+
+        // 2) 水体（顶面 y=yW，底 y=yBot）
+        waterG.visible = hasWater;
+        if (hasWater) {
+          const dEff = tankD - 1.2, wEff = tankW - 1.2, hWat = yW - yBot;
+          waterG.children.forEach(c => { c.visible = false; });
+          // 复用或首次建水层（最多 4 件网格）
+          if (waterG.userData.built !== true) {
+            waterG.userData.built = true;
+            K.mesh(new THREE.BoxGeometry(1, 1, 1), waterVolM, 0, 0, 0, waterG).userData.tag = 'vol';
+            const tp = new THREE.PlaneGeometry(1, 1); tp.rotateX(-Math.PI / 2);
+            K.mesh(tp, waterTopM, 0, 0, 0, waterG).userData.tag = 'top';
+            K.mesh(new THREE.BoxGeometry(1, 1, 1), waterRimM, 0, 0, 0, waterG).userData.tag = 'rim1';
+            K.mesh(new THREE.BoxGeometry(1, 1, 1), waterRimM, 0, 0, 0, waterG).userData.tag = 'rim2';
+            K.mesh(new THREE.BoxGeometry(1, 1, 1), waterRimM, 0, 0, 0, waterG).userData.tag = 'rim3';
+            K.mesh(new THREE.BoxGeometry(1, 1, 1), waterRimM, 0, 0, 0, waterG).userData.tag = 'rim4';
+          }
+          waterG.children.forEach(c => { c.visible = true; });
+          waterG.children.forEach(c => {
+            if (c.userData.tag === 'vol') { c.scale.set(dEff, hWat, wEff); c.position.set(0, yBot + hWat / 2, 0); c.renderOrder = 5; }
+            else if (c.userData.tag === 'top') { c.scale.set(dEff, 1, wEff); c.position.set(0, yW + 0.12, 0); c.renderOrder = 7; }
+            else {
+              const t = c.userData.tag;
+              c.renderOrder = 8;
+              if (t === 'rim1') { c.scale.set(dEff, 0.9, 1.1); c.position.set(0, yW + 0.2, -wEff / 2); }
+              if (t === 'rim2') { c.scale.set(dEff, 0.9, 1.1); c.position.set(0, yW + 0.2, wEff / 2); }
+              if (t === 'rim3') { c.scale.set(1.1, 0.9, wEff); c.position.set(-dEff / 2, yW + 0.2, 0); }
+              if (t === 'rim4') { c.scale.set(1.1, 0.9, wEff); c.position.set(dEff / 2, yW + 0.2, 0); }
+            }
+          });
+        }
+
+        // 3) 铅笔（pencil 模式）
+        const isPen = mode === 'pencil';
+        realPencil.visible = isPen;
+        ghostPencil.visible = false;
+        if (isPen) {
+          const xEdge = tankD / 2 - 2.0;
+          const pxTip = Math.max(-tankD / 2 + 22, Math.min(xEdge - 60, it.pencilX != null ? it.pencilX : -34));
+          const P0 = { x: pxTip, y: yBot, z: it.pencilZ || 0 };
+          const Rim = { x: xEdge, y: yRim + 3.8, z: P0.z };
+          const uP = { x: Rim.x - P0.x, y: Rim.y - P0.y, z: Rim.z - P0.z };
+          const lenR = Math.hypot(uP.x, uP.y, uP.z);
+          const un = { x: uP.x / lenR, y: uP.y / lenR, z: uP.z / lenR };
+          const Ltot = lenR + 62;
+          // 模板铅笔总长 210mm（含笔尖 210）：按比例缩放使总长 Ltot+8 匹配
+          placeAlongY(realPencil, P0, un, (Ltot + 10) / 210);
+          // 视像铅笔：从水面不动点到视像笔尖精确位置（由物理 it._vImg 驱动）
+          if (it._vImg && hasWater && it.showGhost !== false) {
+            const A = it._vImg.waterCross, B = it._vImg.tipI;
+            const d = { x: B.x - A.x, y: B.y - A.y, z: B.z - A.z };
+            const lAB = Math.hypot(d.x, d.y, d.z);
+            if (lAB > 4) {
+              ghostPencil.visible = true;
+              // 模板铅笔尖端在 y=0，沿 +Y 向上长 210：把笔尖放在 B，沿 -u(AB)（从视像笔尖指回水面）伸展
+              placeAlongY(ghostPencil, B, { x: -d.x, y: -d.y, z: -d.z }, (lAB * 1.03) / 210);
+            }
+          }
+        }
+
+        // 4) 玩具鱼（fish 模式）
+        const isFish = mode === 'fish';
+        realFish.visible = isFish;
+        ghostFish.visible = false;
+        if (isFish) {
+          const fx = it.fishX != null ? it.fishX : -14, fz = it.fishZ != null ? it.fishZ : -4;
+          const maxD = Math.max(8, wH - 16);
+          const depth = hasWater ? Math.max(8, Math.min(maxD, it.fishDepth != null ? it.fishDepth : 48)) : 0;
+          const fy = hasWater ? (yW - depth) : Math.max(yBot + 21, yW);
+          realFish.position.set(fx, fy, fz);
+          realFish.rotation.set(0, 0, 0);
+          realFish.scale.set(1, 1, 1);
+          // 尾鳍轻摆
+          if (realFish.children[5]) realFish.children[5].rotation.z = Math.sin((tSec || 0) * 3.2) * 0.12;
+          if (it._vImgFish && hasWater && it.showGhost !== false) {
+            const im = it._vImgFish.img, re = it._vImgFish.real;
+            const mxI = (im.mouth.x + im.tail.x) / 2, myI = (im.top.y + im.bot.y) / 2;
+            const lReal = Math.hypot(re.mouth.x - re.tail.x, re.mouth.y - re.tail.y);
+            const lImg = Math.hypot(im.mouth.x - im.tail.x, im.mouth.y - im.tail.y);
+            const hReal = re.top.y - re.bot.y, hImg = im.top.y - im.bot.y;
+            ghostFish.visible = true;
+            ghostFish.position.set(mxI, myI, im.mid.z);
+            ghostFish.scale.set(Math.max(0.2, Math.min(1.6, lImg / lReal)), Math.max(0.25, Math.min(1.5, hImg / hReal)), 1);
+            ghostFish.rotation.set(0, 0, 0);
+          }
+        }
+
+        // 5) 眼球观察模型（pencil / fish 模式显示，激光模式不挡视线可不显示）
+        const showEye = (mode === 'pencil' || mode === 'fish') && it.showEye !== false;
+        eyeG.visible = showEye;
+        if (showEye) {
+          let EyeL = null, tgt = null;
+          if (mode === 'pencil') {
+            const yBot2 = yBot, yRim2 = yRim;
+            const yW2 = yBot2 + Math.min(tankH - 8, it.waterH != null ? it.waterH : 68);
+            EyeL = { x: it.eyeX != null ? it.eyeX : 88, y: it.eyeY != null ? it.eyeY : yW2 + 158, z: it.eyeZ != null ? it.eyeZ : 105 };
+            const pxT = it.pencilX != null ? it.pencilX : -34;
+            tgt = { x: (pxT + tankD / 2) / 2, y: yBot + (yW - yBot) * 0.4, z: 0 };
+          } else {
+            EyeL = { x: it.eyeX != null ? it.eyeX : 122, y: it.eyeY != null ? it.eyeY : yRim + 128, z: it.eyeZ != null ? it.eyeZ : 118 };
+            tgt = { x: it.fishX != null ? it.fishX : -14, y: yW - (it.fishDepth || 48), z: it.fishZ || 0 };
+          }
+          if (!eyeG.userData.ball) buildEyeObserver();
+          eyeG.userData.ball.position.set(EyeL.x, EyeL.y, EyeL.z);
+          // 模型局部 -X 是瞳孔方向：Three Object3D.lookAt 是把 +Z 朝向目标，所以用一个子组旋转校正
+          const ball = eyeG.userData.ball;
+          ball.rotation.set(0, 0, 0);
+          // 计算把局部 (-1,0,0) 旋转到目标方向 dirT 的四元数
+          const dx = tgt.x - EyeL.x, dy = tgt.y - EyeL.y, dz = tgt.z - EyeL.z;
+          const dl = Math.hypot(dx, dy, dz) || 1;
+          const dirV = new THREE.Vector3(dx / dl, dy / dl, dz / dl);
+          ball.quaternion.setFromUnitVectors(new THREE.Vector3(-1, 0, 0), dirV);
+          // 落地支架
+          const st = eyeG.userData.stand;
+          if (!st.userData.built) {
+            st.userData.built = true;
+            K.mesh(K.cylY(34, 8, 40), M.plinthDark, 0, 4, 0, st);
+            const col = K.mesh(new THREE.CylinderGeometry(3.5, 3.5, 1, 20), M.postChrome, 0, 0, 0, st); col.userData.tag = 'col';
+            const arm = K.mesh(new THREE.BoxGeometry(1, 1, 1), M.collarSatin, 0, 0, 0, st); arm.userData.tag = 'arm';
+          }
+          // 立柱立在眼球后外侧（沿 -dirV 水平反方向偏移 26mm 的位置落地，避免挡住眼睛到水面的视线）
+          let bx = -dirV.x, bz = -dirV.z;
+          const bl = Math.hypot(bx, bz) || 1; bx /= bl; bz /= bl;
+          const postX = EyeL.x + bx * 30, postZ = EyeL.z + bz * 30;
+          st.position.set(postX, 0, postZ);
+          const colH = Math.max(20, EyeL.y - 18);
+          const col = st.children.find(c => c.userData.tag === 'col');
+          col.scale.set(1, colH, 1); col.position.set(0, colH / 2 + 6, 0);
+          const arm = st.children.find(c => c.userData.tag === 'arm');
+          arm.scale.set(Math.abs(bx) * 30 + 8, 7, Math.abs(bz) * 30 + 8);
+          arm.position.set(-bx * 15, colH + 5, -bz * 15);
+        }
+
+        // 6) 激光笔与支架（beam 模式）
+        laserG.visible = (mode === 'beam');
+        if (mode === 'beam') {
+          const iSet = Math.max(-65, Math.min(65, it.iDeg != null ? it.iDeg : 42));
+          const a = iSet * Math.PI / 180, L = 178;
+          const S_l = it._wrSrcLocal || (it.aimCenter === false ? { x: -Math.sin(a) * L, y: (yBot + 68) + Math.cos(a) * L, z: 0 } : { x: -Math.sin(a) * L, y: yW + Math.cos(a) * L, z: 0 });
+          const E_pt = it._wrEntryLocal || { x: 0, y: yW, z: 0 };
+          laserPivotG.position.set(S_l.x, S_l.y, S_l.z);
+          const dirP = new THREE.Vector3(E_pt.x - S_l.x, E_pt.y - S_l.y, E_pt.z - S_l.z).normalize();
+          laserPivotG.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dirP);
+          laserBodyG.traverse(o => { if (o.material && o.material.color && o.material.emissive !== undefined && o.geometry && o.geometry.type === 'CircleGeometry') { o.material.color.set(it.color === 'green' ? '#28ff5a' : '#ff3b2f'); } });
+          // 落地支架：托在笔身尾部（笔身轴线在 S_l 后方 55mm 处）下方直到桌面 y=0
+          if (!penStandG.userData.built) {
+            penStandG.userData.built = true;
+            K.mesh(K.cylY(24, 7, 28), M.plinthDark, 0, 3.5, 0, penStandG);
+            K.mesh(new THREE.CylinderGeometry(3.2, 3.8, 1, 18), M.postChrome, 0, 0, 0, penStandG).userData.tag = 'post';
+            K.mesh(new THREE.BoxGeometry(16, 10, 18), M.castIron, 0, 0, 0, penStandG).userData.tag = 'cradle';
+          }
+          const backPt = new THREE.Vector3(S_l.x, S_l.y, S_l.z).addScaledVector(dirP, -58);
+          penStandG.position.set(backPt.x, 0, backPt.z);
+          const ph = Math.max(12, backPt.y - 10);
+          const po = penStandG.children.find(c => c.userData.tag === 'post');
+          po.scale.set(1, ph, 1); po.position.set(0, 7 + ph / 2, 0);
+          const cr = penStandG.children.find(c => c.userData.tag === 'cradle');
+          cr.position.set(0, ph + 9, 0);
+          cr.rotation.set(0, 0, Math.atan2(dirP.y, dirP.x));
+        }
+
+        // 7) 池底高亮光斑圆片（beam 模式）
+        spotG.visible = (mode === 'beam' && it.laserOn !== false && !!it._wrSpotLocal);
+        if (spotG.visible) {
+          if (!spotG.userData.built) {
+            spotG.userData.built = true;
+            const sg = new THREE.CircleGeometry(7.5, 28); sg.rotateX(-Math.PI / 2);
+            K.mesh(sg, ownMat(new THREE.MeshBasicMaterial({ color: '#ff2a1a', transparent: true, opacity: 0.95 })), 0, 0, 0, spotG);
+            const sg2 = new THREE.CircleGeometry(14, 28); sg2.rotateX(-Math.PI / 2);
+            K.mesh(sg2, ownMat(new THREE.MeshBasicMaterial({ color: '#ff5533', transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending })), 0, 0.3, 0, spotG);
+          }
+          spotG.position.set(it._wrSpotLocal.x, yBot + 0.8, it._wrSpotLocal.z);
+          spotG.children[0].material.color.set(it.color === 'green' ? '#28ff5a' : '#ff2a1a');
+        }
+
+        // 8) 三维虚线（反延长线白色虚线 & 法线青色虚线）——只在数据变化时重建几何，不重建材质
+        const dStr = JSON.stringify((it._dashLocal || []).map(s => s.map(p => [Math.round(p[0] * 10), Math.round(p[1] * 10), Math.round(p[2] * 10)])));
+        if (dStr !== dashSig) {
+          dashSig = dStr;
+          while (dashG.children.length) { const c = dashG.children.pop(); c.geometry.dispose(); }
+          const pts = [];
+          (it._dashLocal || []).forEach(seg => {
+            seg.forEach(p => pts.push(p[0], p[1], p[2]));
+          });
+          if (pts.length >= 6) {
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+            const ln = new THREE.LineSegments(geo, dashMat);
+            ln.computeLineDistances();
+            ln.renderOrder = 10;
+            dashG.add(ln);
+          }
+        }
+        const nStr = JSON.stringify((it._normLocal || []).map(s => s.map(p => [Math.round(p[0] * 10), Math.round(p[1] * 10), Math.round(p[2] * 10)])));
+        if (nStr !== normSig) {
+          normSig = nStr;
+          while (normG.children.length) { const c = normG.children.pop(); c.geometry.dispose(); }
+          const pts = [];
+          (it._normLocal || []).forEach(seg => seg.forEach(p => pts.push(p[0], p[1], p[2])));
+          if (pts.length >= 6) {
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+            const ln = new THREE.LineSegments(geo, normMat);
+            ln.computeLineDistances();
+            ln.renderOrder = 10;
+            normG.add(ln);
+          }
+        }
+
+        // 9) 钢叉模型（叉鱼模拟）
+        spearG.visible = !!it._spearLocal;
+        if (it._spearLocal) {
+          const sp = it._spearLocal;
+          spearG.position.set(0, 0, 0);
+          if (!spearG.userData.rod) {
+            const rodG = new THREE.Group();
+            const steelM = ownMat(new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.25, metalness: 0.9 }));
+            const woodHandle = ownMat(new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.6 }));
+            const shaftGeo = new THREE.CylinderGeometry(2.4, 2.0, 180, 16); shaftGeo.translate(0, 90, 0);
+            K.mesh(shaftGeo, woodHandle, 0, 0, 0, rodG);
+            for (const ox of [-5, 0, 5]) {
+              const prong = new THREE.ConeGeometry(1.5, 24, 10); prong.rotateX(Math.PI); prong.translate(0, -10, 0);
+              K.mesh(prong, steelM, ox, 2, 0, rodG);
+            }
+            spearG.add(rodG); spearG.userData.rod = rodG;
+          }
+          const rod = spearG.userData.rod;
+          // 叉尖朝下指向 tip：rod 局部 -Y 是叉尖方向（叉尖在 y=2-22=-20 附近，手柄向 +Y 延伸）
+          rod.position.set(sp.tip.x, sp.tip.y + 18, sp.tip.z);
+          const dirRod = new THREE.Vector3(sp.tail.x - sp.tip.x, sp.tail.y - sp.tip.y, sp.tail.z - sp.tip.z).normalize();
+          rod.quaternion.setFromUnitVectors(_up, dirRod);
         }
       }
     };
@@ -1708,7 +2302,8 @@
       toyFish: () => buildToyFish(M, it, beamY),
       sightScope: () => buildSightScope(M, it, beamY),
       expRod: () => buildExpRod(M, it, beamY),
-      pinhole: () => buildPinhole(M, it, beamY)
+      pinhole: () => buildPinhole(M, it, beamY),
+      waterRefract: () => buildWaterRefract(M, it, beamY)
     };
     let raw;
     if (map[type]) raw = map[type]();
@@ -1732,6 +2327,9 @@
   const EXT_CATALOG = [
     // —— 光源类（新增 8 张，连同原 4 张共 12 张） ——
     { id: 'key3Source', type: 'key3Source', cat: 'source', title: '三线光源盒', sub: '3 红船型开关 · 独立控光', badge: '折射/棱镜/曲面镜', defaults: { ch0: true, ch1: true, ch2: true, color: 'red', on: true, spacing: 16 } },
+    { id: 'wrBeam', type: 'waterRefract', cat: 'special', title: '水槽激光折射', sub: '激光斜射入水·池底光斑随水深移动', badge: '光的折射/液面升降', defaults: { mode: 'beam', iDeg: 42, waterH: 68, dMm: 210, wMm: 170, tankH: 104, floorY: 14, nWater: 1.333, laserOn: true, showRefl: true, color: 'red' } },
+    { id: 'wrPencil', type: 'waterRefract', cat: 'special', title: '水中铅笔(含虚像)', sub: '斜靠杯沿·双光线反延长求视像', badge: '折射视像·弯折', defaults: { mode: 'pencil', pencilX: -34, waterH: 68, dMm: 210, wMm: 170, tankH: 104, floorY: 14, nWater: 1.333, showGhost: true, raysOn: true, extOn: true, showEye: true } },
+    { id: 'wrFish', type: 'waterRefract', cat: 'special', title: '水中鱼与视深', sub: '视深 h=d/n·渔民叉鱼模拟', badge: '看鱼变浅·叉鱼', defaults: { mode: 'fish', fishDepth: 48, fishX: -14, waterH: 70, dMm: 210, wMm: 170, tankH: 104, floorY: 14, nWater: 1.333, showGhost: true, raysOn: true, extOn: true, showEye: true, spearShow: false, spearMode: 'miss' } },
     { id: 'torchR', type: 'torch', cat: 'source', title: '红光手电', sub: '红色发散光斑 · 三原色之一', badge: '色光的混合', defaults: { color: 'red', on: true, beamKind: 'spot', spreadDeg: 8 } },
     { id: 'torchG', type: 'torch', cat: 'source', title: '绿光手电', sub: '绿色发散光斑 · 三原色之一', badge: '色光的混合', defaults: { color: 'green', on: true, beamKind: 'spot', spreadDeg: 8 } },
     { id: 'torchB', type: 'torch', cat: 'source', title: '蓝光手电', sub: '蓝色发散光斑 · 三原色之一', badge: '色光的混合', defaults: { color: 'blue', on: true, beamKind: 'spot', spreadDeg: 8 } },
