@@ -129,7 +129,7 @@
         <div>
           <div class="lab-kicker">IRON FILINGS · 磁现象 磁场</div>
           <h2>观察磁体周围的铁屑分布</h2>
-          <p>把铁屑均匀撒在玻璃板上，放到磁体上方，轻轻敲打玻璃板——铁屑会一根根沿磁场方向排起来</p>
+          <p>把铁屑均匀撒在玻璃板上，放到磁体上方，轻轻敲打玻璃板——铁屑会一根根沿磁场方向排起来；条形、异名相对、同名相对、梯形磁铁四种布置可切换对比</p>
         </div>
         <span class="lab-status">● 实时物理模拟</span>
       </div>
@@ -139,6 +139,7 @@
         <button type="button" class="active" data-mode="single">条形磁铁</button>
         <button type="button" data-mode="attract">异名磁极相对（N—S）</button>
         <button type="button" data-mode="repel">同名磁极相对（N—N）</button>
+        <button type="button" data-mode="trapezoid">梯形磁铁</button>
         <span class="spacer"></span>
         <button type="button" id="btnSprinkle">撒铁屑</button>
         <button type="button" id="btnTap">🔨 轻敲玻璃板</button>
@@ -166,11 +167,15 @@
         </div>
         <div class="formula-item">
           <span class="label">疏密含义</span>
-          <span class="value">磁极附近铁屑密、磁场强；远处稀疏、磁场弱</span>
+          <span class="value">磁极附近铁屑密、磁场强；远处稀疏、磁场弱（本实验撒了七千多根，磁极附近会自然聚拢）</span>
         </div>
         <div class="formula-item">
           <span class="label">磁极间作用</span>
           <span class="value">异名相吸，中间铁屑连成曲线；同名相斥，中间铁屑被推开</span>
+        </div>
+        <div class="formula-item">
+          <span class="label">梯形磁铁</span>
+          <span class="value">上窄下宽，左右斜边分别为 S、N 极；铁屑沿两条斜边向外散开，磁极附近最密</span>
         </div>
       </div>
 
@@ -183,11 +188,12 @@
             <li>轻轻敲打玻璃板，让铁屑摆脱摩擦、自由转动</li>
             <li>观察铁屑排列，与课本第二十章第 1 节的铁屑分布图对比</li>
             <li>换成两块磁体，让 N 极与 S 极相对，再看一次分布；再换成同名磁极相对对比</li>
+            <li>换成<b>梯形磁铁</b>（上窄下宽，左 S 右 N），观察铁屑怎样沿两条斜边向外散开、贴着斜边的那一侧更密</li>
           </ul>
         </div>
         <div class="info-card">
           <h3>实验原理</h3>
-          <p>铁屑进入磁场后被<b>磁化</b>成一个个小磁体，在磁场力作用下自行转向。每根铁屑的 N 极顺着该点磁场方向，铁屑首尾相接，就把看不见的<b>磁感线形状</b>显现出来。敲玻璃板的目的是减小摩擦，让铁屑转得动；不敲时铁屑被静摩擦卡住，只能乱撒着。磁感线从 N 极出发、回到 S 极，磁极附近磁场最强，所以铁屑最密。</p>
+          <p>铁屑进入磁场后被<b>磁化</b>成一个个小磁体，在磁场力作用下自行转向。每根铁屑的 N 极顺着该点磁场方向，铁屑首尾相接，就把看不见的<b>磁感线形状</b>显现出来。敲玻璃板的目的是减小摩擦，让铁屑转得动；不敲时铁屑被静摩擦卡住，只能乱撒着。磁感线从 N 极出发、回到 S 极，磁极附近磁场最强，所以铁屑最密。梯形磁铁的磁极落在两条斜边上，磁感线从斜边“翻”出来，所以铁屑不是沿直线排开，而是顺着斜边向外呈扇形散开——形状不同的磁体，磁感线的疏密与走向也不同。</p>
         </div>
       </div>
     </section>
@@ -214,8 +220,9 @@
   var rafId = null;
   var LAST_TAP = 0;
 
-  var FILING_COUNT = 1900;
+  var FILING_COUNT = 7200;          // 铁屑数量（原 1900；加密 + 磁极附近聚拢，磁感线才连得起来）
   var MAGNET_W = 150, MAGNET_H = 26;
+  var TRAP_HALF_TOP = 44, TRAP_HALF_BOT = 86, TRAP_HH = 34;   // 梯形磁铁：上窄下宽
 
   // 3D 偶极子点极子场平面切片：N 极 +、S 极 -，B = Σ q·(r−rp)/|r−rp|³。
   // 铁屑只取方向、不直接用强度画颜色；曲线形状与站内 3D 磁场仿真一致。
@@ -237,99 +244,239 @@
     return { x: bx, y: by };
   }
 
-  // 撒屑时采样一片区域，取中位偏上的场强做归一化参考
-  // 用方向场发散度判断相对远近：相邻点方向差越小越靠近磁体，
-  // 据此把铁屑分成近场（黑、取向稳）与远场（浅灰、带自然抖动）。
-  function proximity(x, y) {
-    var b0 = fieldAt(x, y);
-    var a0 = Math.atan2(b0.y, b0.x);
-    var e = 14;
-    var b1 = fieldAt(x + e, y), b2 = fieldAt(x, y + e);
-    var a1 = Math.atan2(b1.y, b1.x), a2 = Math.atan2(b2.y, b2.x);
-    var d = Math.abs(normAngle(a1 - a0)) + Math.abs(normAngle(a2 - a0));
-    return d;
+  // 画布尺寸自适应系数：小屏上磁体与铁屑链同比缩小，避免一个磁体占满整块玻璃板
+  function scaleFactor() {
+    return Math.max(0.6, Math.min(1.15, Math.min(W / 1166, H / 560)));
   }
 
-  function fieldStrength(x, y) {
-    var b = fieldAt(x, y);
-    return Math.sqrt(b.x * b.x + b.y * b.y);
-  }
-
-  // ========== 磁体布置 ==========
   function layoutMagnets() {
     magnets = [];
     var cx = W / 2, cy = H / 2;
 
+    var s0 = scaleFactor();
     if (mode === "single") {
       // 与课本图 18-5 一致：左 S（灰）右 N（红），水平横放
-      magnets.push(makeMagnet(cx, cy, 0, -1, +1));
+      magnets.push(makeMagnet(cx, cy, 0, -1, +1, s0));
     } else if (mode === "attract") {
       // 异名相对：左块 N 朝右，右块 S 朝左 → 中间 N—S 吸引
-      var gap = MAGNET_W * 0.9;
-      magnets.push(makeMagnet(cx - gap / 2 - MAGNET_W / 2, cy, 0, -1, +1));
-      magnets.push(makeMagnet(cx + gap / 2 + MAGNET_W / 2, cy, 0, +1, -1));
+      var gap = MAGNET_W * s0 * 0.9;
+      magnets.push(makeMagnet(cx - gap / 2 - MAGNET_W * s0 / 2, cy, 0, -1, +1));
+      magnets.push(makeMagnet(cx + gap / 2 + MAGNET_W * s0 / 2, cy, 0, +1, -1));
+    } else if (mode === "trapezoid") {
+      // 梯形磁铁：上窄下宽，左右两条斜边各是 S / N 极，铁屑沿斜边散开
+      magnets.push(makeTrapezoidMagnet(cx, cy, TRAP_HALF_TOP * s0, TRAP_HALF_BOT * s0, TRAP_HH * s0, -1, +1));
     } else {
       // 同名相对：两块都是 N 极朝中间，两团磁场互相顶开
-      var gap2 = MAGNET_W * 0.9;
-      magnets.push(makeMagnet(cx - gap2 / 2 - MAGNET_W / 2, cy, 0, -1, +1));
-      magnets.push(makeMagnet(cx + gap2 / 2 + MAGNET_W / 2, cy, 0, -1, +1));
+      var gap2 = MAGNET_W * s0 * 0.9;
+      magnets.push(makeMagnet(cx - gap2 / 2 - MAGNET_W * s0 / 2, cy, 0, -1, +1));
+      magnets.push(makeMagnet(cx + gap2 / 2 + MAGNET_W * s0 / 2, cy, 0, -1, +1));
     }
   }
 
-  function makeMagnet(x, y, angle, leftQ, rightQ) {
-    var m = { x: x, y: y, w: MAGNET_W, h: MAGNET_H, angle: angle };
+  // 梯形磁铁：多边形本体 + 沿两条斜边分布的等效点极子（每边 3 个，各承担 1/3 磁荷）
+  function makeTrapezoidMagnet(x, y, halfTop, halfBot, hh, leftQ, rightQ) {
+    var m = { x: x, y: y, angle: 0, shape: "trapezoid", halfTop: halfTop, halfBot: halfBot, hh: hh };
+    m.w = halfBot * 2; m.h = hh * 2;
+    m.poly = [
+      { x: x - halfTop, y: y - hh },
+      { x: x + halfTop, y: y - hh },
+      { x: x + halfBot, y: y + hh },
+      { x: x - halfBot, y: y + hh }
+    ];
+    m.poles = [];
+    var ts = [0.18, 0.5, 0.82];
+    for (var i = 0; i < ts.length; i++) {
+      var t = ts[i], yy = y - hh + 2 * hh * t;
+      m.poles.push({ x: (x - halfTop) + ((x - halfBot) - (x - halfTop)) * t, y: yy, q: leftQ / 3 });
+      m.poles.push({ x: (x + halfTop) + ((x + halfBot) - (x + halfTop)) * t, y: yy, q: rightQ / 3 });
+    }
+    return m;
+  }
+
+  function makeMagnet(x, y, angle, leftQ, rightQ, sc) {
+    var s = sc || 1, w = MAGNET_W * s, h = MAGNET_H * s;
+    var m = { x: x, y: y, w: w, h: h, angle: angle };
     m.poles = [
-      { x: x - MAGNET_W / 2, y: y, q: leftQ },
-      { x: x + MAGNET_W / 2, y: y, q: rightQ }
+      { x: x - w / 2, y: y, q: leftQ },
+      { x: x + w / 2, y: y, q: rightQ }
     ];
     return m;
   }
 
   // ========== 铁屑 ==========
+  var layer = document.createElement("canvas");     // 铁屑+磁体的离屏图层（静止时只画一次）
+  var lctx = layer.getContext("2d");
+  var layerDirty = true;
+  var animating = false, animStep = 0, stepAcc = 0, ANIM_STEPS = 12;
+
   function sprinkle() {
     filings = [];
-    var marginX = 26, marginY = 26;
+    var marginX = 20, marginY = 20, i, x, y;
     var tries = 0;
-    while (filings.length < FILING_COUNT && tries < FILING_COUNT * 8) {
+    var N = Math.round(FILING_COUNT * (W * H) / 653000);   // 按面积缩放，小屏不糊成一片
+    N = Math.max(1500, Math.min(9000, N));
+    // 先按真实操作均匀撒满整块玻璃板：敲之前就是一片乱糟糟的灰色铁屑
+    while (filings.length < N && tries < N * 30) {
       tries++;
-      var x = marginX + Math.random() * (W - marginX * 2);
-      var y = marginY + Math.random() * (H - marginY * 2);
-      // 避开磁铁本体区域（铁屑在玻璃板上，磁体在板下方，视觉上不压在条上）
-      if (insideMagnet(x, y, 6)) continue;
-      filings.push({
-        x: x, y: y,
-        len: 3.2 + Math.random() * 2.6,
-        ang: Math.random() * Math.PI * 2,   // 初始乱向
-        align: 0,                          // 0 未排列 → 1 完全排列
-        jitter: Math.random() * Math.PI * 2
-      });
+      x = marginX + Math.random() * (W - marginX * 2);
+      y = marginY + Math.random() * (H - marginY * 2);
+      if (insideMagnet(x, y, 2)) continue;
+      // 撒的时候中间厚、四角薄：跟老师拿着铁屑瓶在玻璃板上轻敲着撒的实际情况一致
+      var dw = 0.5 + 0.5 * Math.exp(-(Math.pow((x - W / 2) / 470, 2) + Math.pow((y - H / 2) / 300, 2)));
+      if (Math.random() > dw) continue;
+      filings.push(newFiling(x, y));
     }
-    sprinkled = true;
+    // 再算敲击后它被吸到哪儿：朝最近磁极收拢，越靠近磁极收得越狠，
+    // 这就是真实实验里「磁极旁铁屑挤成一团、远处稀稀拉拉」的来源
+    for (i = 0; i < filings.length; i++) {
+      var f = filings[i];
+      var pole = nearestPole(f.x, f.y);
+      var r = Math.hypot(f.x - pole.x, f.y - pole.y);
+      var k = 0.72 * Math.exp(-Math.pow(r / 96, 2));
+      var tx = f.x + (pole.x - f.x) * k;
+      var ty = f.y + (pole.y - f.y) * k;
+      if (!insideMagnet(tx, ty, 2)) { f.tx = tx; f.ty = ty; } else { f.tx = f.x; f.ty = f.y; }
+    }
     aligned = false;
+    sprinkled = true;
+    animating = false;
+    prepareFilings();
+    layerDirty = true;
   }
 
+  function newFiling(x, y) {
+    return {
+      x: x, y: y, tx: x, ty: y,      // x,y 是撒下的位置；tx,ty 是敲击后被拽到的位置
+      p: 0,                           // 迁移/转动进度 0..1
+      len: 3.0 + Math.random() * 2.6,
+      ang: Math.random() * Math.PI * 2,
+      jitter: Math.random() * Math.PI * 2,
+      d: Math.random() * 5
+    };
+  }
+
+  function nearestPole(x, y) {
+    var best = null, bd = 1e9;
+    for (var i = 0; i < magnets.length; i++) {
+      var ps = magnets[i].poles;
+      for (var j = 0; j < ps.length; j++) {
+        var d = Math.hypot(x - ps[j].x, y - ps[j].y);
+        if (d < bd) { bd = d; best = ps[j]; }
+      }
+    }
+    return best || { x: x, y: y };
+  }
+
+  // 每根铁屑一次性算好：方向、明暗、粗细、长短
+  // 明暗按 |B| 的对数分位映射：靠磁极最黑、远处接近纸色，重现真实铁屑照片的层次
+  function prepareFilings() {
+    if (!filings.length) return;
+    var sf = scaleFactor();
+    var i, f, b, mags = [], g;
+    for (i = 0; i < filings.length; i++) {
+      f = filings[i];
+      b = fieldAt(f.x, f.y);
+      g = Math.hypot(b.x, b.y);
+      f.bmag = g > 1e-9 ? g : 1e-9;
+      mags.push(f.bmag);
+    }
+    mags.sort(function (a, b) { return a - b; });
+    var lo = Math.log(mags[Math.floor(mags.length * 0.05)] || 1e-9);
+    var hi = Math.log(mags[Math.floor(mags.length * 0.95)] || 1e-9);
+    if (hi - lo < 0.5) hi = lo + 0.5;
+    for (i = 0; i < filings.length; i++) {
+      f = filings[i];
+      var t = (Math.log(f.bmag) - lo) / (hi - lo);
+      f.str = t < 0 ? 0 : (t > 1 ? 1 : t);
+      b = fieldAt(f.tx, f.ty);
+      var ta = Math.atan2(b.y, b.x);
+      while (ta > Math.PI / 2) ta -= Math.PI;      // 铁屑两端无极性差：统一折到 (-90°, 90°]
+      while (ta <= -Math.PI / 2) ta += Math.PI;
+      f.tgt = ta;
+      f.wob = (Math.random() - 0.5) * (0.06 + (1 - f.str) * 0.5);   // 近场稳、远场乱
+      // 五档灰度：撒下时浅灰，敲击后越靠磁极越黑，中间平滑过渡
+      var gL = 168 + (1 - f.str) * 74, gD = 24 + (1 - f.str) * 150;
+      f.cols = [];
+      for (var ci = 0; ci < 5; ci++) {
+        var gg = Math.round(gL + (gD - gL) * (ci / 4));
+        f.cols.push("rgb(" + gg + "," + gg + "," + gg + ")");
+      }
+      f.col = f.cols[aligned ? 4 : 0];
+      f.lw = 1.0 + f.str * 0.95;
+      // 铁屑链长度：磁极旁被挤短、中场弧线上最长、最远处散成单根
+      var q = f.str;
+      var streak = (7 + 10 * (1 - Math.min(1, Math.abs(q - 0.5) / 0.5))) * sf;
+      buildStreak(f, streak * (0.7 + Math.random() * 0.6));
+    }
+    // 按场强升序：淡的先画、黑的压在最上层，弧线才锐利
+    filings.sort(function (a, b) { return a.str - b.str; });
+  }
+
+  // 点是否在磁体本体（含外扩 pad）内：条形用矩形，梯形用多边形
   function insideMagnet(x, y, pad) {
     for (var i = 0; i < magnets.length; i++) {
       var m = magnets[i];
+      if (m.poly) {
+        if (pointInPoly(x, y, m.poly, pad)) return true;
+        continue;
+      }
       if (x > m.x - m.w / 2 - pad && x < m.x + m.w / 2 + pad &&
           y > m.y - m.h / 2 - pad && y < m.y + m.h / 2 + pad) return true;
     }
     return false;
   }
 
-  // 轻敲玻璃板：铁屑摆脱摩擦，朝磁场方向转过去
+  function pointInPoly(x, y, poly, pad) {
+    var inside = false;
+    for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      var xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+      if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    if (inside) return true;
+    if (!pad) return false;
+    for (var k = 0, l = poly.length - 1; k < poly.length; l = k++) {
+      if (distToSeg(x, y, poly[k].x, poly[k].y, poly[l].x, poly[l].y) < pad) return true;
+    }
+    return false;
+  }
+
+  function distToSeg(px, py, x1, y1, x2, y2) {
+    var dx = x2 - x1, dy = y2 - y1;
+    var l2 = dx * dx + dy * dy;
+    var t = l2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2)) : 0;
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  // 轻敲玻璃板：铁屑摆脱摩擦，按先后顺序转向当地磁场方向
   function tapGlass() {
-    if (!sprinkled) { sprinkle(); }
+    if (!sprinkled) sprinkle();
     aligned = true;
+    prepareFilings();
+    for (var i = 0; i < filings.length; i++) { filings[i].start = filings[i].ang; filings[i].p = 0; }
+    animStep = 0; stepAcc = 0; animating = true;
     tapAnim = 1;
-    showFlag("轻敲玻璃板：铁屑摆脱摩擦，沿磁场方向转向");
+    layerDirty = true;
+    showFlag("轻敲玻璃板：铁屑摆脱摩擦，沿磁场方向逐根转过来");
+  }
+
+  function applyAnimStep() {
+    for (var i = 0; i < filings.length; i++) {
+      var f = filings[i];
+      var p = (animStep - f.d) / ANIM_STEPS;
+      p = p < 0 ? 0 : (p > 1 ? 1 : p);
+      var e = p * p * (3 - 2 * p);         // 缓入缓出
+      f.p = e;
+      f.ang = f.start + normAngle(f.tgt - f.start) * e + f.wob * e;
+    }
   }
 
   function reset() {
     filings = [];
     sprinkled = false;
     aligned = false;
+    animating = false;
     tapAnim = 0;
+    layerDirty = true;
     hideFlag();
   }
 
@@ -342,7 +489,32 @@
   function hideFlag() { flag.classList.remove("show"); }
 
   // ========== 绘制 ==========
+  function renderLayer() {
+    if (layer.width !== canvas.width || layer.height !== canvas.height) {
+      layer.width = canvas.width;
+      layer.height = canvas.height;
+    }
+    lctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    lctx.clearRect(0, 0, W, H);
+    drawFilings(lctx);
+    drawMagnets(lctx);
+    layerDirty = false;
+  }
+
   function draw() {
+    // 排列动画：每两帧推进一步，二十来帧内全部转到位
+    if (animating) {
+      stepAcc++;
+      if (stepAcc >= 2) {
+        stepAcc = 0;
+        animStep++;
+        applyAnimStep();
+        layerDirty = true;
+        if (animStep > ANIM_STEPS + 6) animating = false;
+      }
+    }
+    if (layerDirty) renderLayer();
+
     // 白底玻璃板（浅灰描边）
     ctx.clearRect(0, 0, W, H);
     var grad = ctx.createLinearGradient(0, 0, 0, H);
@@ -357,105 +529,181 @@
     if (shake > 0.1) {
       ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
     }
-
-    drawFilings();
-    drawMagnets();
-
+    ctx.drawImage(layer, 0, 0, W, H);
     ctx.restore();
 
-    if (tapAnim > 0) tapAnim = Math.max(0, tapAnim - 0.04);
+    if (tapAnim > 0) {
+      tapAnim = Math.max(0, tapAnim - 0.04);
+      if (tapAnim === 0) layerDirty = true;
+    }
     rafId = requestAnimationFrame(draw);
   }
 
-  function drawFilings() {
-    ctx.lineCap = "round";
+  // 真实铁屑会首尾相连成「链」：沿磁场方向积一小段轨迹，画成短折线，
+  // 相邻铁屑的链再拼起来，宏观上就是连续的磁感线（单根小线段做不到这个效果）。
+  function buildStreak(f, lenPx) {
+    var step = 2.3;
+    var n = Math.max(1, Math.round(lenPx / step / 2));
+    var pts = [{ dx: 0, dy: 0 }], k, x, y, b, m;
+    x = f.tx; y = f.ty;
+    for (k = 0; k < n; k++) {
+      b = fieldAt(x, y); m = Math.hypot(b.x, b.y) || 1;
+      x += b.x / m * step; y += b.y / m * step;
+      if (insideMagnet(x, y, 1)) break;
+      pts.push({ dx: x - f.tx, dy: y - f.ty });
+    }
+    x = f.tx; y = f.ty;
+    var back = [];
+    for (k = 0; k < n; k++) {
+      b = fieldAt(x, y); m = Math.hypot(b.x, b.y) || 1;
+      x -= b.x / m * step; y -= b.y / m * step;
+      if (insideMagnet(x, y, 1)) break;
+      back.push({ dx: x - f.tx, dy: y - f.ty });
+    }
+    back.reverse();
+    f.pts = back.concat(pts);
+    var a = Math.atan2(f.pts[f.pts.length - 1].dy - f.pts[0].dy, f.pts[f.pts.length - 1].dx - f.pts[0].dx);
+    while (a > Math.PI / 2) a -= Math.PI;          // 链两端对称，统一折到 (-90°, 90°]
+    while (a <= -Math.PI / 2) a += Math.PI;
+    f.baseAng = a;
+  }
+
+  function drawFilings(c) {
+    c.lineCap = "round";
+    c.lineJoin = "round";
     for (var i = 0; i < filings.length; i++) {
-      var f = filings[i];
-      var b = fieldAt(f.x, f.y);
-      var mag = Math.sqrt(b.x * b.x + b.y * b.y);
-      var targetAng = Math.atan2(b.y, b.x);
-      var prox = proximity(f.x, f.y);
-      var strength = Math.max(0, Math.min(1, 1 - prox / 0.30));
-
-      // 排列程度：敲过之后铁屑被磁化，直接躺平到当地磁场方向（小磁针取向），
-      // 近场转得快、远场保留少量偏差更自然。
-      if (aligned) {
-        var speed = 0.22 + strength * 0.40;
-        f.align = Math.min(1, f.align + speed);
-        var diff = normAngle(targetAng - f.ang);
-        // 直接取到目标方向（双极小磁针，翻转不影响朝向），避免逐帧追赶残留偏差
-        f.ang = targetAng;
-        var lineDiff = Math.abs(normAngle(targetAng - f.ang));
-        if (lineDiff > Math.PI / 2) f.ang += Math.PI;
-        // 远处场弱：铁屑取向保留少量随机抖动，更像真实铁屑
-        if (strength < 0.35) f.ang += (Math.random() - 0.5) * (0.35 - strength) * 1.2;
-      } else {
-        f.ang = f.jitter;
+      var f = filings[i], pts = f.pts;
+      if (!pts || pts.length < 2) continue;
+      var pgs = f.p || 0;
+      c.strokeStyle = (f.cols && f.cols[Math.round(pgs * 4)]) || f.col || "rgb(180,180,180)";
+      c.lineWidth = f.lw || 1.1;
+      var ang = f.ang == null ? f.jitter : f.ang;
+      var rot = ang - f.baseAng;
+      var ca = Math.cos(rot), sa = Math.sin(rot);
+      var bx = f.x + (f.tx - f.x) * pgs, by = f.y + (f.ty - f.y) * pgs;
+      c.beginPath();
+      for (var k = 0; k < pts.length; k++) {
+        var px = bx + pts[k].dx * ca - pts[k].dy * sa;
+        var py = by + pts[k].dx * sa + pts[k].dy * ca;
+        if (k === 0) c.moveTo(px, py); else c.lineTo(px, py);
       }
-
-      var ang = f.ang;
-      // 敲过后铁屑整体为深灰黑，近场更黑、远场略浅；未敲时为浅灰乱撒
-      var base = aligned ? 28 : 185;
-      var gray = Math.round(base + (1 - strength) * 70);
-      ctx.strokeStyle = "rgb(" + gray + "," + gray + "," + gray + ")";
-      ctx.lineWidth = 1.3;
-
-      var dx = Math.cos(ang) * f.len / 2;
-      var dy = Math.sin(ang) * f.len / 2;
-      ctx.beginPath();
-      ctx.moveTo(f.x - dx, f.y - dy);
-      ctx.lineTo(f.x + dx, f.y + dy);
-      ctx.stroke();
+      c.stroke();
     }
   }
 
-  function drawMagnets() {
+  function drawMagnets(c) {
     for (var i = 0; i < magnets.length; i++) {
       var m = magnets[i];
-      ctx.save();
-      ctx.translate(m.x, m.y);
+      if (m.shape === "trapezoid") { drawTrapezoidMagnet(c, m); continue; }
+      c.save();
+      c.translate(m.x, m.y);
 
       // 投影
-      ctx.fillStyle = "rgba(15,23,42,.18)";
-      roundRect(ctx, -m.w / 2 + 3, -m.h / 2 + 4, m.w, m.h, 6);
-      ctx.fill();
+      c.fillStyle = "rgba(15,23,42,.18)";
+      roundRect(c, -m.w / 2 + 3, -m.h / 2 + 4, m.w, m.h, 6);
+      c.fill();
 
       var half = m.w / 2;
       // 左极
-      ctx.fillStyle = m.poles[0].q < 0 ? "#64748b" : "#ef4444";
-      roundRect(ctx, -half, -m.h / 2, half, m.h, 6);
-      ctx.fill();
+      c.fillStyle = m.poles[0].q < 0 ? "#64748b" : "#ef4444";
+      roundRect(c, -half, -m.h / 2, half, m.h, 6);
+      c.fill();
       // 右极
-      ctx.fillStyle = m.poles[1].q < 0 ? "#64748b" : "#ef4444";
-      roundRect(ctx, 0, -m.h / 2, half, m.h, 6);
-      ctx.fill();
+      c.fillStyle = m.poles[1].q < 0 ? "#64748b" : "#ef4444";
+      roundRect(c, 0, -m.h / 2, half, m.h, 6);
+      c.fill();
 
       // 黑描边（教材插画风）
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 2;
-      roundRect(ctx, -half, -m.h / 2, m.w, m.h, 6);
-      ctx.stroke();
+      c.strokeStyle = "#0f172a";
+      c.lineWidth = 2;
+      roundRect(c, -half, -m.h / 2, m.w, m.h, 6);
+      c.stroke();
       // 中间分隔线
-      ctx.beginPath();
-      ctx.moveTo(0, -m.h / 2 + 2);
-      ctx.lineTo(0, m.h / 2 - 2);
-      ctx.stroke();
+      c.beginPath();
+      c.moveTo(0, -m.h / 2 + 2);
+      c.lineTo(0, m.h / 2 - 2);
+      c.stroke();
 
       // 高光带
-      ctx.fillStyle = "rgba(255,255,255,.28)";
-      roundRect(ctx, -half + 4, -m.h / 2 + 3, m.w - 8, m.h * 0.32, 4);
-      ctx.fill();
+      c.fillStyle = "rgba(255,255,255,.28)";
+      roundRect(c, -half + 4, -m.h / 2 + 3, m.w - 8, m.h * 0.32, 4);
+      c.fill();
 
       // 字母
-      ctx.fillStyle = "#fff";
-      ctx.font = "bold 15px 'Microsoft YaHei', sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(m.poles[0].q < 0 ? "S" : "N", -half / 2, 1);
-      ctx.fillText(m.poles[1].q < 0 ? "S" : "N", half / 2, 1);
+      c.fillStyle = "#fff";
+      c.font = "bold 15px 'Microsoft YaHei', sans-serif";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillText(m.poles[0].q < 0 ? "S" : "N", -half / 2, 1);
+      c.fillText(m.poles[1].q < 0 ? "S" : "N", half / 2, 1);
 
-      ctx.restore();
+      c.restore();
     }
+  }
+
+  // 梯形磁铁：上窄下宽的实心磁体，左右两条斜边分别是 S 极与 N 极
+  function trapPath(c, ht, hb, hh) {
+    c.beginPath();
+    c.moveTo(-ht, -hh);
+    c.lineTo(ht, -hh);
+    c.lineTo(hb, hh);
+    c.lineTo(-hb, hh);
+    c.closePath();
+  }
+
+  function drawTrapezoidMagnet(c, m) {
+    var ht = m.halfTop, hb = m.halfBot, hh = m.hh;
+    var leftRed = m.poles[0].q > 0, rightRed = m.poles[m.poles.length - 1].q > 0;
+    var cS = "#64748b", cN = "#ef4444";
+    c.save();
+    c.translate(m.x, m.y);
+
+    // 投影
+    c.save();
+    c.translate(3, 5);
+    trapPath(c, ht, hb, hh);
+    c.fillStyle = "rgba(15,23,42,.20)";
+    c.fill();
+    c.restore();
+
+    // 本体：先铺左半色，再裁剪后填右半色
+    trapPath(c, ht, hb, hh);
+    c.fillStyle = leftRed ? cN : cS;
+    c.fill();
+    c.save();
+    c.clip();
+    c.fillStyle = rightRed ? cN : cS;
+    c.fillRect(0, -hh - 2, hb + 2, 2 * hh + 4);
+    // 沿上底的细高光
+    var g = c.createLinearGradient(0, -hh, 0, hh * 0.35);
+    g.addColorStop(0, "rgba(255,255,255,.36)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    c.fillStyle = g;
+    c.fillRect(-hb, -hh, hb * 2, hh);
+    c.restore();
+
+    // 黑描边 + 分极线
+    trapPath(c, ht, hb, hh);
+    c.strokeStyle = "#0f172a";
+    c.lineWidth = 2;
+    c.lineJoin = "round";
+    c.stroke();
+    c.beginPath();
+    c.lineWidth = 1.2;
+    c.moveTo(0, -hh + 2);
+    c.lineTo(0, hh - 2);
+    c.stroke();
+
+    // 字母
+    c.fillStyle = "#fff";
+    c.font = "bold 15px 'Microsoft YaHei', sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    var lx = -(ht + hb) / 4, rx = (ht + hb) / 4;
+    c.fillText(leftRed ? "N" : "S", lx, 2);
+    c.fillText(rightRed ? "N" : "S", rx, 2);
+
+    c.restore();
   }
 
   function roundRect(c, x, y, w, h, r) {
@@ -487,6 +735,7 @@
     layoutMagnets();
     // 已撒屑的话重新布一遍位置，避免拉伸后跑出画布
     if (sprinkled) sprinkle();
+    layerDirty = true;
   }
 
   // ========== 事件 ==========
@@ -502,7 +751,8 @@
       var tips = {
         single: "一条条形磁铁：左 S 右 N，看铁屑从 N 极出发、回到 S 极的弧形分布",
         attract: "异名磁极相对（N—S）：两块磁体中间的铁屑会连成一条条横向曲线",
-        repel: "同名磁极相对（N—N）：中间铁屑被推开，两团磁场互相顶开"
+        repel: "同名磁极相对（N—N）：中间铁屑被推开，两团磁场互相顶开",
+        trapezoid: "梯形磁铁（左 S 右 N，上窄下宽）：铁屑沿两条斜边向外呈扇形散开，斜边附近最密"
       };
       hint.innerHTML = "<b></b>" + tips[mode];
     });
