@@ -134,6 +134,46 @@
       font-size: 0.85rem;
       margin-right: 6px;
     }
+    /* 磁针位置分段选择：导线下方 / 导线上方 */
+    .pos-seg {
+      display: inline-flex;
+      border: 1px solid var(--glass-border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: rgba(255,255,255,0.04);
+    }
+    .pos-seg button {
+      height: 34px;
+      padding: 0 14px;
+      font-size: 0.85rem;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      color: var(--text-main);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.2s;
+    }
+    .pos-seg button + button { border-left: 1px solid var(--glass-border); }
+    .pos-seg button:hover { background: rgba(255,255,255,0.10); }
+    .pos-seg button.active {
+      background: rgba(59,130,246,0.28);
+      color: #bfdbfe;
+      font-weight: 600;
+    }
+    .pos-status {
+      max-width: 760px;
+      margin: 10px auto 0;
+      padding: 8px 16px;
+      font-size: 13px;
+      line-height: 1.7;
+      color: #cbd5e1;
+      text-align: center;
+      background: rgba(59,130,246,0.08);
+      border: 1px solid rgba(59,130,246,0.22);
+      border-radius: 8px;
+    }
+    .pos-status b { color: #93c5fd; }
 
     .fullscreen-btn {
       display: inline-flex;
@@ -269,8 +309,14 @@
 
       <div id="divFull">
         <div id="myContainer"></div>
+        <div id="posStatus" class="pos-status"></div>
         <div class="flexContainer">
-          <div class="flexItem"><button id="buttonCompass"></button></div>
+          <div class="flexItem">
+            <div class="pos-seg" id="posSeg" role="group" aria-label="小磁针位置">
+              <button type="button" id="btnPosBelow" class="active">导线下方</button>
+              <button type="button" id="btnPosAbove">导线上方</button>
+            </div>
+          </div>
           <div class="flexItem"><button id="buttonBattery"></button></div>
           <div class="flexItem"><span id="radioA"></span></div>
           <div class="flexItem">
@@ -292,15 +338,15 @@
       <div class="info-section">
         <h3>实验说明</h3>
         <ul>
-          <li>点击<b>「指南针位置」</b>让指南针在导线周围移动，观察不同位置的偏转</li>
-          <li>点击<b>「电池方向」</b>改变电池极性，切换电流方向</li>
+          <li>用<b>「导线下方 / 导线上方」</b>把小磁针放到直导线的两侧：磁针与导线错开、不与导线重合，对比两个位置的偏转方向</li>
+          <li>点击<b>「电池方向」</b>改变电池极性，切换电流方向，观察磁针是否反向偏转</li>
           <li>选择<b>「隐藏 / 电流 / 电子」</b>切换导线中的标记显示方式</li>
-          <li>观察指南针的指向变化，理解<b>电流的磁效应</b></li>
+          <li>观察指南针的指向变化，理解<b>电流的磁效应</b>，以及导线上下方磁场方向相反</li>
         </ul>
       </div>
 
       <div class="formula-bar">
-        <strong>奥斯特实验</strong>（1820年）：通电导线周围会产生磁场，磁场方向与电流方向有关。这是人类首次发现电与磁之间的联系，开创了电磁学。
+        <strong>奥斯特实验</strong>（1820年）：通电导线周围会产生磁场，磁场方向与电流方向有关。这是人类首次发现电与磁之间的联系，开创了电磁学。小磁针放在导线下方或上方时，两处的磁场方向恰好相反，所以偏转方向也相反；电流反向时，偏转同样反向。
       </div>
     </div>
   </div>
@@ -383,12 +429,18 @@
 
     /* ===== Simulation variables ===== */
     var language = 3; // 0=Korean, 1=Japanese, 2=English, 3=Chinese
-    var buttonCompass, buttonBattery, radioA;
+    var buttonBattery, radioA;
     var checkPause, chalkPause;
     var imageCircuit, imageBattery;
-    var vCurrent = 1, vCompass = -1;
-    var iCurrent = 0, iCompass = 0;
+    var vCurrent = 1;
+    var iCurrent = 0;
+    var powerOn = false;   // 是否已接通（换向过程中会经过 0，但不能在 0 处停住）
     var tCompass = 0, aCompass = 0;
+    // 小磁针只有两个合法位置：导线下方(+1) / 导线上方(-1)，
+    // 圆心与导线保持 COMPASS_D 的距离，绝不与导线重合。
+    var WIRE_Y = 300, COMPASS_D = 84;
+    var compassSide = 1;   // 目标位置
+    var sideAnim = 1;      // 移动动画的当前位置（平滑过渡）
     var pathIndex = 0;
     var pathNode = [[]];
     var pathNodeLength = [];
@@ -415,9 +467,8 @@
       myCanvas.parent("myContainer");
       myCanvas.id("myP5Canvas");
 
-      buttonCompass = select("#buttonCompass");
-      buttonCompass.mouseClicked(doButtonCompass);
-      buttonCompass.html("指南针位置");
+      select("#btnPosBelow").mouseClicked(function () { setCompassSide(1); });
+      select("#btnPosAbove").mouseClicked(function () { setCompassSide(-1); });
 
       buttonBattery = select("#buttonBattery");
       buttonBattery.mouseClicked(doButtonBattery);
@@ -455,11 +506,39 @@
       resizeCanvas(w, h);
     }
 
-    function doButtonCompass() { vCompass *= -1; }
+    function setCompassSide(s) {
+      compassSide = s;
+      var bBelow = document.getElementById("btnPosBelow");
+      var bAbove = document.getElementById("btnPosAbove");
+      if (bBelow) bBelow.classList.toggle("active", s === 1);
+      if (bAbove) bAbove.classList.toggle("active", s === -1);
+    }
+
+    // 画布下方的实时结论条：位置、电流方向、N 极偏转方向
+    var _lastPosStatus = "";
+    function updatePosStatus() {
+      var el = document.getElementById("posStatus");
+      if (!el) return;
+      var posText = compassSide > 0 ? "<b>导线下方</b>" : "<b>导线上方</b>";
+      var html = "当前位置：" + posText + "。";
+      if (Math.abs(iCurrent) < 1) {
+        html += "导线未通电，小磁针只受地磁场作用，N 极指向北（图中右侧）。";
+      } else {
+        // iCurrent>0：电池 + 极朝右，上方直导线电流从右向左，即自北向南（图中 N 在右）
+        var nsText = iCurrent > 0 ? "自北向南（图中从右向左）" : "自南向北（图中从左向右）";
+        html += "上方直导线中的电流" + nsText + "。";
+        // 安培定则：I>0（向南）且磁针在下方时，导线磁场向东（图中向下）；
+        // 换到上方或反转电流，方向都反过来。
+        var east = iCurrent * compassSide > 0;
+        html += "小磁针 N 极向<b>" + (east ? "东（画面下方）" : "西（画面上方）") +
+                "</b>偏转；换到导线另一侧，偏转方向相反。";
+      }
+      if (html !== _lastPosStatus) { el.innerHTML = html; _lastPosStatus = html; }
+    }
 
     function doButtonBattery() {
-      if(iCurrent === 0) iCurrent += vCurrent;
-      else vCurrent *= -1;
+      if (!powerOn) { powerOn = true; vCurrent = 1; iCurrent = 0; }
+      else { vCurrent *= -1; }   // 通电中点击：电流反向，大小连续穿过 0
     }
 
     function draw() {
@@ -469,25 +548,21 @@
       textSize(25);
       textAlign(CENTER, CENTER);
 
-      // Animate compass position
-      if (!checkPause.checked()) {
-        iCompass += vCompass;
-        iCompass = constrain(iCompass, 0, 10);
-        // Animate battery rotation
-        if(iCurrent !== 0) iCurrent += vCurrent;
+      var paused = checkPause.checked();
+
+      // 磁针在两个固定位置之间平滑移动；电流大小连续变化（含换向过程）
+      if (!paused) {
+        sideAnim += (compassSide - sideAnim) * 0.14;
+        if (Math.abs(compassSide - sideAnim) < 0.003) sideAnim = compassSide;
+        if (powerOn) { iCurrent += vCurrent; }
         iCurrent = constrain(iCurrent, -10, 10);
       }
 
-      // Calculate target compass angle based on current and position
-      var oCompass = 0;
-      if(iCurrent <= -10) {
-        if(iCompass <= 0) oCompass = HALF_PI;
-        if(iCompass >= 10) oCompass = -HALF_PI;
-      }
-      if(iCurrent >= 10) {
-        if(iCompass <= 0) oCompass = -HALF_PI;
-        if(iCompass >= 10) oCompass = HALF_PI;
-      }
+      // 目标偏转角 = 地磁场（N 指右）与电流磁场的合成方向。
+      // 电流磁场强弱随电流连续变化，偏转角不超过 90°；
+      // compassSide 决定在导线下方还是上方，两侧 B 方向相反。
+      var iNorm = iCurrent / 10;
+      var oCompass = Math.atan(2.8 * iNorm * compassSide);
 
       // Smooth needle rotation
       var d = diffAngle(tCompass, oCompass) / 8.0;
@@ -496,20 +571,22 @@
       aCompass *= 0.9;
       tCompass += aCompass / 2.0;
 
-      // Compass position on arc around wire
-      var xCompass = 500 + 100 * Math.cos(map(iCompass, 0, 10, 0, PI));
-      var yCompass = 300 - 170 * Math.sin(map(iCompass, 0, 10, 0, PI));
+      // 两个位置关于直导线（y=WIRE_Y）对称，且始终与导线保持距离
+      var xCompass = 500;
+      var yCompass = WIRE_Y + sideAnim * COMPASS_D;
+      var compassBelow = yCompass >= WIRE_Y - 1;
 
       push();
       scale(width / 1000);
 
-      // Draw compass (on top if above wire, behind if below)
-      if(iCompass >= 5) { drawCompass(xCompass, yCompass, tCompass); }
-
-      // Lighten circuit area so dark lines are visible against dark background
+      // 电路板底色
       noStroke();
       fill(30, 50, 90, 160);
       rect(0, 0, 1000, 1000);
+
+      // 导线下方：先画磁针，再画电池与电路，让直导线压在磁针上方，
+      // 形成“导线从磁针上方跨过”的遮挡关系。
+      if (compassBelow) { drawCompass(xCompass, yCompass, tCompass); }
 
       // Draw battery with rotation
       push();
@@ -556,10 +633,12 @@
         }
       }
 
-      // Draw compass (behind wire if below)
-      if(iCompass < 5) { drawCompass(xCompass, yCompass, tCompass); }
+      // 导线上方：磁针后画，磁针压住导线，表示磁针位于导线之上
+      if (!compassBelow) { drawCompass(xCompass, yCompass, tCompass); }
 
       pop();
+
+      updatePosStatus();
     }
 
     function drawProton(x, y, t) {
@@ -617,7 +696,7 @@
 
     var quizQuestions = [
       { round: 1, question: "奥斯特实验说明了什么？", options: ["电能生磁（电流周围存在磁场）", "磁能生电", "电能生热", "静电的存在"], answer: 0, explain: "1820年，丹麦物理学家奥斯特发现通电导线能使旁边的小磁针发生偏转，首次揭示了电与磁之间的联系——电流周围存在磁场（电流的磁效应）。" },
-      { round: 1, question: "奥斯特实验中，小磁针放在通电导线的什么位置？", options: ["导线的正上方或正下方", "离导线很远的地方", "导线的两端", "电源的两极上"], answer: 0, explain: "小磁针放在通电直导线的上方或下方，靠近导线。这样才能明显观察到电流磁场对小磁针的作用。" },
+      { round: 1, question: "奥斯特实验中，小磁针放在通电导线的什么位置？", options: ["导线的下方或上方，靠近导线且不与导线重合", "必须正好压在导线上", "离导线很远的地方", "电源的两极上"], answer: 0, explain: "小磁针放在通电直导线的下方（或上方）、靠近导线，磁针中心要与导线错开，不能正好与导线重合，否则无法判断磁针在导线的哪一侧。导线下方和上方的磁场方向相反，两处小磁针的偏转方向也相反。" },
       { round: 1, question: "奥斯特实验中，改变电流方向后小磁针的偏转方向会怎样？", options: ["不变", "反向偏转", "停止不动", "旋转起来"], answer: 1, explain: "电流方向改变→电流产生的磁场方向改变→小磁针N极受力方向改变→小磁针反向偏转。这说明电流磁场的方向与电流方向有关。" },
       { round: 1, question: "奥斯特实验证明了电和磁之间是什么关系？", options: ["电和磁完全没有关系", "电流可以产生磁场", "磁场可以产生电流", "电和磁是同一种东西"], answer: 1, explain: "奥斯特实验首次证明电流可以产生磁场（电生磁），为电磁学的发展奠定了基础。后来的法拉第则发现了磁生电（电磁感应）。两者合起来构成了电磁学的完整体系。" },
       { round: 1, question: "通电直导线周围的磁感线是什么形状？", options: ["从N到S的曲线", "以导线为圆心的同心圆", "平行直线", "不规则曲线"], answer: 1, explain: "通电直导线周围的磁感线是以导线为圆心的一系列同心圆，分布在垂直于导线的平面内。离导线越近，磁感线越密（磁场越强）；越远越疏（磁场越弱）。" },
