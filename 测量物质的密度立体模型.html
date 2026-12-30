@@ -526,7 +526,7 @@
     const BRG_TOP = PIVOT_Y - 0.088;        // 刀承顶面
     const COL_Y0  = 0.150;                  // 立柱从底座顶面长出来（= BASE_H）
     // 底座：扁圆角台面（上棱倒角、底缘波浪）
-    const BASE_HW = 1.06, BASE_HD = 0.66, BASE_H = 0.150, BASE_BEV = 0.032;
+    const BASE_HW = 1.06, BASE_HD = 0.50, BASE_H = 0.150, BASE_BEV = 0.032;
     const BASE_R = 0.210, BASE_SKIRT = 0.006, BASE_WAVE = 0.058, SOCK_R = 0.078;
     // 立柱：上收窄的扁板
     const COL_PROF = [
@@ -563,15 +563,18 @@
     const SCALE_RI = DIAL_Y0 - PIVOT_Y, SCALE_RO = DIAL_Y0 + DIAL_H - PIVOT_Y;
 
     /* ---- 砝码盒 + 镊子（与「托盘天平立体模型」同一套：6 颗砝码、3 列 × 2 行） ---- */
-    const WB_X0 = -2.42, WB_X1 = -1.22, WB_Z0 = 0.52, WB_Z1 = 1.14;
-    const WB_H = 0.130, WB_LID_H = 0.110, WB_LID_TILT = 0.30;
+    // 与「托盘天平立体模型」同尺寸同造型：1.24 宽 × 0.80 深，翻盖立在后侧（WB_LID_TILT），
+    // 内衬垫高 0.10，6 颗砝码用与盘上同一套 drawOneWeight 画。盒子摆在台面右后方（与参考页同侧，左边不挡横梁和托盘），
+    // 立盖顶沿 z ≈ -1.538 刚好不越出台面后沿；镊子横放在台面前方中间。
+    const WB_X0 = 1.02, WB_X1 = 2.26, WB_Z0 = -1.36, WB_Z1 = -0.56;
+    const WB_H = 0.15, WB_LID_H = 0.28, WB_LID_TILT = 0.60;
     const WB_CT = Math.cos(WB_LID_TILT), WB_ST = Math.sin(WB_LID_TILT);
     const WB_SET = [100, 50, 20, 20, 10, 5];
-    const WB_COL = [-0.30, 0.00, 0.30];
-    const WB_ROW = [-0.14, 0.14];
-    const WB_FELT = '#7d838d', WB_FELT_HOLE = '#5b616b';
-    const TW_X0 = -1.02, TW_X1 = -0.78, TW_Z = 1.02;   // 镊子静置位置
-    const TW_LEN = 0.30, TW_TIP_Y = 0.018, TW_R = 0.0068;
+    const WB_COL = [-0.36, 0.00, 0.36];
+    const WB_ROW = [-0.19, 0.15];
+    const WB_FELT = '#7b818b', WB_FELT_HOLE = '#4a4f57';
+    const TW_X0 = -0.10, TW_X1 = 0.70, TW_Z = 1.22;   // 镊子静置位置（台面前方、砝码盒右侧）
+    const TW_LEN = TW_X1 - TW_X0, TW_TIP_Y = 0.019, TW_R = 0.011;
 
     /* ---- 量筒：100 mL，分度值 1 mL（0 → 100 mL 对应 0.50 → 2.10 世界单位） ---- */
     const CX = 0.46, CZ = 0.0;
@@ -582,7 +585,7 @@
     const CY_FOOT_R = 0.30, CY_FOOT_H = 0.26;
 
     /* ---- 烧杯：内径 4 cm，50 mL 规格（测液体用） ---- */
-    const KX = 1.62, KZ = -0.34;
+    const KX = 0.95, KZ = -0.30;   // 烧杯：紧挨量筒右侧，避开右后方砝码盒（否则会挡住盒子）
     const BK_RIN = 0.20, BK_WALL = 0.013, BK_H = 0.62;
     const BK_AREA = Math.PI * (BK_RIN * U) * (BK_RIN * U);   // cm²
 
@@ -804,6 +807,13 @@
       // 石块在台面上的家
       pts.push([STONE_HOME[0] + 0.24, 0.26, STONE_HOME[2] + 0.20]);
       pts.push([STONE_HOME[0] - 0.24, 0, STONE_HOME[2] - 0.20]);
+      // 砝码盒（盒口四角 + 立盖最高点）与镊子：不算进包络就会被裁到画外
+      for (const sx of [WB_X0, WB_X1]) for (const sz of [WB_Z0, WB_Z1]) {
+        pts.push([sx, WB_H + 0.016, sz]);
+      }
+      pts.push([WB_X0, WB_H + WB_LID_H * WB_CT + 0.011 * WB_ST, WB_Z0 - 0.020 - WB_LID_H * WB_ST]);
+      pts.push([WB_X1, WB_H + WB_LID_H * WB_CT + 0.011 * WB_ST, WB_Z0 - 0.020 - WB_LID_H * WB_ST]);
+      pts.push([TW_X0, 0.06, TW_Z]); pts.push([TW_X1, 0.06, TW_Z]);
       return pts;
     }
 
@@ -1075,15 +1085,35 @@
       }
       return out;
     }
+function convexHull(pts) {
+      if (pts.length < 3) return pts.slice();
+      const P = pts.slice().sort((a, b) => (a.x - b.x) || (a.y - b.y));
+      const cr = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+      const lower = [], upper = [];
+      for (const p of P) {
+        while (lower.length >= 2 && cr(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+        lower.push(p);
+      }
+      for (let i = P.length - 1; i >= 0; i--) {
+        const p = P[i];
+        while (upper.length >= 2 && cr(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+        upper.push(p);
+      }
+      lower.pop(); upper.pop();
+      return lower.concat(upper);
+    }
+    // 回转体的剪影 = 「所有环的圆周点」的【凸包】。旧实现走「各环最右点 → 各环最左点 → 底环前弧」，
+    // 顶部是顶环左右两点的直线，陡俯角下会把圆柱/砝码/托盘的顶面削平，看着像「半圆片」。
     function ringOutline(rings, q, cx, cz, nArc) {
-      const out = [];
-      for (const g of rings) out.push(g.R);
-      for (let k = rings.length - 1; k >= 0; k--) out.push(rings[k].L);
-      const b = rings[0];
-      const camA = camAzim(q, cx, cz);
-      const arc = frontArc(cx, cz, b.r, b.y, b.aL, b.aR, camA, q, nArc);
-      for (const p of arc) out.push(p);
-      return out;
+      const N = Math.max(12, Math.round(nArc || 16));
+      const pts = [];
+      for (const g of rings) {
+        for (let k = 0; k < N; k++) {
+          const a = k / N * PI2;
+          pts.push(project([cx + g.r * Math.cos(a), g.y, cz + g.r * Math.sin(a)], q));
+        }
+      }
+      return convexHull(pts);
     }
     function ringPath(cx, cz, r, y, q, n) {
       const out = [];
@@ -1221,35 +1251,90 @@
     }
 
     /* ---------------------------- 天平：底座（圆角台面 + 波浪裙） ---------------------------- */
-    function drawBase(q) {
+function drawBase(q) {
       const bx = BX;
+      // 接触阴影：底座压在台面上的一圈暗 —— 少了它底座像浮在空中
+      ctx.save();
+      const shPts = [];
+      for (let k = 0; k < 40; k++) {
+        const a = k / 40 * PI2;
+        shPts.push(project([bx + BASE_HW * 1.10 * Math.cos(a), 0.002, BASE_HD * 1.16 * Math.sin(a)], q));
+      }
+      ctx.filter = 'blur(9px)';
+      poly(shPts, 'rgba(0,0,0,.42)', null, 0);
+      ctx.filter = 'none';
+      ctx.restore();
+
+      const b = BASE_BEV;
       const OUT = roundRectPts(BASE_HW, BASE_HD, BASE_R, 7).map(p => [p[0] + bx, p[1]]);
-      const TOP = roundRectPts(BASE_HW - BASE_BEV, BASE_HD - BASE_BEV, Math.max(0.02, BASE_R - BASE_BEV), 7).map(p => [p[0] + bx, p[1]]);
+      const TOP = roundRectPts(BASE_HW - b, BASE_HD - b, Math.max(0.02, BASE_R - b), 7).map(p => [p[0] + bx, p[1]]);
+      // ① 底缘波浪带：每个点自己的下沿高度（底座是铸件，底边本来就不是一条直线）
       const yWave = p => BASE_SKIRT + BASE_WAVE * (0.5 + 0.5 * Math.cos((p[0] - bx) / 0.44 * Math.PI));
-      extrudeXZ(OUT, yWave, BASE_H - BASE_BEV, C_BASE, q, 0.50, 0.72, false);
+      extrudeXZ(OUT, yWave, BASE_H - b, C_BASE, q, 0.50, 0.72, false);
+      // ② 顶面倒角带
       const n = OUT.length;
       for (let k = 0; k < n; k++) {
         const k2 = (k + 1) % n, a = OUT[k], b2 = OUT[k2];
         const dx = b2[0] - a[0], dz = b2[1] - a[1], L = Math.hypot(dx, dz) || 1;
         const nn = vnorm([dz / L, 0.70, -dx / L]);
-        const ctr = [(a[0] + b2[0]) / 2, BASE_H - BASE_BEV / 2, (a[1] + b2[1]) / 2];
+        const ctr = [(a[0] + b2[0]) / 2, BASE_H - b / 2, (a[1] + b2[1]) / 2];
         if (dot(nn, sub(q.eye, ctr)) <= 0) continue;
-        poly([project([a[0], BASE_H - BASE_BEV, a[1]], q), project([b2[0], BASE_H - BASE_BEV, b2[1]], q),
+        poly([project([a[0], BASE_H - b, a[1]], q), project([b2[0], BASE_H - b, b2[1]], q),
               project([TOP[k2][0], BASE_H, TOP[k2][1]], q), project([TOP[k][0], BASE_H, TOP[k][1]], q)],
              shade(C_BASE, nn, 0.80), null, 0);
       }
+      // ③ 顶面
       if (dot([0, 1, 0], sub(q.eye, [bx, BASE_H, 0])) > 0)
         poly(TOP.map(p => project([p[0], BASE_H, p[1]], q)), rgb(C_BASE, 0.88), null, 0);
+      // ④ 顶沿亮边
       line(TOP.map(p => project([p[0], BASE_H, p[1]], q)), 'rgba(228,240,226,.34)', 1.1);
-      // 中央座圈（立柱从这座里长出来）
-      poly(ringPath(bx, 0, SOCK_R, BASE_H + 0.0015, q, 26), rgb(C_STEEL, 0.92), null, 0);
-      poly(ringPath(bx, 0, SOCK_R * 0.72, BASE_H + 0.003, q, 24), rgb(C_BASE, 0.50), null, 0);
+      // ④b 正面下沉面板 + 铭牌（与「托盘天平立体模型」同款）
+      drawBaseFrontPanel(q);
+      // ⑤ 中央座圈（三层）
+      drawSocket(q, bx, 0);
+      state.drawn.base = { hw: BASE_HW, hd: BASE_HD, h: BASE_H, bev: BASE_BEV, r: BASE_R, sockR: SOCK_R };
       state.drawn.baseTop = BASE_H;
     }
 
+    // 底座正面的凹面板与铭牌：世界 x 平移到天平中心 BX
+    function drawBaseFrontPanel(q) {
+      if (q.eye[2] <= 0.02) return;
+      const bx = BX, zf = BASE_HD + 0.0012;
+      const P = (x, y) => project([bx + x, y, zf], q);
+      const x0 = -0.52, x1 = 0.52, y0 = 0.062, y1 = 0.120;
+      const q0 = P(x0, y0), q1 = P(x1, y0), q2 = P(x1, y1), q3 = P(x0, y1);
+      poly([q0, q1, q2, q3], 'rgba(16,18,22,.92)', 'rgba(196,202,212,.55)', 1.0);
+      const wpx = Math.hypot(q1.x - q0.x, q1.y - q0.y);
+      const hpx = Math.hypot(q3.x - q0.x, q3.y - q0.y);
+      if (wpx < 54 || hpx < 9) return;
+      const ang = Math.atan2(q1.y - q0.y, q1.x - q0.x);
+      ctx.save();
+      ctx.translate((q0.x + q2.x) / 2, (q0.y + q2.y) / 2);
+      ctx.rotate(ang);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(240,244,250,.97)';
+      ctx.font = '800 ' + Math.max(6, Math.min(13, hpx * 0.40)) + 'px Inter, "Microsoft YaHei", sans-serif';
+      ctx.fillText('200g 托盘天平', 0, -hpx * 0.20);
+      ctx.fillStyle = 'rgba(206,214,226,.90)';
+      ctx.font = '700 ' + Math.max(5, Math.min(9.5, hpx * 0.26)) + 'px Inter, "Microsoft YaHei", sans-serif';
+      ctx.fillText('最大称量 200g      分度值 0.2g', 0, hpx * 0.25);
+      ctx.restore();
+    }
+
+    // 立柱根部的三层座圈（世界坐标 fx, fz）
+    function drawSocket(q, fx, fz) {
+      poly(ringPath(fx, fz, SOCK_R, BASE_H + 0.0015, q, 26), rgb(C_STEEL, 0.92), null, 0);
+      poly(ringPath(fx, fz, SOCK_R * 0.72, BASE_H + 0.003, q, 24), rgb(C_BASE, 0.50), null, 0);
+      poly(ringPath(fx, fz, SOCK_R * 0.58, BASE_H + 0.004, q, 22), rgb(C_STEEL, 0.70), null, 0);
+      state.drawn.sockets = (state.drawn.sockets || []).concat([{ x: fx, z: fz, r: SOCK_R, y: BASE_H }]);
+    }
+
     /* ---------------------------- 天平：立柱（锥形板 + 镀铬 + 刀承） ---------------------------- */
-    function drawColumn(q) {
+function drawColumn(q) {
       const bx = BX, P = COL_PROF;
+      // 柱脚：一圈加宽的镀铬底脚（收进底座座圈里）
+      box3(bx - P[0][1] * 1.42, COL_Y0, -P[0][2] * 1.30,
+           bx + P[0][1] * 1.42, COL_Y0 + 0.030, P[0][2] * 1.30, C_STEEL, q, 0.62);
       for (let i = 0; i < P.length - 1; i++) {
         const a = P[i], b = P[i + 1];
         const V = BOX_V(bx - a[1], a[0], -a[2], bx + a[1], b[0], a[2]);
@@ -1257,7 +1342,7 @@
         V[2][2] = -b[2]; V[3][2] = -b[2]; V[6][2] = b[2]; V[7][2] = b[2];
         prismFromV(V, C_COL, q, 0.54);
       }
-      {  // 镀铬层
+      {  // 镀铬层：整根立柱剪影上刷横向「亮—暗—亮」渐变
         const sil = [];
         for (const p of P) sil.push(project([bx - p[1], p[0], p[2]], q));
         for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; sil.push(project([bx + p[1], p[0], p[2]], q)); }
@@ -1265,12 +1350,24 @@
         metalFill(sil, project([bx - P[4][1], ym, 0], q), project([bx + P[4][1], ym, 0], q), CHROME_STOPS);
       }
       const t = P[P.length - 1];
+      // 柱顶面
       poly([project([bx - t[1], t[0], -t[2]], q), project([bx + t[1], t[0], -t[2]], q),
             project([bx + t[1], t[0], t[2]], q), project([bx - t[1], t[0], t[2]], q)], rgb(C_COL, 1.14), null, 0);
-      // 刀承座
+      // 分度盘座：柱顶一块小托板，往前伸到牌面底下把牌托起来
+      box3(bx - 0.036, COL_TOP, -0.030, bx + 0.036, COL_TOP + 0.026, 0.052, C_COL, q, 0.70);
+      // 刀承座：左右两块刀承，中间留 V 槽
       box3(bx - 0.104, PIVOT_Y - 0.075, -0.046, bx + 0.104, BRG_TOP, 0.046, C_COL, q, 0.62);
       for (const sx of [-1, 1]) box3(bx + sx * 0.014, BRG_TOP - 0.008, -0.046, bx + sx * 0.070, BRG_TOP, 0.046, C_COL, q, 0.80);
-      state.drawn.column = { y0: COL_Y0, y1: COL_TOP };
+      const g0 = project([bx - 0.014, BRG_TOP - 0.008, -0.046], q);
+      const g1 = project([bx + 0.014, BRG_TOP - 0.008, -0.046], q);
+      const g2 = project([bx + 0.014, BRG_TOP - 0.004,  0.046], q);
+      const g3 = project([bx - 0.014, BRG_TOP - 0.004,  0.046], q);
+      poly([g0, g1, g2, g3], rgb(C_COL, 0.32), null, 0);
+      for (const sx of [-1, 1]) {
+        line([project([bx + sx * 0.070, BRG_TOP, -0.046], q), project([bx + sx * 0.070, BRG_TOP, 0.046], q)],
+             'rgba(226,240,255,.50)', 1.1);
+      }
+      state.drawn.column = { y0: COL_Y0, y1: COL_TOP, w0: P[0][1], w1: t[1], brgTop: BRG_TOP, prof: P };
     }
 
     /* ---------------------------- 天平：横梁 + 游码 + 平衡螺母 ---------------------------- */
@@ -1442,6 +1539,13 @@
       }
       line([project(dialPt(0, v0 * 0.94, zF + 0.004), q), project(dialPt(0, v1 * 1.02, zF + 0.004), q)],
            'rgba(96,150,54,.95)', 2.6);
+      // 牌面两颗固定螺钉（与「托盘天平立体模型」同款）
+      for (const su of [-1, 1]) {
+        const p = project(dialPt(su * halfW(H * 0.80) * 0.62, H * 0.80, zF + 0.004), q);
+        dot2(p, Math.max(1.2, 0.007 * p.s), 'rgba(214,212,204,.95)', 'rgba(96,94,88,.9)', 0.9);
+      }
+      state.drawn.dial = { y0: DIAL_Y0, h: H, w0: DIAL_W0, w1: DIAL_W1, ticks: DIAL_TICKS,
+                           front: front.slice(), back: back.slice() };
       state.drawn.scaleMid = project(dialPt(0, H * 0.55, zF), q);
     }
 
@@ -1470,42 +1574,121 @@
       dot2(project([H[0], yBot, 0], q), Math.max(2, 0.020 * project([H[0], yBot, 0], q).s), '#c8d2de', '#0a121e', 1.0);
       const sg = (q.eye[2] >= 0) ? 1 : -1;
       tube([[H[0], H[1], sg * YOKE_Z], [H[0], H[1], sg * (YOKE_Z + 0.026)]], YOKE_HUB_R, STEEL_COLS, q);
+      {
+        const pc = project([H[0], H[1], sg * (YOKE_Z + 0.028)], q);
+        dot2(pc, Math.max(2, YOKE_HUB_R * pc.s), '#d5dfeb', '#0a121e', 1.0);
+        const rr = Math.max(2, YOKE_HUB_R * pc.s);
+        line([{ x: pc.x - rr * 0.8, y: pc.y }, { x: pc.x + rr * 0.8, y: pc.y }], 'rgba(20,28,40,.75)', 1.1);
+      }
       state.drawn.yokes = (state.drawn.yokes || []).concat([{ side, x: H[0], y: H[1], bot: yBot, top: yTop }]);
     }
 
     // 托盘：黑釉浅碟 + 盘口卷边 + 盘底立柱 + 三臂托架（架在托叉上）
     function drawPan(q, side) {
-      const hx = panCx(side), rimY = panRimY(side), floorY = rimY - PAN_D, botY = floorY - PAN_WALL;
+      const hx = panCx(side), rimY = panRimY(side), floorY = rimY - PAN_D;
+      const botY = floorY - PAN_WALL;
+      // 盘底立柱：把盘底和卡箍顶面连起来（实拍里盘下就是一根短柱）。
+      // 🔴 stemA / stemB 就是【真正落笔】的两个端点，记录值直接取它们 ——
+      //    若记录值另写 yT，把 tube 的起点改掉时记录值不变，自检就抓不到「立柱悬空」。
       const stemA = yokeTopY(side), stemB = botY + 0.002;
       if (stemB > stemA + 1e-6) {
         tube([[hx, stemA, 0], [hx, stemB, 0]], PAN_STEM_R, STEEL_COLS, q);
+        // 柱脚一圈小座（立柱插进卡箍的地方）
         poly(ringPath(hx, 0, PAN_STEM_R * 1.85, stemA + 0.004, q, 18), rgb(C_STEEL, 0.88), null, 0);
       }
+      // 三臂托架：从立柱顶端斜出去托住盘底（实拍盘下那三条弯镀铬扁臂）
       {
         const hubY = Math.min(stemB - 0.008, botY - 0.008);
         for (let i = 0; i < 3; i++) {
-          const a = Math.PI / 2 + i * PI2 / 3, ca = Math.cos(a), sa = Math.sin(a);
-          tube([[hx, hubY, 0], [hx + PAN_R * 0.34 * ca, botY - 0.004, PAN_R * 0.34 * sa],
+          const a = Math.PI / 2 + i * PI2 / 3;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          tube([[hx, hubY, 0],
+                [hx + PAN_R * 0.34 * ca, botY - 0.004, PAN_R * 0.34 * sa],
                 [hx + PAN_R * 0.70 * ca, botY + 0.001, PAN_R * 0.70 * sa]], 0.0105, STEEL_COLS, q);
         }
-        dot2(project([hx, hubY, 0], q), Math.max(2, 0.016 * project([hx, hubY, 0], q).s), '#cfd9e5', '#0a121e', 1.0);
+        dot2(project([hx, hubY, 0], q), Math.max(2, 0.016 * project([hx, hubY, 0], q).s),
+             '#cfd9e5', '#0a121e', 1.0);
       }
-      const prof = [[0.001, botY], [PAN_R * 0.56, botY + 0.002], [PAN_R * 0.86, botY + PAN_WALL * 0.42],
-                    [PAN_R * 0.965, botY + PAN_WALL * 0.78], [PAN_R, botY + PAN_WALL],
-                    [PAN_R, rimY - 0.014], [PAN_R * 0.996, rimY - 0.004]];
+      // 盘体断面：盘底基本是平的，外缘一小段圆角收上来，再走一段竖直外壁到盘口。
+      const prof = [
+        [0.001, botY],
+        [PAN_R * 0.56, botY + 0.002],
+        [PAN_R * 0.86, botY + PAN_WALL * 0.42],
+        [PAN_R * 0.965, botY + PAN_WALL * 0.78],
+        [PAN_R, botY + PAN_WALL],
+        [PAN_R, rimY - 0.014],
+        [PAN_R * 0.996, rimY - 0.004]
+      ];
       const rings = revolveRings(prof, q, 52, hx, 0);
-      poly(ringOutline(rings, q, hx, 0, 26), rgb(C_PAN, 0.70), null, 0);
-      // 盘口镀铬卷边（只画朝观察者的半圈）
+      const outline = ringOutline(rings, q, hx, 0, 26);
+      poly(outline, rgb(C_PAN, 0.70), null, 0);
+      // 环向渐变 = 黑釉的高光：一条很硬的镜面亮带 + 一条边缘反光
+      const camA = camAzim(q, hx, 0);
+      const gA = project([hx + PAN_R * Math.cos(camA + Math.PI * 0.66), botY + PAN_WALL + PAN_D * 0.5,
+                          PAN_R * Math.sin(camA + Math.PI * 0.66)], q);
+      const gB = project([hx + PAN_R * Math.cos(camA - Math.PI * 0.30), botY + PAN_WALL + PAN_D * 0.5,
+                          PAN_R * Math.sin(camA - Math.PI * 0.30)], q);
+      ctx.save();
+      polyPath(outline); ctx.clip();
+      const g = ctx.createLinearGradient(gA.x, gA.y, gB.x, gB.y);
+      g.addColorStop(0.00, 'rgb(198,210,226)');
+      g.addColorStop(0.06, 'rgb(122,132,146)');
+      g.addColorStop(0.24, 'rgb(58,63,72)');
+      g.addColorStop(0.58, 'rgb(30,33,39)');
+      g.addColorStop(0.84, 'rgb(48,53,62)');
+      g.addColorStop(1.00, 'rgb(140,152,168)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, state.w, state.h);
+      ctx.restore();
+      // 盘口镀铬卷边：一圈按法线打光的亮带（只画朝观察者的半圈）
       const nSeg = 48;
+      const bandH = 0.011;
       for (let k = 0; k < nSeg; k++) {
-        const a = (k + 0.5) / nSeg * PI2, nx = Math.cos(a), nz = Math.sin(a);
+        const a = (k + 0.5) / nSeg * PI2;
+        const nx = Math.cos(a), nz = Math.sin(a);
         if (nx * (q.eye[0] - hx) + nz * q.eye[2] <= 0) continue;
         const a0 = k / nSeg * PI2, a1 = (k + 1) / nSeg * PI2;
-        line([project([hx + PAN_R * Math.cos(a0), rimY, PAN_R * Math.sin(a0)], q),
-              project([hx + PAN_R * Math.cos(a1), rimY, PAN_R * Math.sin(a1)], q)], 'rgba(206,214,224,.78)', 2.0);
+        const lit = 0.34 + 0.86 * Math.max(0, nx * LIGHT[0] + nz * LIGHT[2]);
+        poly([project([hx + PAN_R * Math.cos(a0), rimY - bandH, PAN_R * Math.sin(a0)], q),
+              project([hx + PAN_R * Math.cos(a1), rimY - bandH, PAN_R * Math.sin(a1)], q),
+              project([hx + PAN_R * Math.cos(a1), rimY, PAN_R * Math.sin(a1)], q),
+              project([hx + PAN_R * Math.cos(a0), rimY, PAN_R * Math.sin(a0)], q)],
+             rgb(C_PANRIM, lit), null, 0);
       }
-      poly(ringPath(hx, 0, PAN_R * 0.985, floorY, q, 40), rgb(C_PANTOP, 1.0), null, 0);
-      state.drawn.pans = (state.drawn.pans || []).concat([{ side, cx: hx, rimY, floorY }]);
+      // 卷边下沿一道暗缝，把亮边和黑釉壁分开
+      line(frontArc(hx, 0, PAN_R, rimY - bandH, 0, PI2, camA, q, 34), 'rgba(8,10,14,.55)', 1.0);
+      // 盘口上沿的亮线（卷边的顶面）
+      line(frontArc(hx, 0, PAN_R, rimY, 0, PI2, camA, q, 34), 'rgba(242,250,255,.86)', 1.5);
+      // 盘内：内壁（内锥面）+ 盘底
+      poly(ringPath(hx, 0, PAN_R * 0.905, rimY, q, 48), rgb(C_PANTOP, 1.02), null, 0);
+      const rim = [], flr = [];
+      for (let k = 0; k <= nSeg; k++) {
+        const a = k / nSeg * PI2;
+        rim.push(project([hx + PAN_R * 0.905 * Math.cos(a), rimY, PAN_R * 0.905 * Math.sin(a)], q));
+        flr.push(project([hx + PAN_R * 0.80 * Math.cos(a), floorY, PAN_R * 0.80 * Math.sin(a)], q));
+      }
+      for (let k = 0; k < nSeg; k++) {
+        const a = (k + 0.5) / nSeg * PI2;
+        if (-Math.cos(a) * (q.eye[0] - hx) - Math.sin(a) * q.eye[2] <= 0) continue;
+        poly([rim[k], rim[k + 1], flr[k + 1], flr[k]], rgb(C_PANTOP, 0.80), null, 0);
+      }
+      // 盘底：黑釉不是纯黑，左上有一片【漫反射】亮区 —— 少了这一片，盘底就是一块死黑饼，
+      // 整只盘看起来是「平的黑片」而不是「凹的碟子」。
+      const floorPts = ringPath(hx, 0, PAN_R * 0.80, floorY, q, 44);
+      poly(floorPts, rgb(C_PANTOP, 0.62), null, 0);
+      {
+        const c0 = project([hx - PAN_R * 0.24, floorY, -PAN_R * 0.22], q);
+        const c1 = project([hx + PAN_R * 0.60, floorY, PAN_R * 0.55], q);
+        const rr = Math.max(6, PAN_R * 0.80 * c0.s);
+        const rg = ctx.createRadialGradient(c0.x, c0.y, 1, c1.x, c1.y, rr * 1.30);
+        rg.addColorStop(0.00, 'rgba(132,146,166,.62)');
+        rg.addColorStop(0.42, 'rgba(64,70,80,.26)');
+        rg.addColorStop(1.00, 'rgba(4,6,10,.46)');
+        ctx.save(); polyPath(floorPts); ctx.clip();
+        ctx.fillStyle = rg; ctx.fillRect(0, 0, state.w, state.h);
+        ctx.restore();
+      }
+      state.drawn['pan' + side] = { cx: hx, rimY: rimY, floorY: floorY, r: PAN_R, botY: botY,
+                                    h: PAN_H, stemTop: stemA, stemBot: stemB, stemR: PAN_STEM_R };
     }
 
     /* ---------------------------- 砝码 / 石块 ---------------------------- */
@@ -1524,15 +1707,72 @@
     function drawOneWeight(q, cx, cz, y0, g, brass) {
       const r = weightR(g), h = weightH(g), sr = weightSR(g), sh = weightSH(g), hd = weightHD(g);
       const base = brass ? C_WEIGHT : C_STEEL;
-      const discProf = [[r * 0.90, y0], [r, y0 + 0.005], [r, y0 + h], [r * 0.985, y0 + h + 0.004]];
-      poly(ringOutline(revolveRings(discProf, q, 30, cx, cz), q, cx, cz, 18), rgb(base, 0.86), null, 0);
+      // ① 扁圆柱（断面凸 ⇒ 凸包剪影正确）。顶缘走满半径、留一条锐边（真砝码的盘缘就是锐的）
+      const discProf = [
+        [r * 0.90, y0],
+        [r, y0 + 0.005],
+        [r, y0 + h],
+        [r * 0.985, y0 + h + 0.004]
+      ];
+      const rings = revolveRings(discProf, q, 30, cx, cz);
+      const outline = ringOutline(rings, q, cx, cz, 18);
+      poly(outline, rgb(base, 0.86), null, 0);
+      // 左上方一条主高光
+      const gA = project([cx - r * 0.72, y0 + h * 0.55, cz + r * 0.72], q);
+      const gB = project([cx + r * 0.72, y0 + h * 0.42, cz - r * 0.72], q);
+      ctx.save();
+      polyPath(outline); ctx.clip();
+      const gr = ctx.createLinearGradient(gA.x, gA.y, gB.x, gB.y);
+      gr.addColorStop(0.00, rgb(base, 1.34));
+      gr.addColorStop(0.22, rgb(base, 1.08));
+      gr.addColorStop(0.62, rgb(base, 0.80));
+      gr.addColorStop(1.00, rgb(base, 0.50));
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, state.w, state.h);
+      ctx.restore();
+      // 盘面（顶面）
       poly(ringPath(cx, cz, r, y0 + h, q, 26), rgb(base, brass ? 1.22 : 1.16), null, 0);
+      // ② 提钮细杆：一段【等半径】的圆柱。
+      // 🔴 等半径是关键 —— 两个同半径圆环投影出来的凸包，正好就是正确的圆柱剪影。
+      //    只要让半径沿高度变一点点（比如连到更粗的圆头），凸包立刻把它拉成喇叭。
       const stemProf = [[sr, y0 + h - 0.004], [sr, y0 + h + sh]];
-      poly(ringOutline(revolveRings(stemProf, q, 16, cx, cz), q, cx, cz, 12), rgb(base, 0.94), null, 0);
-      const hcy = y0 + h + sh + hd * 0.85;
-      const headProf = [[0.0012, hcy - hd * 0.95], [hd * 0.70, hcy - hd * 0.66], [hd, hcy - hd * 0.10],
-                        [hd * 0.86, hcy + hd * 0.52], [hd * 0.42, hcy + hd * 0.88], [0.0012, hcy + hd * 1.00]];
-      poly(ringOutline(revolveRings(headProf, q, 16, cx, cz), q, cx, cz, 12), rgb(base, 1.04), null, 0);
+      const srings = revolveRings(stemProf, q, 16, cx, cz);
+      const soutline = ringOutline(srings, q, cx, cz, 12);
+      poly(soutline, rgb(base, 0.94), null, 0);
+      const sA = project([cx - sr * 0.7, y0 + h + sh * 0.55, cz + sr * 0.7], q);
+      const sB = project([cx + sr * 0.7, y0 + h + sh * 0.45, cz - sr * 0.7], q);
+      ctx.save();
+      polyPath(soutline); ctx.clip();
+      const sgr = ctx.createLinearGradient(sA.x, sA.y, sB.x, sB.y);
+      sgr.addColorStop(0.00, rgb(base, 1.36));
+      sgr.addColorStop(0.45, rgb(base, 1.00));
+      sgr.addColorStop(1.00, rgb(base, 0.56));
+      ctx.fillStyle = sgr; ctx.fillRect(0, 0, state.w, state.h);
+      ctx.restore();
+      // ③ 顶端小圆头：一颗小球（本身凸，单独取一次凸包剪影）
+      const hcy = y0 + h + sh + hd * 0.85;         // 球心高度
+      const headProf = [
+        [0.0012, hcy - hd * 0.95],
+        [hd * 0.70, hcy - hd * 0.66],
+        [hd, hcy - hd * 0.10],
+        [hd * 0.86, hcy + hd * 0.52],
+        [hd * 0.42, hcy + hd * 0.88],
+        [0.0012, hcy + hd * 1.00]
+      ];
+      const hrings = revolveRings(headProf, q, 16, cx, cz);
+      const houtline = ringOutline(hrings, q, cx, cz, 12);
+      poly(houtline, rgb(base, 1.04), null, 0);
+      const hA = project([cx - hd * 0.7, hcy + hd * 0.25, cz + hd * 0.7], q);
+      const hB = project([cx + hd * 0.7, hcy - hd * 0.15, cz - hd * 0.7], q);
+      ctx.save();
+      polyPath(houtline); ctx.clip();
+      const hgr = ctx.createLinearGradient(hA.x, hA.y, hB.x, hB.y);
+      hgr.addColorStop(0.00, rgb(base, 1.46));
+      hgr.addColorStop(0.50, rgb(base, 1.06));
+      hgr.addColorStop(1.00, rgb(base, 0.62));
+      ctx.fillStyle = hgr; ctx.fillRect(0, 0, state.w, state.h);
+      ctx.restore();
+      // 盘面上的印字：画在【顶面、提钮前方】，和真砝码把标称值刻在顶面一致。
+      // 放盘侧面的话，盘只有 0.6r 高，字根本塞不下。
       const p = project([cx, y0 + h, cz + r * 0.52], q);
       if (r * p.s >= 11) {
         ctx.font = '800 ' + Math.max(7, Math.min(12, r * p.s * 0.72)) + 'px Inter, "Microsoft YaHei", sans-serif';
@@ -1540,7 +1780,8 @@
         ctx.fillStyle = 'rgba(2,6,23,.72)';
         ctx.fillText(String(g), p.x, p.y);
       }
-      return { cx: cx, cz: cz, y0: y0, r: r, h: weightTopY(g), g: g };
+      return { cx: cx, cz: cz, y0: y0, r: r, h: weightTopY(g),
+               discH: h, stemH: sh, stemR: sr, headR: hd, headY: hcy, g: g };
     }
 
     function drawRightPan(q) {
@@ -1558,35 +1799,104 @@
     function drawWeightBox(q) {
       const x0 = WB_X0, x1 = WB_X1, z0 = WB_Z0, z1 = WB_Z1;
       const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-      const WT = 0.032, FL = 0.030, LINER = 0.100, Y0 = LINER + 0.001;
-      box3(x0, 0, z0, x1, FL, z1, C_WOOD, q, 0.96);                 // 底板
-      const ctrD = q.eyeDist([cx, WB_H * 0.5, cz]);
+      const WT = 0.032;                 // 壁厚 3.2 mm
+      const FL = 0.030;                 // 底板厚 3 mm
+      // 🔴 内衬必须是【垫高的一块】。真砝码盒的衬板就是垫高的木块；写成一张贴在底板上的
+      //    薄片（旧版 FL+0.002）时，小砝码整颗都矮于盒壁：默认视角俯角只有 13.8°，
+      //    盒壁（1.5 cm）把【前排 4 颗】整个挡住，画面上只看得到后排 —— 一半砝码是隐形的。
+      const LINER = 0.100;              // 内衬顶面高度（10 mm）
+      const Y0 = LINER + 0.001;         // 砝码坐在内衬上的高度
+      const lz = z0 - 0.020;            // 立起来的盒盖（真机砝码盒是翻盖的，盖子立在后侧）
+      // 立盖的局部 → 世界映射：局部 (x, u, w)，u 沿板面向上、w 是板厚方向，
+      // 铰链线在 (y = WB_H, z = lz)。绕 x 轴向后转 WB_LID_TILT。
+      const lidPt = (x, u, w) => [x, WB_H + u * WB_CT + w * WB_ST, lz - u * WB_ST + w * WB_CT];
+
+      // 🔴 盒子必须是【开口托盘】，不能是一整块实心板。旧版把「盒口沿口」写成
+      //    `box3(x0−0.012, WB_H, …, x1+0.012, WB_H+0.016, …)` —— 那是一块【盖满整只盒子】
+      //    的实心板，盒里 8 颗砝码全被它压在底下（旧版靠半透明才隐约看见，一看就是玻璃盒）。
+      //    现在拆成「底板 + 四面壁 + 立盖」，画家算法下不能按固定顺序画：要按【离眼睛的远近】
+      //    分成「比盒心远 / 比盒心近」两批 —— 远的先画 → 画内衬与砝码 → 近的后画，
+      //    近侧那面壁才会正确地挡住它前面的砝码，而远侧的壁不会盖住盒里的东西。
       const parts = [
-        { c: [x0 + WT / 2, WB_H * 0.5, cz], f: () => box3(x0, 0, z0, x0 + WT, WB_H, z1, C_WOOD, q, 0.94) },
-        { c: [x1 - WT / 2, WB_H * 0.5, cz], f: () => box3(x1 - WT, 0, z0, x1, WB_H, z1, C_WOOD, q, 0.94) },
-        { c: [cx, WB_H * 0.5, z0 + WT / 2], f: () => box3(x0, 0, z0, x1, WB_H, z0 + WT, C_WOOD, q, 0.94) },
-        { c: [cx, WB_H * 0.5, z1 - WT / 2], f: () => box3(x0, 0, z1 - WT, x1, WB_H, z1, C_WOOD, q, 0.94) }
+        { k: 'lid', c: lidPt(cx, WB_LID_H * 0.5, 0) },
+        { k: 'L',   c: [x0 + WT / 2, WB_H * 0.5, cz] },
+        { k: 'R',   c: [x1 - WT / 2, WB_H * 0.5, cz] },
+        { k: 'B',   c: [cx, WB_H * 0.5, z0 + WT / 2] },
+        { k: 'F',   c: [cx, WB_H * 0.5, z1 - WT / 2] }
       ];
+      const ctrD = q.eyeDist([cx, WB_H * 0.5, cz]);
       const far = parts.filter(p => q.eyeDist(p.c) > ctrD).sort((a, b) => q.eyeDist(b.c) - q.eyeDist(a.c));
       const near = parts.filter(p => q.eyeDist(p.c) <= ctrD).sort((a, b) => q.eyeDist(a.c) - q.eyeDist(b.c));
-      for (const p of far) p.f();
-      box3(x0 + WT, FL, z0 + WT, x1 - WT, LINER, z1 - WT, '#6a707a', q, 0.74);   // 内衬
+      const drawPart = (k) => {
+        if (k === 'lid') {
+          // 立盖 = 一块绕【铰链线 (y = WB_H, z = lz)】向后倾 WB_LID_TILT 的板。
+          // 🔴 用 prismFromV 的 mapV 参数（它按【变换后的顶点】现算面法线，
+          //    旋转件必须走这条路；box3 的法线是写死的世界轴，转过的板会剔错面）。
+          const lv = BOX_V(x0, 0, -0.011, x1, WB_LID_H, 0.011);
+          prismFromV(lv, C_WOOD, q, 0.94, lidPt);
+          // 内面（朝盒内的那一面，局部 w = +0.011）：浅木色 + 8 个砝码窝。
+          // 参考图里立盖内面也挖了 8 个窝（4×2），补上才像同一套盒子。
+          // 内面是【斜面】，不能用 ringPath（那是水平圆环）——按角度取局部点再走 lidPt。
+          const F = (x, u) => project(lidPt(x, u, 0.011), q);
+          poly([F(x0 + 0.05, 0.05), F(x1 - 0.05, 0.05),
+                F(x1 - 0.05, WB_LID_H - 0.05), F(x0 + 0.05, WB_LID_H - 0.05)],
+               '#a8845c', null, 0);
+          for (let i = 0; i < WB_SET.length; i++) {
+            const hcx = cx + WB_COL[i % 3] * 0.90;
+            const hcy = (i < 3 ? 0.615 : 0.335) * WB_LID_H;
+            const ring = [];
+            for (let kk = 0; kk <= 18; kk++) {
+              const aa = kk / 18 * PI2;
+              ring.push(F(hcx + 0.040 * Math.cos(aa), hcy + 0.040 * Math.sin(aa)));
+            }
+            poly(ring, '#8f7150', null, 0);
+          }
+        } else if (k === 'L') box3(x0, 0, z0, x0 + WT, WB_H, z1, C_WOOD, q, 0.94);
+        else if (k === 'R') box3(x1 - WT, 0, z0, x1, WB_H, z1, C_WOOD, q, 0.94);
+        else if (k === 'B') box3(x0, 0, z0, x1, WB_H, z0 + WT, C_WOOD, q, 0.94);
+        else box3(x0, 0, z1 - WT, x1, WB_H, z1, C_WOOD, q, 0.94);
+      };
+
+      // ① 底板
+      box3(x0, 0, z0, x1, FL, z1, C_WOOD, q, 0.96);
+      // ② 远侧（含立盖）
+      for (const p of far) drawPart(p.k);
+      // ③ 盒内衬：一块【垫高】的衬块（侧面深灰）+ 顶面一块【中灰】衬板
+      //    （参考图里衬板是中灰，不是绒布米色 —— 采样 #787E88）
+      box3(x0 + WT, FL, z0 + WT, x1 - WT, LINER, z1 - WT, '#6a707a', q, 0.74);
       poly(rectPts(x0 + WT, z0 + WT, x1 - WT, z1 - WT, LINER, q), WB_FELT, null, 0);
+      // ④ 6 个砝码槽 + 躺在槽里的砝码（100/50/20/20/10/5 g，3 列 × 2 行）
       const slots = [];
+      // 🔴 盒里只摆【还没拿到盘上去】的砝码 —— 取走的那颗，盒里就该空着（窝还在）。
+      //    旧版不看 PHY.weightsOnPan，盒里永远摆满 ⇒ 盘上摆着 100 g 时盒里也躺着一颗 100 g，
+      //    画面里同时出现两颗同规格砝码，而且用镊子「夹起」也没地方可少。
       const taken = PHY.weightsOnPan.slice();
+      // 🔴 镊子上夹着的那颗，盒里【一定】要空着 —— 不管它是从盒里夹起来的，还是从盘上
+      //    夹下来的。旧版只在 carryFrom === 'box' 时才当「已取走」，于是「从盘上夹起一颗
+      //    20 g」的瞬间，盒里又冒出一颗 20 g（画面上同时三颗），而且想放回去时找不到空窝。
       if (state.tweez.carry) taken.push(state.tweez.carry);
       for (let i = 0; i < WB_SET.length; i++) {
         const g = WB_SET[i];
         const sx = cx + WB_COL[i % 3];
         const sz = cz + WB_ROW[i < 3 ? 0 : 1];
         const r = weightR(g);
+        // 槽（内衬上的凹坑）先画：不管里面有没有砝码，窝都在
         poly(ringPath(sx, sz, r * 1.20, Y0, q, 20), WB_FELT_HOLE, null, 0);
         const k = taken.indexOf(g);
-        if (k >= 0) { taken.splice(k, 1); slots.push({ x: sx, z: sz, r: r, g: g, h: 0, empty: true }); continue; }
-        drawOneWeight(q, sx, sz, Y0, g, false);
-        slots.push({ x: sx, z: sz, r: r, g: g, h: weightTopY(g), empty: false });
+        if (k >= 0) {                       // 这颗已经在盘上了 ⇒ 盒里空出一个窝
+          taken.splice(k, 1);
+          slots.push({ x: sx, z: sz, r: r, g: g, h: 0, empty: true });
+          continue;
+        }
+        // 🔴 盒里的砝码与盘上的砝码走【同一个函数】—— 同一颗砝码在哪儿都必须是同一个形状。
+        //    旧版在这里另抄了一份「圆柱 + 锥帽」的断面，还额外缩到 0.94 / 0.70 倍，
+        //    结果盒里和盘上根本不是同一种东西（用户一眼就看出来「模拟得特别不准」）。
+        const w = drawOneWeight(q, sx, sz, Y0, g, false);
+        slots.push({ x: sx, z: sz, r: r, g: g, h: w.h, empty: false });
       }
-      for (const p of near) p.f();
+      // ⑤ 近侧
+      for (const p of near) drawPart(p.k);
+
       state.drawn.weightBox = { x0: x0, x1: x1, z0: z0, z1: z1, h: WB_H, cx: cx, cz: cz,
                                 y0: Y0, n: WB_SET.length, slots: slots };
     }
@@ -1805,8 +2115,15 @@
           const b = state.drawn.weightBoxes[0];
           if (b) avoidLabel(project([b.cx, b.y0 + b.h + 0.03, b.cz], q), '砝码', '#ffe4ae', 11.5);
         }
-        avoidLabel(project([BX + BASE_HW * 0.86, BASE_H + 0.01, -BASE_HD * 0.55], q), '底座', '#cbd5e1', 11.5);
+        avoidLabel(project([BX + BASE_HW * 0.58, BASE_H + 0.012, -BASE_HD * 0.55], q), '底座', '#cbd5e1', 11.5);
         avoidLabel(project([BX + COL_PROF[4][1], (BASE_H + COL_TOP) * 0.42, COL_PROF[4][2]], q), '立柱', '#cbd5e1', 11.5);
+        // 砝码盒（锚在立盖顶沿之上，别压住盒里的空窝）与镊子（拿在手里时不打标签）；
+        // 天平特写视角里盒子/镊子在画面外，标签会被钳到边上裁一半，所以不打
+        if (!balView) {
+          avoidLabel(project([(WB_X0 + WB_X1) / 2, WB_H + WB_LID_H * WB_CT + 0.06,
+                              WB_Z0 - WB_LID_H * WB_ST], q), '砝码盒', '#ffe4ae', 11.5);
+          if (!state.tweez.held) avoidLabel(project([TW_X1, 0.06, TW_Z], q), '镊子', '#cbd5e1', 11.5);
+        }
       }
       if (!balView) {
         avoidLabel(project([CX + CY_ROUT + 0.02, CY_TOP - 0.10, CZ], q), '量筒', '#bae6fd', 11.5);
@@ -1850,16 +2167,28 @@
         else if (PHY.onPan) drawBeaker(q, panFloorY(-1) + 0.004, panCx(-1), 0);
         drawRightPan(q);
       };
-      drawBase(q);
-      if (backCam) {
-        drawPointer(q); drawDial(q); drawColumn(q); drawBeam(q); drawTop();
+      const drawBalanceAll = () => {
+        drawBase(q);
+        if (backCam) {
+          drawPointer(q); drawDial(q); drawColumn(q); drawBeam(q); drawTop();
+        } else {
+          drawColumn(q); drawBeam(q); drawTop(); drawDial(q); drawPointer(q);
+        }
+      };
+      // 砝码盒 / 天平 / 镊子按离眼睛远近排：谁挡谁跟着相机转，不能写死顺序
+      const wbC = [(WB_X0 + WB_X1) / 2, WB_H * 0.5, (WB_Z0 + WB_Z1) / 2];
+      const balC = [BX, 0.72, 0];
+      const twC = [state.tweez.tipX - TW_LEN * 0.5, 0.02, state.tweez.tipZ];
+      if (state.tweez.held) {
+        if (q.eyeDist(wbC) < q.eyeDist(balC)) { drawBalanceAll(); drawWeightBox(q); }
+        else { drawWeightBox(q); drawBalanceAll(); }
       } else {
-        drawColumn(q); drawBeam(q); drawTop(); drawDial(q); drawPointer(q);
+        [
+          { d: q.eyeDist(balC), f: drawBalanceAll },
+          { d: q.eyeDist(wbC), f: () => drawWeightBox(q) },
+          { d: q.eyeDist(twC), f: () => drawTweezers(q) }
+        ].sort((a, b) => b.d - a.d).forEach(it => it.f());
       }
-
-      // 砝码盒 + 镊子（台面前方；镊子拿在手里时最后画）
-      drawWeightBox(q);
-      if (!state.tweez.held) drawTweezers(q);
 
       // 台面右边的器材：量筒（玻璃 → 水 → 内容物 → 刻度）与烧杯
       drawCylinderBody(q);
